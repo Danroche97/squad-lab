@@ -188,3 +188,26 @@ test('auras and per-effect stats change fights', () => {
   const sun = ['s1', 's2', 's3'].map(id => mk(id, 'Attack primary target for 300% damage + gain 1 Charged.', 'For each Charged on this character, gain +20% Damage.'));
   assert.ok(matchup(sun, plain('b'), new Map(), { n: 300, seed: 13 }) > 0.6);
 });
+
+test('on-hit, cleanse, named-ally and deny reactions', () => {
+  const T = ['Hero', 'Rogue', 'Vigilante'];
+  const one = (l, k = 'passive') => { const p = parseAbility(l, T, k); assert.equal(p.unread.length, 0, l); return p.steps[0]; };
+  assert.equal(one('On Hit, apply +1 Vulnerable, up to a maximum of 5 + In RAIDS, apply Bleed.').ops.length, 1);
+  assert.equal(one('If this character does not have Ability Block, on each successful hit by this character or a HERO ally, apply Defense Down to the target.').ev.ally, true);
+  assert.deepEqual(one('If negative effects removed, heal self for 5% per negative effect removed.').ev, { type: 'cleansed' });
+  assert.deepEqual(one('When an ally Viv Vision drops below 50% Health, apply Deathproof to that character.').ev.names, ['Viv Vision']);
+  assert.deepEqual(one('Gain Assist Now on an allied Black Widow\'s or Wasp (Janet)\'s turn.').ev.names, ['Black Widow', 'Wasp (Janet)']);
+  assert.equal(one('When this character drops below 75%, 50%, and 25% Health, gain +1 Deathproof up to a max of 5.').ev.pcts.length, 3);
+  const d = one('If this character has 4 or more VIGILANTE allies, enemies cannot gain Deathproof.');
+  assert.equal(d.when, 'static'); assert.equal(d.ops[0].op, 'deny');
+  assert.equal(one('Bonus Attack the enemy with the highest Damage, ignoring Taunt and Stealth, for 200% Piercing.', 'ultimate').ops[0].to, 'topDmgEnemy');
+  assert.equal(one('While any enemy has Immunity, all allies gain +40% Crit Chance.').ops[0].enemyHas, 'Immunity');
+  // a team that keeps gaining Deathproof loses its edge against an enemy that denies it
+  setKnownTraits(['Hero']);
+  const mk = (id, basic, passive = '') => ({ id, name: id, strength: 300000, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: basic }, passive: { name: 'P', text: passive } } });
+  const proof = (p) => ['d1', 'd2', 'd3'].map(id => mk(id + p, 'Attack primary target for 300% damage + gain 2 Deathproof.'));
+  const plain = (p, pas) => ['p1', 'p2', 'p3'].map(id => mk(id + p, 'Attack primary target for 300% damage.', pas));
+  const a = matchup(proof('a'), plain('a'), new Map(), { n: 300, seed: 21 });
+  const b = matchup(proof('b'), plain('b', 'Enemies cannot gain Deathproof.'), new Map(), { n: 300, seed: 21 });
+  assert.ok(b < a - 0.15, `${a} → ${b}`);
+});

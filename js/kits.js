@@ -23,7 +23,7 @@ const effectAt = (s) => EFFECTS.find(e => s.toLowerCase().startsWith(e.toLowerCa
 // Stats the sim models; others (Focus, Armor, Resistance, Drain...) are recognised but have no effect.
 export const STATS = { damage: 'damage', 'max health': 'hp', health: 'hp', speed: 'speed', 'crit chance': 'crit', 'crit damage': 'critDmg',
   focus: null, resistance: null, armor: null, drain: null, 'block chance': null, 'block amount': null, 'dodge chance': 'dodge',
-  'chance to counterattack': 'counter', accuracy: null, piercing: null, 'assist chance': null, 'dodge': 'dodge', 'extra focus': null, 'crit damage resistance': null };
+  'chance to counterattack': 'counter', accuracy: null, piercing: null, 'assist chance': null, 'dodge': 'dodge', 'extra focus': null, resist: null, 'crit damage resistance': null };
 
 const MODE_WORDS = 'defense(?!\\s+(?:up|down))|offense(?!\\s+(?:up|down))|war|war defense|war offense|raids?|crucible|crucible offense|crucible defense|arena|battleworld|incursion|scourge|cosmic crucible|dark dimension|blitz|campaigns?|events?|legendary|alliance war|doom|challenges?|domination';
 const MODES = new RegExp(`^(?:>\\s*)?(?:in|on|during|while in)\\s+(?:${MODE_WORDS})\\b`, 'i');
@@ -37,11 +37,12 @@ function perSpec(t, T) {
   let m;
   if (/^(?:negative effects?|debuffs?)(?: on (?:the )?(?:primary )?target)?$/i.test(t)) return { k: 'targetNeg' };
   if (/^positive effects? on (?:self|this character)/i.test(t)) return { k: 'selfPos' };
+  if (/^negative effects? removed$/i.test(t)) return { k: 'removed' };
   if (/^positive effects? on (?:the )?(?:primary )?target$/i.test(t)) return { k: 'targetPos' };
-  if ((m = t.match(/^enem(?:y|ies) with (.+)$/i)) && effectAt(m[1])) return { k: 'enemiesFx', effect: effectAt(m[1]) };
+  if ((m = t.match(/^enem(?:y|ies) (?:with|that ha(?:s|ve)) (.+)$/i)) && effectAt(m[1])) return { k: 'enemiesFx', effect: effectAt(m[1]) };
   if ((m = t.match(/^(.+?) on (?:the )?(?:primary )?target$/i)) && effectAt(m[1])) return { k: 'targetFx', effect: effectAt(m[1]) };
   if ((m = t.match(/^(.+?)(?: on (?:self|this character))?$/i)) && effectAt(m[1]) && effectAt(m[1]).length >= m[1].length - 1) return { k: 'selfFx', effect: effectAt(m[1]) };
-  if ((m = t.match(/^(.+?)\s+(ally|allies|enemy|enemies)$/i))) { const tr = findTraits(m[1], T); if (tr.length || /^(?:other|living)$/i.test(m[1])) return { k: /enem/i.test(m[2]) ? 'enemyTraits' : 'allyTraits', traits: tr }; }
+  if ((m = t.match(/^(.+?)\s+(ally|allies|enemy|enemies)$/i))) { const tr = findTraits(m[1], T); if (tr.length || /^(?:other|living|non-summoned)$/i.test(m[1])) return { k: /enem/i.test(m[2]) ? 'enemyTraits' : 'allyTraits', traits: tr }; }
   return null;
 }
 
@@ -67,6 +68,9 @@ function target(t, fallback, traits) {
   let to = fallback;
   if (/attacker|attacking (?:enemy|character)|killer|that enemy/.test(s)) return { to: 'source' };
   if (/that (?:character|ally)|the (?:attacked|dead|killed) ally|this ally/.test(s)) return { to: 'subject' };
+  if (/(?:enemy|character) with the (?:highest|most) damage/.test(s)) return { to: 'topDmgEnemy' };
+  { const nm = t.match(/^(?:to )?all ([A-Z][^,]*?(?:, [A-Z][^,]*?)*,? and [A-Z][^,]*?) allies$/); if (nm && !tr.length) return { to: 'allies', names: nm[1].split(/,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean) }; }
+  if (/enemy with the (?:most|highest) speed bar/.test(s)) return { to: 'topTmEnemy' };
   if (/primary (?:target )?and (?:all )?(?:adjacent|secondary)|primary and adjacent|primary and secondary/.test(s)) to = 'primaryAdj';
   else if (/self and (?:all )?adjacent/.test(s)) to = 'selfAdj';
   else if (/adjacent .*all(?:y|ies)|adjacent all/.test(s)) to = 'adjAllies';
@@ -118,6 +122,11 @@ function subCond(c, traits) {
   if ((m = c.match(/^(?:this character|self) has (?:an?|any) (negative|positive) effects?$/i))) return { k: 'selfAnyFx', kind: /pos/i.test(m[1]) ? 'pos' : 'neg' };
   if ((m = c.match(/^(?:this character |self )?has (\d+) or more (.+)$/i)) && effList(m[2])) return { k: 'selfHas', effect: effList(m[2])[0], min: +m[1] };
   if ((m = c.match(/^(?:(?:this character|self|he|she)\s+(?:already\s+)?(?:has|had|is)\s+|in\s+)?(.+)$/i)) && effList(m[1])) { const e = effList(m[1]); return e.length > 1 ? { k: 'selfHasAny', effects: e } : { k: 'selfHas', effect: e[0] }; }
+  if ((m = c.match(/^(?:the )?(?:primary )?target has no (negative|positive) effects?(?: at the end of this turn)?$/i))) return { k: 'targetAnyFx', kind: /pos/i.test(m[1]) ? 'pos' : 'neg', not: true };
+  if ((m = c.match(/^(?:this character|self) (?:does not have|has no) (?:any )?(negative|positive) effects?$/i))) return { k: 'selfAnyFx', kind: /pos/i.test(m[1]) ? 'pos' : 'neg', not: true };
+  if (/^this character's health is not full$/i.test(c)) return { k: 'selfHp', dir: 'below', pct: 100 };
+  if ((m = c.match(/^there(?:'s| is) an? (.+?) enemy$/i)) && findTraits(m[1], traits).length) return { k: 'enemyTr', traits: findTraits(m[1], traits) };
+  if (/^(?:the )?primary target is killed$/i.test(c)) return { k: 'targetDead' };
   if ((m = c.match(/^(?:the )?(?:primary )?target has (?:an?|any) (negative|positive) effects?$/i))) return { k: 'targetAnyFx', kind: /pos/i.test(m[1]) ? 'pos' : 'neg' };
   if ((m = c.match(/^(?:the |any )?(?:primary )?(?:target|enemy) (?:is|has) (?:an? )?(.+)$/i))) { const e = effList(m[1]); if (e) return { k: 'targetHas', effect: e[0] }; const tr = findTraits(m[1], traits); if (tr.length) return { k: 'target', traits: tr }; }
   if ((m = c.match(/^that (?:ally|enemy|character) (is|has) (?:an? )?(.+)$/i))) {
@@ -191,6 +200,17 @@ function trigger(s, traits = []) {
   if ((m = s.match(/^(?:on turn|on this character's turn|at the start of (?:each of )?(?:this character's|their|its) turns?)\b[:,]?\s*(.*)$/i))) return { when: 'turnStart', rest: m[1] };
   const R = (type, rest, extra = {}) => ({ when: 'react', ev: { type, ...extra }, rest: (rest || '').replace(/^[,:]\s*/, '') });
   const tr = (x) => findTraits(x || '', traits);
+  const names = (x) => x.split(/'s\s+or\s+|\s+or\s+|,\s*/).map(v => v.replace(/'s$/, '').trim()).filter(Boolean);
+  if ((m = s.match(/^(?:if|when|whenever) (?:any )?negative effects (?:are )?removed(?: from this character)?\b[,:]?\s*(.*)$/i))) return R('cleansed', m[1]);
+  if ((m = s.match(/^on (?:each )?(?:successful )?(?:hit|attack)(?: by this character( or (?:an?|any) (.+?) ally)?)?\b[,:]?\s*(.*)$/i))) return R('hit', m[3], { traits: tr(m[2]), ally: !!m[1] });
+  if ((m = s.match(/^[Ww]hen(?:ever)? (this character or )?an? ally ([A-Z][\w.()' -]+?) (?:drops|falls) below (\d+)% (?:[Mm]ax(?:imum)? )?[Hh]ealth(?: for the first time)?\b[,:]?\s*(.*)$/))) return R('allyBelow', m[4], { pct: +m[3], traits: [], self: !!m[1], names: names(m[2]) });
+  if ((m = s.match(/^(?:when|whenever) this character (?:drops|falls) below ((?:\d+%,?\s*(?:and\s+|or\s+)?)+)(?:max(?:imum)? )?health\b[,:]?\s*(.*)$/i)) && /\d+%.*\d+%/.test(m[1])) return R('below', m[2], { pct: +m[1].match(/\d+/)[0], pcts: m[1].match(/\d+/g).map(Number) });
+  if ((m = s.match(/^on enemy crit(?:ical)?s?\b[,:]?\s*(.*)$/i))) return R('enemyCrit', m[1]);
+  if ((m = s.match(/^(?:enemies with [\w ]+: )?(?:during (?:an? )?ally(?:'s)? turn, )?(?:once per turn, )?(?:if|when|whenever) (?:an|any) enemy with ([A-Z][\w ]+?) is attacked\b[,:]?\s*(.*)$/i)) && effectAt(m[1])) return R('enemyAttacked', m[2], { effect: effectAt(m[1]) });
+  if ((m = s.match(/^[Oo]n (?:any )?ally ([A-Z][\w.()' -]+?'s(?:\s+or\s+[A-Z][\w.()' -]+?'s)*) turn\b[,:]?\s*(.*)$/))) return R('allyTurn', m[2], { traits: [], names: names(m[1]) });
+  if ((m = s.match(/^[Ww]hen(?:ever)? (this character or )?(?:an?|any) ([\w.\- ]*?)\s*ally gains ([A-Z][\w ]+?)[,:]\s*(.*)$/)) && effectAt(m[3])) return R('allyGained', m[4], { effect: effectAt(m[3]), traits: tr(m[2]), self: !!m[1] });
+  if ((m = s.match(/^[Oo]n self or (?:an? )?(.*?)\s*ally ([A-Z][\w ]+?)[,:]\s*(.*)$/)) && effectAt(m[2]) && effectAt(m[2]).length >= m[2].length - 1) return R('allyGained', m[3], { effect: effectAt(m[2]), traits: tr(m[1]), self: true });
+  if ((m = s.match(/^when a positive effect is applied to this character, (?:any )?(.+?) ally(?:, or [^,]+? ally)?[,:]\s*(.*)$/i))) return R('allyGained', m[2], { any: true, traits: tr(m[1]), self: true });
   if ((m = s.match(/^(?:when|whenever|after) this character is (?:attacked|damaged|hit)(?: by an enemy)?\b[,:]?\s*(.*)$/i)) || (m = s.match(/^(?:on (?:being )?|when )attacked\b[,:]?\s*(.*)$/i))) return R('attacked', m[1]);
   if ((m = s.match(/^(?:when|whenever) an enemy attacks this character or (?:any|an?) (.*?)\s*ally\b[,:]?\s*(.*)$/i))) return R('allyAttacked', m[2], { traits: tr(m[1]), self: true });
   if ((m = s.match(/^(?:when|whenever) (this character or )?(?:any |an? )?(.*?)\s*(ally|enemy) (?:drops|falls) below (\d+)% (?:max(?:imum)? )?health(?: or is killed)?(?: for the first time)?(?:, do the following)?\b[,:]?\s*(.*)$/i)) && !/this character$/i.test(m[2])) {
@@ -248,9 +268,9 @@ function clause(s, ctx) {
   let chance = 1;
   if ((m = s.match(/^(\d+)% chance to (.*)$/i))) { chance = +m[1] / 100; s = m[2]; }
   const done = (ops) => ops.map(o => (chance < 1 ? { ...o, chance } : o));
-  s = s.replace(/\b(?:an? )?additional\s+(?=\+?\d)/gi, '').replace(/,\s*excluding\s+.+?,\s*(?=(?:on|from|to|for|by)\b)/i, ' ').replace(/\s+for\s+turns?\b/gi, '').replace(/\b((?:Down|Up|Slow|Bleed|Stun|Blind)) (\d+) turns\b/g, '$1 for $2 turns').replace(/,?\s+excluding\s+[^,]+$/i, '')
+  s = s.replace(/\b(?:an? )?additional\s+(?=\+?\d)/gi, '').replace(/,\s*(?:excluding|except)\s+.+?,\s*(?=(?:on|from|to|for|by)\b)/i, ' ').replace(/\s+for\s+turns?\b/gi, '').replace(/\b((?:Down|Up|Slow|Bleed|Stun|Blind)) (\d+) turns\b/g, '$1 for $2 turns').replace(/,?\s+excluding\s+[^,]+$/i, '')
     .replace(/,\s*ignoring [^,]+?(?=,|$),?/i, ' ').replace(/\s+,/g, ',').replace(/^choose (\d+) random (.*?)all(y|ies) to (apply .+)$/i, '$4 to $1 random $2ally');
-  s = s.replace(/,?\s+(?:up|down) to (?:a )?(?:max(?:imum)?|min(?:imum)?) of [+\d][^,]*/gi, '').replace(/\b(?:an? )?additional\s+(?=[A-Z])/g, '');
+  s = s.replace(/,?\s+(?:up|down) to (?:a )?(?:max(?:imum)?|min(?:imum)?)(?: of)? [+\d][^,]*/gi, '').replace(/ that has an? negative effect\b/i, '').replace(/\b(?:an? )?additional\s+(?=[A-Z])/g, '');
   s = s.replace(/^(gain .+?) for self$/i, '$1');
   s = s.replace(/^before other characters' on spawn effects,\s*/i, '').replace(/^(?:always|also)\s+/i, '').replace(/\bto (\d+) additional allies\b/i, 'to $1 random allies');
   // "Repeat this attack 2 additional times" adds hits to the last attack; a bare "repeat this attack" (after a condition) runs it again
@@ -308,8 +328,30 @@ function clause(s, ctx) {
     return [{ op: 'aura', who: 'enemies', ownerLacks: m[2] ? effectAt(m[2]) : null, critSub: +m[1] / 100 }];
   if ((m = s.match(/^for each (.+?)(?: on this character)?, gain \+(\d+)% (damage|drain|crit chance)(?: and .*)?$/i)) && perSpec(m[1], T))
     return [{ op: 'perStat', per: perSpec(m[1], T), key: m[3].toLowerCase(), pct: +m[2] }];
+  // "While any enemy has Immunity, all allies gain +40% Crit Chance", "Whenever any enemy has Taunt, gain +50% Crit Damage"
+  if ((m = s.match(/^(?:while|whenever) any enemy has ([A-Z][\w ]+?),\s*(all allies |this character )?gains? (.+)$/i)) && effectAt(m[1])) {
+    const L = statList(m[3]); if (L) return [{ op: 'aura', who: 'allies', traits: [], enemyHas: effectAt(m[1]), selfOnly: !/all allies/i.test(m[2] || ''), stats: L }];
+  }
+  // "Enemies below 50% Health cannot gain Stealth", "enemies cannot gain Immunity"
+  if ((m = s.match(/^(?:(.+?)\s+)?enemies(?: below (\d+)% health)? cannot (?:gain|spawn with) ([A-Z][\w ]+)$/i)) && effectAt(m[3]) && effectAt(m[3]).length >= m[3].length - 1)
+    return [{ op: 'deny', effect: effectAt(m[3]), ...(m[2] ? { belowPct: +m[2] } : {}), traits: m[1] ? findTraits(m[1], T) : [] }];
+  if (/^enemies cannot summon/i.test(s) || /^(?:enemies|characters) killed by .* cannot (?:be )?revived?$/i.test(s) || /^(?:(?:[\w.\- ]+ allies\s+)?gains?\s+)?\+\d+% resist$/i.test(s)) return [{ op: 'note' }];
+  if ((m = s.match(/^heal (?:self|this character) for (\d+)% per negative effect removed$/i))) return done([{ op: 'heal', to: 'self', pct: +m[1], perRemoved: true }]);
+  if ((m = s.match(/^all attacks have (?:\+\d+% piercing and )?\+(\d+)% (?:extra )?crit chance$/i))) return [{ op: 'abil', critAdd: +m[1] / 100 }];
+  if ((m = s.match(/^this attack gains \+(\d+)% (?:extra )?damage(?: and [^,]+?)? against (.+?) targets$/i)) && findTraits(m[2], T).length) return [{ op: 'abil', dmgAdd: +m[1] / 100, traits: findTraits(m[2], T) }];
+  if ((m = s.match(/^[Gg]ain (?:an? )?assist (?:at \+\d+% [Dd]amage )?from (?:\d+ )?(?:random )?([A-Z][\w ]+?) ally$/))) return done([{ op: 'assist', n: 1, name: m[1] }]);
+  if ((m = s.match(/^clear (?:all )?([A-Z][\w ]+?) and (\d+|all) (?:random )?negative effects? (?:from|on) (.+)$/i)) && effectAt(m[1])) {
+    const to = target(m[3], 'self', T); return done([{ op: 'clearFx', effect: effectAt(m[1]), ...to }, { op: 'clear', n: n(m[2]), kind: 'neg', ...to }]);
+  }
+  // "+ 10% Speed Bar per HERO enemy", "1 Bleed per Offense Up on this character", "1 Ability Energy per positive effect on self"
+  if ((m = s.match(/^(.*?speed bar.*?by \d+%)\s*\+\s*(\d+)%(?: speed bar)? (?:per|for each) (.+)$/i)) && perSpec(m[3], T)) {
+    const o = clause(m[1], ctx); if (o.length === 1 && o[0].op === 'tm') return [{ ...o[0], per: { ...perSpec(m[3], T), pct: +m[2] * Math.sign(o[0].pct) } }];
+  }
+  if ((m = s.match(/^(apply|gain|generate) (\d+) (.+?) per (.+)$/i)) && perSpec(m[4], T)) {
+    const o = clause(`${m[1]} ${m[2]} ${m[3]}`, ctx); if (o.length === 1 && (o[0].op === 'apply' || o[0].op === 'energy')) return [{ ...o[0], per: perSpec(m[4], T) }];
+  }
   // durations: "Prolong the duration of all negative effects on the primary target by 1", "Reduce the duration of all positive effects by 2"
-  { const d = s.replace(/\bthe duration of\s+/i, '').replace(/\bduration of\s+/i, '');
+  { const d = s.replace(/\bby a duration of\b/i, 'by').replace(/\bthe duration of\s+/i, '').replace(/\bduration of\s+/i, '');
     if ((m = d.match(/^(reduce|prolong|extend|increase)\s+(?:(all|\d+)\s+(?:random\s+)?)?(.+?)(?:\s+(?:on|of)\s+(.+?))?\s+by\s+(?:a duration of\s+)?\+?(\d+)(?:\s+on\s+(.+))?$/i))) {
       const kind = /^positive effects?$/i.test(m[3]) ? 'pos' : /^negative effects?$/i.test(m[3]) ? 'neg' : null;
       const effs = kind ? null : effList(m[3].replace(/\ball\s+/gi, ''));
@@ -363,7 +405,7 @@ function clause(s, ctx) {
     const extra = tail.match(/^\+?\s*(\d+|an?|one|two)\s+additional\s+times?/i);
     if (extra) tail = tail.slice(extra[0].length).trim();
     const bonus = /^bonus/i.test(m[1]);
-    const to = bonus ? { to: 'primary' } : target(mid.replace(/(\d+|an?|one|two|three)\s+(additional\s+)?times?/i, ''), 'primary', T);
+    const to = bonus && !/\bwith the\b/i.test(mid) ? { to: 'primary' } : target(mid.replace(/(\d+|an?|one|two|three)\s+(additional\s+)?times?/i, ''), 'primary', T);
     let hits = times ? n(times[1]) : 1; if (extra) hits += n(extra[1]);
     const op = { op: 'attack', ...to, pct: +m[3], pierce: /piercing/i.test(m[4] || ''), hits };
     const ops = [op];
@@ -438,6 +480,8 @@ function clause(s, ctx) {
     const effs = effList(m[1].replace(/\ball\s+/gi, ''));
     return done(effs.map(e => ({ op: 'clearFx', effect: e, n: 99, ...target(m[2], isPositive(e) ? (ctx.any || ctx.last || 'primary') : 'self', T) })));
   }
+  if ((m = s.match(/^copy\s+(\d+|an?)\s+random\s+(positive|negative) effects? from (.+)$/i)))
+    return done([{ op: 'move', n: n(m[1]), kind: /pos/i.test(m[2]) ? 'pos' : 'neg', copy: true, from: target(m[3], 'allies', T), to: 'self' }]);
   if ((m = s.match(/^copy\s+(\d+|all|an?)\s+(positive|negative) effects?$/i)))
     return done([{ op: 'move', n: n(m[1]), kind: /pos/i.test(m[2]) ? 'pos' : 'neg', copy: true, from: { to: ctx.last || 'primary' }, to: 'self' }]);
   if ((m = s.match(/^this attack gains \+?(\d+)% drain$/i))) return [{ op: 'abil', drain: +m[1] }];
@@ -446,7 +490,7 @@ function clause(s, ctx) {
   // apply / gain effects (one or several: "Apply Safeguard + Immunity to self and all INFINITY WATCH allies",
   // "Gain Taunt, Defense Up for 2 turns, Immunity, and +5 Charged, up to a maximum of 5")
   s = s.replace(/,?\s+up to (?:a )?max(?:imum)? of \d+,?/gi, '');
-  if ((m = s.match(/^(apply|gain|grant)\s+(.+?)(?:\s+to\s+((?:self|all|the|primary|an?|each|most|adjacent|this|that|lowest|\d+(?:-\d+)? random|random|[A-Z][A-Za-z.\- ]*\s(?:ally|allies|enemy|enemies)).*?))?(?:\s+for\s+(\d+)(?:-\d+)?\s+turns?)?$/i))) {
+  if ((m = s.match(/^(apply|gain|grant)\s+(.+?)(?:\s+(?:to|on)\s+((?:self|all|the|primary|an?|each|most|adjacent|this|that|lowest|\d+(?:-\d+)? random|random|[A-Z][A-Za-z.\- ]*\s(?:ally|allies|enemy|enemies)).*?))?(?:\s+for\s+(\d+)(?:-\d+)?\s+turns?)?$/i))) {
     const body = m[2].replace(/,?\s+up to (?:a )?max(?:imum)? of \d+,?/gi, '');
     const parts = body.split(/\s*(?:,|\band\b|\+(?!\d))\s*/).filter(Boolean);
     const items = parts.map(p => {
@@ -521,16 +565,21 @@ export function parseAbility(text, traits = [], kind = 'basic') {
       let when = head?.when || (kind === 'passive' ? 'turnStart' : 'use');
       let ev = head?.ev || null;
       let cond = head?.cond || null;
+      sent = sent.replace(/^(.+?) on an allied (.+?'s) turn\.?$/i, "On ally $2 turn, $1").replace(/^(gain \d+ [A-Z][\w ]+?) per crit\.?$/i, 'On Crit, $1')
+        .replace(/^(gain .+?) if (there(?:'s| is) an? .+?)\.?$/i, 'If $2, $1')
+        .replace(/^(if (?:the )?primary target has (?:any|an?) (?:positive|negative) effects?) (apply|gain)\b/i, '$1, $2').replace(new RegExp(`\\s*\\+\\s*in (?:${MODE_WORDS})\\b.*$`, 'i'), '')
+        .replace(/^apply ([A-Z][\w ]+?) for \d+ turns?, another \1 for \d+ turns?, and another \1 for \d+ turns? (to .+)$/i, 'Apply 3 $1 $2');
+      // whole-sentence auras ("While X has Y, lower...", "For each Charged on this character, gain +5% Damage") before conditions split them
+      if (!head?.ev && /^(?:while|for each|lower enemy|whenever any enemy has)\b/i.test(sent)) { const o = clause(sent, ctx); if (o.length && o.some(x => x.op === 'aura' || x.op === 'perStat')) { steps.push({ when: 'static', cond: null, ops: o }); continue; } }
       const tg = trigger(sent, traits);
       if (tg) {
         if (tg.when === 'react' && !tg.ev) { unread.push(orig); continue; }
         when = tg.when; ev = tg.ev || null; sent = tg.rest;
         if (!sent) { unread.push(orig); continue; }
       }
-      // whole-sentence auras ("While X has Y, lower...", "For each Charged on this character, gain +5% Damage") before conditions split them
-      if (!tg && /^(?:while|for each|lower enemy)\b/i.test(sent)) { const o = clause(sent, ctx); if (o.length && o.some(x => x.op === 'aura' || x.op === 'perStat')) { steps.push({ when: 'static', cond: null, ops: o }); continue; } }
       sent = sent.replace(/^before other characters' on spawn effects,\s*/i, '').replace(/^((?:gain|apply) \+?\d+ [A-Z][\w ]+?) for each (.+? all(?:y|ies))(?:,.*)?\.?$/i, 'For each $2, $1');
       const c = condition(sent, traits);
+      if (c && c.cond?.k !== 'unknown' && /^if\b/i.test(c.rest)) { const c2 = condition(c.rest, traits); if (c2 && c2.cond?.k !== 'unknown') { c.cond = c.cond && c2.cond ? { k: 'all', conds: [c.cond, c2.cond] } : (c.cond || c2.cond); c.rest = c2.rest; } }
       if (c) { cond = c.cond; sent = c.rest; if (c.when) when = c.when; if (!tg) { const t2 = trigger(sent, traits); if (t2 && t2.ev) { when = t2.when; ev = t2.ev; sent = t2.rest; } else if (t2 && !t2.ev && t2.when !== 'react') { when = t2.when; sent = t2.rest; } } }
       if (cond?.k === 'unknown') { unread.push(orig); continue; }
       // "..., instead": an alternative that replaces the normal action of the same kind when its condition holds
@@ -542,7 +591,7 @@ export function parseAbility(text, traits = [], kind = 'basic') {
       if (bad || !ops.length) { unread.push(orig); continue; }
       if (instead) for (const o of ops) o.instead = true;
       // stat bonuses always apply from the start of the fight
-      if (ops.every(o => ['stat', 'reviveAt', 'vsTrait', 'reviveChance', 'aura', 'perStat'].includes(o.op)) && when !== 'react') when = 'static';
+      if (ops.every(o => ['stat', 'reviveAt', 'vsTrait', 'reviveChance', 'aura', 'perStat', 'deny'].includes(o.op)) && when !== 'react') when = 'static';
       steps.push(ev ? { when, ev, cond, ops } : { when, cond, ops });
     }
   }

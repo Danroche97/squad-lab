@@ -568,3 +568,58 @@ When this character or a P.E.G.A.S.U.S. ally drops below 50% Health: If the ally
 If primary target has any positive effect apply 2 Deathproof to all INFINITY WATCH allies.
 While any ally has Deathproof, that ally gains +50% Drain.
 Lower enemy Crit Chance by 15% while this character does not have Ability Block.
+Gain 1 Evade per Crit.
+If this character has 3 EXALTED X-MEN allies: Enemies below 50% Health cannot gain Stealth.
+When this character or an ally Rogue drops below 50% Max Health for the first time: Apply Stealth for 2 turns + Immunity for 1 turn on that character.
+When this character or an ally Rogue drops below 50% Max Health for the first time: Clear all Defense Down on that character.
+If negative effects removed, heal self for 5% per negative effect removed.
+During ally turn, if an enemy with Defense Down is attacked, attack the most injured enemy for 400% damage.
+While this character has Charged, enemies cannot Summon or Clone.
+Apply Regeneration for 1 turn, another Regeneration for 2 turns, and another Regeneration for 3 turns to the most injured HERO SPIDER-VERSE ally.
+Gain 1 Ability Energy per positive effect on self.
+On Kill, prolong all positive effects on this character, all MASTERS OF EVIL, A.I. AVENGER, and VILLAIN TECH allies by a duration of 1.
+If the primary target has no negative effects at the end of this turn, fill this character's Speed Bar by 50%.
+Attack primary target for 320% Piercing + apply 1 Bleed per Offense Up on this character, up to a maximum of 3.
+On any ally Adam Warlock's turn, lose 2 Charged, instead.
+If negative effects removed, heal self for 10% per negative effect removed.
+Gain Assist Now on an allied Black Widow's or Wasp (Janet)'s turn.
+If this character does not have Ability Block, on each successful hit by this character or a HERO ally, apply Defense Down to the target.
+On Hit, apply +1 Vulnerable, up to a maximum of 5 + In RAIDS, apply Bleed.
+When this character or a SPIDER-SOCIETY ally gains Disrupted, clear a random negative effect from self and all SPIDER-SOCIETY allies.
+Gain +25% Dodge Chance if there's a VILLAIN SPIDER-VERSE enemy.
+If Charged: 50% chance to apply Blind on each secondary attack.
+On Blind, clear Blind and 1 random negative effect from self and each ally, then fill Speed Bar for self by 100%.
+On Spawn, fill Speed Bar by 10% + 10% Speed Bar per HERO enemy.
+When this character drops below 75%, 50%, and 25% Health, gain +1 Deathproof up to a max of 5.
+Clear all Bleed and 3 random negative effects from self and all AVENGER allies + heal for 10% of this character's Max Health + generate 1 Ability Energy.
+While any enemy has Immunity, all allies gain +40% Crit Chance.
+Bonus Attack primary target for 380% damage + prolong the duration of all negative effects, except Ability Block, Stun, and Trauma, on primary target by 1, up to a maximum of 3.
+If this character has 2 SYMBIOTE SIX allies: BRAWLER and CONTROLLER enemies cannot spawn with Offense Up.
+If any negative effects are removed, heal self for 5% per negative effect removed.
+Gain assist at +50% Damage from 1 random Dagger ally.
+If Dagger is an active ally, additionally: +380% Piercing to all enemies.
+If this character is at or above 25% Health: If this character does not have any negative effects, clear 1 negative effect from a random ally that has a negative effect.
+Enemies killed by this character cannot revive.
+Whenever any enemy has Taunt, gain +50% Crit Damage.
+When an ally Viv Vision drops below 50% Health, apply Deathproof to that character.
+On self or ally Stealth, apply Offense Up to self and all SKILL MILITARY allies + apply Deathproof to all Hawkeye, Yelena, and Red Guardian allies.
+Attack primary target for 350% damage, apply Slow, and reduce Speed Bar by 15% + 10% per OUT OF TIME and Black Panther (1MM) ally.
+If negative effects removed from this character, heal self for 5% per negative effect removed.
+Copy 1 random positive effect, except Taunt and Regeneration, from each ally.
+This attack gains +50% extra Damage and +200% extra Focus against VILLAIN targets.
+Enemies with Exposed: Once per turn, when any enemy with Exposed is attacked, Steal 5% Health from the most injured enemy with Exposed and redistribute to this character, fill Speed Bar for this character by 10%, and clear 1 negative effect from this character.
+If Cloak is an active ally, additionally: +280% damage to all enemies.
+When a positive effect is applied to this character, any P.E.G.A.S.U.S. ally, or a Thor (Infinity War) ally, heal all allies for 3% of this character's Max Health.
+When an ally Vahl drops below 50% Max Health, heal self for 30% of this character's Max Health + gain Taunt.
+If primary target has any positive effect apply 2 Deathproof to all INFINITY WATCH allies.
+On Spawn, fill Speed Bar by 15% + 15% Speed Bar per BROTHERHOOD or DEATH SEED ally
+On enemy Crit, apply Speed Up to self and all BROTHERHOOD and DEATH SEED allies.
+Attack all enemies for 280% damage + apply +1 Vulnerable, up to a maximum 5.
+On successful attack by this character, apply Defense Down to each attacked target.
+If this character has 4 or more VIGILANTE allies, enemies cannot gain Deathproof.
+Gain +30% Resist
+TECH allies gain +30% Resist.
+All attacks have +30% Piercing and +20% Extra Crit Chance.
+Bonus Attack the enemy with the highest Damage, ignoring Taunt and Stealth, for 200% Piercing + in RAIDS, apply Stun.
+For each enemy that has Vulnerable, gain +5% Crit Chance, up to a maximum of 25%.
+If primary target is killed, apply Blind to the non-summoned enemy with the most Speed Bar
