@@ -1,5 +1,6 @@
 import { SEED_TEAMS, seedCharacters, slug, DEFAULT_CAPS, DEFAULT_COSTS } from './data.js';
 import { DEFAULT_WEIGHTS, num } from './model.js';
+import { DEFAULT_TRAIT_RULES } from './traits.js';
 
 const KEY = 'msf-optimizer:v1';
 
@@ -19,6 +20,7 @@ export function freshState() {
     costs: structuredClone(DEFAULT_COSTS),
     battles: [],
     knownTraits: [],
+    traitRules: structuredClone(DEFAULT_TRAIT_RULES),
     learned: {},
     api: { base: 'https://api.marvelstrikeforce.com', authUrl: '', tokenUrl: '', clientId: '', apiKey: '', scope: 'm3p.f.pr.ros m3p.f.pr.pro openid offline', token: '' },
     lineupSize: 8,
@@ -31,6 +33,7 @@ export function load() {
     if (!raw) return freshState();
     const s = JSON.parse(raw);
     const f = freshState();
+    if (!Array.isArray(s.traitRules)) s.traitRules = f.traitRules; // older saves
     return { ...f, ...s, api: { ...f.api, ...(s.api || {}) }, caps: { ...f.caps, ...(s.caps || {}) }, costs: { ...f.costs, ...(s.costs || {}) } };
   } catch { return freshState(); }
 }

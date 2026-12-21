@@ -11,6 +11,7 @@
 // is pure, so it is unit-tested.
 
 import { slug, BASE_TRAITS } from './data.js';
+import { completeScanned, dangling } from './traits.js';
 
 // fractions of image width / height, measured on a 2.17:1 phone screenshot
 // `px` = target crop height in pixels after upscaling (small screenshots get enlarged more)
@@ -145,8 +146,12 @@ export function parseScan(texts, names = [], traitList = []) {
   if (!tsrc) { const m = full.match(/POWER[\s\S]*?\n([\s\S]*?)(ISO|I5O|150)/i); tsrc = m && m[1]; }
   if (tsrc) {
     const joined = tsrc.replace(/\n/g, ' ').replace(/\s+/g, ' ');
-    const traits = joined.split(',').map(s => s.replace(/[^A-Za-z0-9\- ]/g, '').trim()).filter(s => /[A-Za-z]{2,}/.test(s)).map(t => fixTrait(t, known)).filter(Boolean);
-    if (traits.length) { out.traits = [...new Set(traits)]; out.found.push('traits'); }
+    const raw = joined.split(',').map(s => s.replace(/[^A-Za-z0-9\- ]/g, ' ').replace(/\s+/g, ' ').replace(/^\s+/, '')).filter(s => /[A-Za-z]{2,}/.test(s));
+    const fixed = raw.map(t => (dangling(t) ? t.replace(/\b\w+/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase()) : fixTrait(t, known))).filter(Boolean);
+    // the list box clips text: complete cut-off traits from the known list, drop ones we can't
+    const c = completeScanned(fixed, known, { lastMaybeCut: !/,\s*$/.test(joined.trim()) });
+    if (c.traits.length) { out.traits = c.traits; out.found.push('traits'); }
+    out.traitNotes = { completed: c.completed, cut: c.cut };
     const role = out.traits && ROLE_NAMES.find(r => out.traits.includes(r));
     if (role) { out.role = role; out.found.push('role'); }
   }

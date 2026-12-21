@@ -1,5 +1,6 @@
 // Pure scoring/optimization logic. No DOM here, so it is unit-testable in Node.
 import { DEFAULT_CAPS, DEFAULT_COSTS } from './data.js';
+import { expandTraits } from './traits.js';
 
 /* ------------------------------------------------------------------ *
  * 1. Character power model
@@ -151,7 +152,7 @@ export function allTeams(state) {
   const byTrait = new Map();
   for (const c of state.chars) {
     if (!c.owned) continue;
-    for (const tr of c.traits || []) {
+    for (const tr of expandTraits(c.traits, state.traitRules).all) { // includes hidden/implied traits
       if (covered.has(tr.toLowerCase())) continue;
       if (!byTrait.has(tr)) byTrait.set(tr, []);
       byTrait.get(tr).push(c.id);

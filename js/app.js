@@ -5,6 +5,7 @@ import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
 import { startLogin, finishLogin, fetchRoster } from './api.js';
 import { ROLES } from './sim.js';
 import { scanScreenshot } from './ocr.js';
+import { expandTraits, findTraitIssues, renameTrait } from './traits.js';
 
 let state = load();
 let tab = localStorage.getItem('msf-optimizer:tab') || 'teams';
@@ -143,7 +144,7 @@ function viewUpgrades() {
 function viewRoster() {
   const q = rosterQuery.toLowerCase();
   const list = state.chars.filter(c => (rosterFilter === 'all' || (rosterFilter === 'owned' ? c.owned : !c.owned)) &&
-    (!q || c.name.toLowerCase().includes(q) || (c.traits || []).some(t => t.toLowerCase().includes(q))));
+    (!q || c.name.toLowerCase().includes(q) || expandTraits(c.traits, state.traitRules).all.some(t => t.toLowerCase().includes(q))));
   const w = state.weights;
   return `<div class="search"><input type="search" placeholder="Search name or trait" value="${esc(rosterQuery)}" data-act="rq" data-on="input">
     <div class="chips">${['owned', 'unowned', 'all'].map(f => `<span class="chip ${f === rosterFilter ? 'on' : ''}" data-act="rf" data-f="${f}">${f}</span>`).join('')}
@@ -258,6 +259,8 @@ function viewMore() {
       `<tr><td>${esc(tName(t.teamId))} <span class="muted">(${t.n} fights)</span></td><td>fights like ×${t.mult.toFixed(2)} power</td></tr>`).join('')}</table>
       <div class="switch"><span>Use these in team scores</span><input type="checkbox" data-act="useLearned" ${state.useLearned ? 'checked' : ''}></div>` : ''}
     <div class="btns"><button class="btn" data-act="fit">Fit synergy</button><button class="btn" data-act="showLog">View / edit log</button></div></div>
+
+  ${viewTraitsCard()}
 
   <div class="card"><h2>Teams</h2><p class="small muted">Starting team list is editable — the game changes, and you know the current meta best.</p>
     <div class="list">${state.teams.map(t => `<div class="item" data-act="editTeam" data-id="${esc(t.id)}"><span class="grow">${esc(t.name)}</span><span class="stat">syn ${t.synergy ?? 0.3} · tier ${t.tier ?? 1}</span></div>`).join('')}</div>
@@ -524,6 +527,55 @@ ACTIONS.simHelp = () => sheet(`<h2>How the simulation works</h2>
   <p>Lineups fight each other at random. Winners gain Elo, and every 1,500 fights the weakest discovered lineups are replaced by mutations of the best (swap 1–2 members), so the sim keeps searching your roster for better combinations.</p>
   <p class="muted small"><b>Limits:</b> it doesn't know real character kits (Scopely doesn't publish them as data), so it measures how power, roles and synergy interact rather than specific counters. Turn up a team's synergy slider if its kit is known to be strong. Your real fights in the Battle log remain the ground truth to compare against.</p>`);
 
+/* ------------------------------ Trait cleanup + hidden traits ------------------------------ */
+function traitIssues() {
+  const usage = new Map();
+  state.chars.forEach(c => (c.traits || []).forEach(t => usage.set(t, (usage.get(t) || 0) + 1)));
+  const prot = new Set([...BASE_TRAITS, ...state.teams.map(t => t.name)].map(t => t.toLowerCase().replace(/\s+/g, ' ').trim()));
+  return findTraitIssues(knownTraits(), usage, prot);
+}
+function viewTraitsCard() {
+  const issues = traitIssues();
+  const kt = knownTraits();
+  const rules = state.traitRules || [];
+  const opts = (sel) => kt.map(t => `<option ${t === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  return `<div class="card"><h2>Traits</h2>
+    <h3>Cut-off & duplicate traits</h3>
+    ${issues.length ? `<p class="small muted">Screenshots clip the trait box, and the same trait can be spelled two ways. Merging renames it on every character.</p>
+      <div class="list">${issues.map((i, n) => `<div class="item"><div class="grow small"><b>${esc(i.from)}</b> → <b>${esc(i.to)}</b><div class="muted">${esc(i.reason)}</div></div>
+        <button class="btn" data-act="mergeTrait" data-n="${n}">Merge</button></div>`).join('')}</div>
+      <div class="btns"><button class="btn" data-act="mergeAllTraits">Merge all ${issues.length}</button></div>`
+      : '<p class="small muted">None found.</p>'}
+    <h3>Hidden traits</h3>
+    <p class="small muted">Some traits imply others that the game doesn't list on screen. A character with the first trait also counts as having the second (for teams, synergy and the simulator). Rules chain.</p>
+    <div class="list">${rules.map((r, n) => `<div class="item"><span class="grow">${esc(r.if)} → <b>${esc(r.then)}</b></span><button class="btn" data-act="delRule" data-n="${n}" aria-label="Delete rule">✕</button></div>`).join('') || '<p class="small muted">No rules.</p>'}</div>
+    <div class="grid2" style="margin-top:8px"><div><label class="f">If a character has</label><select id="rule-if">${opts()}</select></div>
+      <div><label class="f">it also has</label><select id="rule-then">${opts()}</select></div></div>
+    <div class="row" style="gap:8px;margin-top:8px"><input type="text" class="grow" id="rule-then-new" placeholder="…or type a trait not in the list"><button class="btn primary" data-act="addRule">Add rule</button></div></div>`;
+}
+function mergeTraits(list) {
+  for (const { from, to } of list) {
+    for (const c of state.chars) if (c.traits?.length) c.traits = renameTrait(c.traits, from, to);
+    state.knownTraits = renameTrait(state.knownTraits || [], from, to);
+    state.traitRules = (state.traitRules || []).map(r => ({ if: renameTrait([r.if], from, to)[0], then: renameTrait([r.then], from, to)[0] })).filter(r => r.if.toLowerCase() !== r.then.toLowerCase());
+  }
+  persist(); simRosterChanged(); render(); toast(list.length === 1 ? `Merged "${list[0].from}" into "${list[0].to}"` : `Merged ${list.length} traits`);
+}
+ACTIONS.mergeTrait = (el) => mergeTraits([traitIssues()[+el.dataset.n]]);
+ACTIONS.mergeAllTraits = () => {
+  // repeat until stable (merging can reveal the next link of a chain)
+  let all = [], issues, guard = 0;
+  while ((issues = traitIssues()).length && guard++ < 10) { all = all.concat(issues); mergeTraits(issues); }
+  toast(`Merged ${all.length} traits`);
+};
+ACTIONS.addRule = () => {
+  const a = $('#rule-if').value, typed = $('#rule-then-new').value.trim(), b = typed || $('#rule-then').value;
+  if (!a || !b || a.toLowerCase() === b.toLowerCase()) return toast('Pick two different traits');
+  state.traitRules = [...(state.traitRules || []), { if: a, then: b }];
+  rememberTraits([b]); persist(); simRosterChanged(); render(); toast(`${a} → ${b} added`);
+};
+ACTIONS.delRule = (el) => { state.traitRules.splice(+el.dataset.n, 1); persist(); simRosterChanged(); render(); };
+
 /* ------------------------------ Trait picker ------------------------------ */
 // Two-column alphabetical checkboxes; checked traits float to the top.
 // The known list = base categories + team names + every trait on any
@@ -533,6 +585,7 @@ function knownTraits() {
   const add = (t) => { t = String(t || '').trim(); if (t && !set.has(t.toLowerCase())) set.set(t.toLowerCase(), t); };
   BASE_TRAITS.forEach(add); state.teams.forEach(t => add(t.name));
   state.chars.forEach(c => (c.traits || []).forEach(add)); (state.knownTraits || []).forEach(add);
+  (state.traitRules || []).forEach(r => { add(r.if); add(r.then); });
   return [...set.values()].sort((a, b) => a.localeCompare(b));
 }
 function rememberTraits(list) {
@@ -557,10 +610,20 @@ function traitPickerList(id) {
   const P = pickers[id];
   const all = [...new Set([...knownTraits(), ...P.extra])];
   const f = P.filter.toLowerCase();
-  const box = (t) => `<label class="tp-item${P.sel.has(t) ? ' on' : ''}"><input type="checkbox" ${P.sel.has(t) ? 'checked' : ''} data-act="tpToggle" data-id="${id}" data-t="${esc(t)}">
-    <span class="ellip" title="${esc(t)}">${esc(t)}</span>${P.mark.has(t) ? '<i class="tp-dot" title="read from screenshot"></i>' : ''}</label>`;
-  const on = all.filter(t => P.sel.has(t)).sort((a, b) => a.localeCompare(b));
-  const off = all.filter(t => !P.sel.has(t) && (!f || t.toLowerCase().includes(f))).sort((a, b) => a.localeCompare(b));
+  // hidden traits implied by what's ticked (e.g. Bionic Avenger → Avenger): shown ticked + locked
+  const { implied } = expandTraits([...P.sel], state.traitRules);
+  const impliedKeys = new Map([...implied].map(([t, src]) => [t.toLowerCase(), src]));
+  const via = (t) => impliedKeys.get(t.toLowerCase());
+  const cutMap = new Map(traitIssues().filter(i => i.kind === 'cut').map(i => [i.from, i.to]));
+  const box = (t) => {
+    const v = !P.sel.has(t) && via(t);
+    return `<label class="tp-item${P.sel.has(t) || v ? ' on' : ''}${v ? ' implied' : ''}"><input type="checkbox" ${P.sel.has(t) || v ? 'checked' : ''} ${v ? 'disabled' : ''} data-act="tpToggle" data-id="${id}" data-t="${esc(t)}">
+    <span class="ellip" title="${esc(t)}${v ? ' (via ' + esc(v) + ')' : ''}">${esc(t)}${v ? `<small class="muted"> via ${esc(v)}</small>` : ''}</span>${cutMap.has(t) ? `<b class="tp-warn" title="Looks cut off: probably ${esc(cutMap.get(t))}. Merge it under More → Traits.">⚠</b>` : ''}${P.mark.has(t) ? '<i class="tp-dot" title="read from screenshot"></i>' : ''}</label>`;
+  };
+  // implied traits not in the known list yet still need to show
+  for (const t of implied.keys()) if (!all.some(a => a.toLowerCase() === t.toLowerCase())) all.push(t);
+  const on = all.filter(t => P.sel.has(t) || via(t)).sort((a, b) => a.localeCompare(b));
+  const off = all.filter(t => !P.sel.has(t) && !via(t) && (!f || t.toLowerCase().includes(f))).sort((a, b) => a.localeCompare(b));
   setTimeout(() => { const c = $('#tp-count-' + id); if (c) c.textContent = `${on.length} selected`; });
   return (on.length ? `<div class="tp-head">Selected</div><div class="tp-grid">${on.map(box).join('')}</div>` : '') +
     `<div class="tp-head">${f ? 'Matching' : 'All traits'}</div><div class="tp-grid">${off.map(box).join('') || '<span class="small muted">No matches. Add it below.</span>'}</div>`;
@@ -623,7 +686,9 @@ function reviewScan(r) {
   sheet(`<h2>Check what was read</h2>
     <div class="row" style="gap:12px;align-items:flex-start">
       <img src="${r.thumb}" alt="" style="width:42%;border-radius:8px;border:1px solid var(--line)">
-      <div class="small muted grow">Found: ${r.found.length ? esc(r.found.join(', ')) : 'nothing'}.<br>Stars and ISO-8 aren't readable from this screen. They keep their current values.</div></div>
+      <div class="small muted grow">Found: ${r.found.length ? esc(r.found.join(', ')) : 'nothing'}.<br>Stars and ISO-8 aren't readable from this screen. They keep their current values.
+      ${(r.traitNotes?.completed || []).map(x => `<br>✂︎ Completed cut-off trait "${esc(x.from)}" → <b>${esc(x.to)}</b>`).join('')}
+      ${(r.traitNotes?.cut || []).length ? `<br>✂︎ Cut off, not added: ${r.traitNotes.cut.map(t => `"${esc(t)}"`).join(', ')}. Scroll the trait box in-game and scan again, or add it below.` : ''}</div></div>
     <label class="f">Character${r.name && !target ? ` <span class="muted">· matched "${esc(r.rawName)}" (${Math.round(r.nameScore * 100)}%)</span>` : ''}</label>
     <select id="s-name">
       ${!nameSel ? `<option value="" selected>— pick character —</option>` : ''}

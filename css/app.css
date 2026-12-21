@@ -111,3 +111,7 @@ html, body { overflow-x: hidden; }
 .tp-item.on { background: var(--panel2); }
 .tp-item input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
 .tp-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent2); margin-left: auto; }
+.tp-item.implied { opacity: .8; cursor: default; }
+.tp-item small { font-size: 11px; }
+.tp-warn { color: var(--accent); font-weight: 700; margin-left: auto; flex: none; }
+.tp-warn + .tp-dot { margin-left: 6px; }
