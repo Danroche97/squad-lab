@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 53; // bump with sw.js VERSION
+const APP_VERSION = 54; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -659,11 +659,12 @@ function draftTeamRow(L, i) {
   return `<div class="item" style="align-items:flex-start"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><b>Team ${i + 1}</b><span class="score">${fmt(gamePower(L.ids))}</span></div>
     <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${chars.map(c => `<span class="chip" data-act="char" data-id="${esc(c.id)}" style="display:inline-flex;align-items:center;gap:4px">${avatar(c, 'sm')}${esc(c.name)}</span>`).join('')}</div></div></div>`;
 }
-function draftBody() {
+function draftBody() { return `<div id="draft-cur">${draftCur()}</div><div id="draft-list">${draftList()}</div>`; }
+function draftList() { const locked = simStore.draftSnap?.locked || []; return locked.length ? `<div class="list" style="margin-top:8px">${locked.map(draftTeamRow).join('')}</div>` : ''; }
+function draftCur() {
   const d = simStore.draftSnap;
   const locked = d?.locked || [];
-  const cur = d && !d.done && d.cur ? `<p class="small" style="margin:8px 0 0">Now trying for #${locked.length + 1} (step ${d.step + 1}): ${esc(d.cur.names.join(', '))} <span class="muted">· ${fmt(gamePower(d.cur.ids))}</span></p>` : d && !d.done && d.phase === 'starts' ? `<p class="small muted" style="margin:8px 0 0">Picking starting points for #${locked.length + 1}…</p>` : '';
-  return `${cur}${locked.length ? `<div class="list" style="margin-top:8px">${locked.map(draftTeamRow).join('')}</div>` : ''}`;
+  return d && !d.done && d.cur ? `<p class="small" style="margin:8px 0 0">Now trying for #${locked.length + 1} (step ${d.step + 1}): ${esc(d.cur.names.join(', '))} <span class="muted">· ${fmt(gamePower(d.cur.ids))}</span></p>` : d && !d.done && d.phase === 'starts' ? `<p class="small muted" style="margin:8px 0 0">Picking starting points for #${locked.length + 1}…</p>` : '';
 }
 /* ---- bracket: drafted teams, top seeds get byes, 100 fights a match, a tie goes to one grudge match ---- */
 let bracketPending = false;
@@ -699,9 +700,13 @@ function bracketCard() {
 }
 ACTIONS.bracketRun = () => { bracketRun(false); render(); };
 ACTIONS.bracketAgain = () => { bracketRun(true); render(); };
+// live updates rewrite a part of the screen only when its content actually changed (rewriting images makes them flicker)
+function setHTML(el, html) { if (!el || el._h === html) return; el.innerHTML = html; el._h = html; bind(el); }
+function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
 function updateDraftLive() {
-  const c = $('#draft-count'); if (c) c.textContent = draftCountText();
-  const b = $('#draft-box'); if (b) { b.innerHTML = draftBody(); bind(b); }
+  setText($('#draft-count'), draftCountText());
+  setHTML($('#draft-cur'), draftCur());
+  setHTML($('#draft-list'), draftList());
 }
 function simCountText() {
   const s = simStore.snap; if (!s) return 'No fights yet';
@@ -734,11 +739,11 @@ function simTeamsRows(snap) {
 function updateSimLive() {
   // cheap in-place update so the screen doesn't flicker while running
   const s = simStore.snap;
-  const c = $('#sim-count'); if (c) c.textContent = simCountText();
-  const b = $('#sim-board'); if (b && s) { b.innerHTML = s.lineups.slice(0, 15).map(simRow).join(''); bind(b); }
-  const bb = $('#sim-best'); if (bb && s?.best?.length) { bb.innerHTML = s.best.map(simRow).join(''); bind(bb); }
-  const pg = $('#sim-progress'); if (pg) pg.innerHTML = simProgress(s);
-  const t = $('#sim-teams'); if (t) t.innerHTML = simTeamsRows(s);
+  setText($('#sim-count'), simCountText());
+  if (s) setHTML($('#sim-board'), s.lineups.slice(0, 15).map(simRow).join(''));
+  if (s?.best?.length) setHTML($('#sim-best'), s.best.map(simRow).join(''));
+  setHTML($('#sim-progress'), simProgress(s));
+  setHTML($('#sim-teams'), simTeamsRows(s));
 }
 function labOptions() {
   const opts = [];
