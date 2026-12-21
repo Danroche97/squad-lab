@@ -1,0 +1,48 @@
+Bonus attack the primary target for 75% per negative effect on the target
+On Turn, fill Speed Bar by 5% for self and adjacent A.I.M. allies.
+Gain +5% Damage and +5% Max Health.
+Heal self for 2,000 Health + 15% of Max Health.
+50% chance to gain Counter
+50% chance to apply Counter to adjacent A.I.M. allies.
+This attack cannot miss.
+On Turn, 50% chance to Heal for 5% of Max Health.
+90% chance to apply Offense Down for 1 turn.
+Clear Speed Up on self.
+Chain to 1 adjacent target for 200% Piercing + clear Defense Up + apply Defense Down.
+Counterattack breaks this Chain.
+This attack cannot be blocked.
+This attack cannot be blocked or dodged.
+On Turn, heal self for 20% of this character's Max Health.
+On Turn, flip 1 random positive effect on all enemies with any positive effects.
+Gain +30% Max Health.
+Gain +30% Drain.
+Gain +30% Focus for each GAMMA ally.
+GAMMA allies gain +30% Max Health.
+Clear Taunt from all allies.
+This attack is Unavoidable.
+Chain to 1 target within 2 spaces of the primary target for 300% damage + apply Stun.
+This attack cannot be counterattacked.
+On Turn, apply Regeneration for 2 turns to the most injured ally.
+Call 1 random adjacent DARKHOLD or NIGHTSTALKER ally to attack the primary target
+Bonus Attack for 120% Piercing + apply Stun.
+Gain +50% Focus
+Reduce Speed Bar of primary and secondary targets by 20%.
+Chain to 1 adjacent target for 210% damage + apply Defense Down.
+On any Crit, apply Bleed.
+Attack primary target 150% Piercing.
+Bonus Attack 2 times for 150% Piercing.
+Bonus Attack 1 additional time for 150% Piercing.
+Gain +15% Damage
+REBIRTH allies gain +15% Damage.
+YOUNG AVENGER and HERO BRAWLER allies gain +25% Max Health.
+Gain +100% chance to Counterattack.
+Gain +25% Crit Damage.
+Gain +25% Crit Chance.
+Gain an assist from an ally Wasp.
+On Turn, 25% chance to gain Evade.
+Revive a dead SYMBIOTE ally with 30% base Health
+Clear Heal Block on all allies
+Gain 3 Ability Energy.
+Rebound chain to 2-3 adjacent targets for 180% damage + apply Slow for 2 turns.
+Flip all negative effects to positive effects on self.
+Gain +20% Armor and Resistance per Defense Up on this character.

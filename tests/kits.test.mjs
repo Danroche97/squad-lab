@@ -29,8 +29,8 @@ test('reads heals, speed bar, flips, assists and trait conditions', () => {
   assert.equal(p.steps[1].ops[0].src, 'self');
   assert.equal(p.steps[2].ops[0].pct, 10);
   assert.equal(p.steps[3].ops[0].op, 'flip');
-  assert.deepEqual(p.steps[4].cond, { k: 'ally', trait: 'Gamma', min: 1 });
-  assert.equal(p.steps[4].ops[0].trait, 'Gamma');
+  assert.deepEqual(p.steps[4].cond, { k: 'ally', traits: ['Gamma'], min: 1 });
+  assert.deepEqual(p.steps[4].ops[0].traits, ['Gamma']);
   assert.equal(p.steps[5].cond.k, 'forEach');
   assert.equal(p.skipped.length, 1); assert.equal(p.unread.length, 1);
 });
@@ -53,4 +53,30 @@ test('characters with real kits fight with them', () => {
 test('kit coverage is reported', () => {
   const k = parseKit({ basic: { name: 'x', text: 'Attack primary target for 200% Damage.\nDo a backflip.' } }, TR);
   assert.equal(k.coverage, 0.5);
+});
+
+test('reads real MSF kit lines (fixture from the official API)', async () => {
+  const fs = await import('node:fs');
+  const lines = fs.readFileSync(new URL('./fixtures/kit-lines.txt', import.meta.url), 'utf8').trim().split('\n');
+  const T = ['Gamma', 'A.I.M.', 'Darkhold', 'Nightstalker', 'Rebirth', 'Young Avenger', 'Hero', 'Brawler', 'Symbiote'];
+  const read = lines.filter(l => { const p = parseAbility(l, T, 'special'); return p.steps.length && !p.unread.length; });
+  assert.ok(read.length / lines.length >= 0.9, `read ${read.length}/${lines.length}`);
+  const g = parseAbility('GAMMA allies gain +30% Max Health.', T, 'passive').steps[0];
+  assert.equal(g.when, 'static'); assert.deepEqual(g.ops[0].traits, ['Gamma']);
+  const s = parseAbility('Attack primary target for 300% Damage.\nCopy all negative effects on this character to the primary target.', T).steps;
+  assert.equal(s.length, 1);
+  const spawn = parseAbility('On Spawn:\n> Gain Deathproof and Defense Up.\n> Clear all negative effects from self and all INFINITY WATCH allies.', [...T, 'Infinity Watch'], 'passive');
+  assert.equal(spawn.steps.length, 2); assert.equal(spawn.steps[0].when, 'battleStart'); assert.equal(spawn.steps[0].ops.length, 2);
+  const react = parseAbility('When this character is attacked:\n> Gain Counter.', T, 'passive');
+  assert.equal(react.steps.length, 0); assert.equal(react.unread.length, 1);
+  assert.equal(parseAbility('Fill Speed Bar of S.H.I.E.L.D. Medic by 60%.', T).steps.length, 1);
+});
+
+test('ally stat passives change fights (Gamma +30% health)', () => {
+  setKnownTraits(TR);
+  const mk = (id, passive) => ({ id, name: id, strength: 300000, role: 'Brawler', traits: ['Gamma'],
+    kit: { basic: { name: 'B', text: 'Attack primary target for 300% Damage.' }, passive: { name: 'P', text: passive } } });
+  const boosted = ['g1', 'g2', 'g3'].map(id => mk(id, 'GAMMA allies gain +30% Max Health.\nGAMMA allies gain +30% Damage.'));
+  const plain = ['p1', 'p2', 'p3'].map(id => mk(id, ''));
+  assert.ok(matchup(boosted, plain, new Map(), { n: 400, seed: 2 }) > 0.8);
 });

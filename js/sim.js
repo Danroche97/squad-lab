@@ -70,6 +70,7 @@ export function synergyTable(teams) {
 }
 const gauss = (rnd) => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const pairKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+const UNFLIP_FX = { 'Offense Down': 'Offense Up', 'Defense Down': 'Defense Up', Slow: 'Speed Up', Bleed: 'Regeneration', Vulnerable: 'Deflect', Blind: 'Evade', Disrupted: 'Immunity' };
 const FLIP_FX = { 'Offense Up': 'Offense Down', 'Defense Up': 'Defense Down', 'Speed Up': 'Slow', Regeneration: 'Bleed', Deflect: 'Vulnerable', Evade: 'Blind', Immunity: 'Disrupted' };
 
 let KNOWN = [];
@@ -88,7 +89,7 @@ function mkUnit(c, side, rnd, scale = 1) {
   const form = Math.exp(SIM.form * gauss(rnd));
   return { id: c.id, name: c.name, side, role: ROLE[c.role] ? c.role : 'Brawler', maxHp, hp: maxHp, atk: p * r.atk * form,
     spd: r.spd * (1 - SIM.spdJitter / 2 + SIM.spdJitter * rnd()), tm: rnd() * SIM.startTM, cdS: 0, cdU: 2, defUp: 0, offUp: 0, taunt: 0, alive: true, syn: [],
-    traits: new Set(c.traits || []), kit: kitOf(c), fx: new Map(), barrier: 0,
+    traits: new Set(c.traits || []), kit: kitOf(c), fx: new Map(), barrier: 0, crit: SIM.crit, critMult: SIM.critMult, dodge: SIM.dodge, counterChance: 0,
     en: { special: 0, ultimate: 0 } };
 }
 const has = (u, e) => (u.fx.get(e) || 0) > 0;
@@ -105,11 +106,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
   }
   const alive = (side) => units.filter(u => u.alive && u.side === side);
   const amp = (u) => { let a = 1; for (const { ally, s } of u.syn) if (ally.alive) a += SIM.ampPerAlly * s; return a; };
-  const hit = (u, t, mult, pierce = false, canCounter = true) => {
+  const hit = (u, t, mult, pierce = false, canCounter = true, sure = false) => {
     if (!t.alive || !u.alive) return false;
     if (has(u, 'Blind')) { take(u, 'Blind'); return false; }
-    if (has(t, 'Evade') && !pierce) { take(t, 'Evade'); return false; }
-    if (rnd() < SIM.dodge) return false;
+    if (!sure && has(t, 'Evade')) { take(t, 'Evade'); return false; }
+    if (!sure && rnd() < t.dodge) return false;
     let d = u.atk * mult * (u.kit ? 1 : amp(u)) * (u.offUp ? 1 + SIM.offUp : 1) * (t.defUp ? 1 - SIM.defUp : 1) * (1 - SIM.spread / 2 + SIM.spread * rnd());
     if (has(u, 'Offense Up')) d *= 1 + SIM.fxOffUp;
     if (has(u, 'Offense Down')) d *= 1 - SIM.fxOffDown;
@@ -117,14 +118,17 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (has(t, 'Defense Down')) d *= 1 + SIM.fxDefDown;
     if (has(t, 'Vulnerable')) d *= 1 + SIM.fxVuln;
     if (has(t, 'Deflect') && !pierce) { d *= 1 - SIM.fxDeflect; take(t, 'Deflect'); }
-    const crit = rnd() < SIM.crit; if (crit) d *= SIM.critMult;
+    const crit = rnd() < u.crit; if (crit) d *= u.critMult;
     if (t.barrier > 0) { const a = Math.min(t.barrier, d); t.barrier -= a; d -= a; }
     t.hp -= d;
     if (t.hp <= 0) {
       if (has(t, 'Deathproof')) { take(t, 'Deathproof'); t.hp = 1; }
       else { t.hp = 0; t.alive = false; }
     }
-    if (canCounter && t.alive && has(t, 'Counter')) { take(t, 'Counter'); basic(t, u, false); }
+    if (canCounter && t.alive) {
+      if (has(t, 'Counter')) { take(t, 'Counter'); basic(t, u, false); }
+      else if (t.counterChance && rnd() < t.counterChance) basic(t, u, false);
+    }
     return crit;
   };
   // a character's basic attack (used for counters and assists)
@@ -145,25 +149,33 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const shareTM = (u) => { for (const { ally, s } of u.syn) if (ally.alive) ally.tm += SIM.tmShare * s; };
 
   const sideOf = (u) => ({ allies: alive(u.side), foes: alive(1 - u.side) });
+  const anyTr = (x, trs) => !trs || !trs.length || trs.some(t => x.traits.has(t));
   const condOK = (c, u, primary) => {
     if (!c) return 1;
     const { allies, foes } = sideOf(u);
     switch (c.k) {
-      case 'self': return u.traits.has(c.trait) ? 1 : 0;
-      case 'target': return primary?.traits.has(c.trait) ? 1 : 0;
+      case 'self': return anyTr(u, c.traits) ? 1 : 0;
+      case 'target': return primary && anyTr(primary, c.traits) ? 1 : 0;
       case 'targetHas': return primary && has(primary, c.effect) ? 1 : 0;
-      case 'ally': return allies.filter(a => a !== u && a.traits.has(c.trait)).length >= (c.min || 1) ? 1 : 0;
+      case 'selfHas': return has(u, c.effect) ? 1 : 0;
+      case 'ally': return allies.filter(a => a !== u && anyTr(a, c.traits)).length >= (c.min || 1) ? 1 : 0;
       case 'forEach': {
         const pool = c.who === 'enemy' ? foes : allies.filter(a => a !== u);
-        return Math.min(4, c.trait ? pool.filter(a => a.traits.has(c.trait)).length : pool.length);
+        return Math.min(4, pool.filter(a => anyTr(a, c.traits)).length);
       }
       default: return 0;
     }
   };
-  const resolve = (code, u, primary) => {
+  const resolve = (code, u, primary, trs) => {
+    const list = resolve0(code, u, primary);
+    return trs && trs.length ? list.filter(x => x === u || x === primary || anyTr(x, trs)) : list;
+  };
+  const resolve0 = (code, u, primary) => {
     const { allies, foes } = sideOf(u);
     const others = foes.filter(f => f !== primary);
     switch (code) {
+      case 'selfAdj': return [u, ...allies.filter(a => a !== u).slice(0, 2)];
+      case 'adjAllies': return allies.filter(a => a !== u).slice(0, 2);
       case 'self': return [u];
       case 'allies': return allies;
       case 'otherAllies': return allies.filter(a => a !== u);
@@ -183,33 +195,43 @@ export function fight(A, B, rnd, syn, opts = {}) {
   };
   const runOps = (u, ops, primary, st) => {
     for (const o of ops) {
+      if (o.chance != null && rnd() >= o.chance) continue;
+      const R = () => resolve(o.to, u, primary, o.traits);
       switch (o.op) {
-        case 'attack': for (const t of resolve(o.to, u, primary)) for (let h = 0; h < (o.hits || 1); h++) if (hit(u, t, o.pct / SIM.kitPct, o.pierce)) st.crit = true; break;
-        case 'apply': for (const t of resolve(o.to, u, primary)) addFx(t, o.effect, o.count || 1); break;
-        case 'heal': for (const t of resolve(o.to, u, primary)) if (t.alive && !has(t, 'Heal Block')) t.hp = Math.min(t.maxHp, t.hp + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
-        case 'barrier': for (const t of resolve(o.to, u, primary)) if (t.alive) t.barrier = Math.min(t.maxHp, t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
-        case 'tm': for (const t of resolve(o.to, u, primary)) t.tm = Math.max(0, Math.min(1000, t.tm + o.pct * 10)); break;
-        case 'flip': for (const t of resolve(o.to, u, primary)) {
+        case 'attack':
+          if (o.to === 'chain') { // chain bounces from the primary to other enemies
+            const rest = alive(1 - u.side).filter(f => f !== primary);
+            for (let i = 0; i < (o.n || 1) && rest.length; i++) if (hit(u, rest.splice((rnd() * rest.length) | 0, 1)[0], o.pct / SIM.kitPct, o.pierce, true, st.sure)) st.crit = true;
+          } else for (const t of R()) for (let h = 0; h < (o.hits || 1); h++) if (hit(u, t, o.pct / SIM.kitPct, o.pierce, true, st.sure)) st.crit = true;
+          break;
+        case 'apply': for (const t of R()) addFx(t, o.effect, o.count || 1); break;
+        case 'heal': for (const t of R()) if (t.alive && !has(t, 'Heal Block')) t.hp = Math.min(t.maxHp, t.hp + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
+        case 'barrier': for (const t of R()) if (t.alive) t.barrier = Math.min(t.maxHp, t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
+        case 'tm': for (const t of R()) t.tm = Math.max(0, Math.min(1000, t.tm + o.pct * 10)); break;
+        case 'energy': for (const t of R()) if (t.kit) { t.en.special += o.n; t.en.ultimate += o.n; } break;
+        case 'flip': for (const t of R()) {
           let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isPositive(e)) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; }
         } break;
-        case 'clear': for (const t of resolve(o.to, u, primary)) {
+        case 'flipFx': for (const t of R()) if (has(t, o.effect)) { const c = t.fx.get(o.effect); t.fx.delete(o.effect); const f = FLIP_FX[o.effect] || UNFLIP_FX[o.effect]; if (f) t.fx.set(f, c); } break;
+        case 'clear': for (const t of R()) {
           let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (isPositive(e) === (o.kind === 'pos')) { t.fx.delete(e); k--; } }
-          if (o.kind === 'pos') t.barrier = 0;
+          if (o.kind === 'pos' && o.n >= 99) t.barrier = 0;
         } break;
+        case 'clearFx': for (const t of R()) { const v = (t.fx.get(o.effect) || 0) - (o.n || 99); if (v > 0) t.fx.set(o.effect, v); else t.fx.delete(o.effect); } break;
         case 'assist': {
           const { allies } = sideOf(u);
-          const cand = allies.filter(a => a !== u && (!o.trait || a.traits.has(o.trait)));
-          for (let i = 0; i < o.n && cand.length && primary?.alive; i++) basic(cand.splice((rnd() * cand.length) | 0, 1)[0], primary);
+          const cand = allies.filter(a => a !== u && (o.name ? a.name.toLowerCase().includes(o.name.toLowerCase()) : anyTr(a, o.traits)));
+          for (let i = 0; i < (o.n || 1) && cand.length && primary?.alive; i++) basic(cand.splice((rnd() * cand.length) | 0, 1)[0], primary);
         } break;
         case 'revive': {
-          const dead = units.filter(x => x.side === u.side && !x.alive);
+          const dead = units.filter(x => x.side === u.side && !x.alive && anyTr(x, o.traits));
           if (dead.length) { const d = dead[(rnd() * dead.length) | 0]; d.alive = true; d.hp = d.maxHp * o.pct / 100; d.fx.clear(); d.tm = 0; }
         } break;
       }
     }
   };
   const runSteps = (u, ab, when, primary) => {
-    const st = { crit: false };
+    const st = { crit: false, sure: !!ab.unavoidable };
     for (const step of ab.steps) {
       if (step.when !== when) continue;
       if (step.cond?.k === 'crit') { if (st.crit) runOps(u, step.ops, primary, st); continue; }
@@ -237,7 +259,21 @@ export function fight(A, B, rnd, syn, opts = {}) {
   // effects that last N turns tick down at the end of the owner's turn
   const TIMED = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Vulnerable', 'Immunity', 'Silence', 'Exposed', 'Trauma'];
   const tickDown = (u) => { if (u.fx.size) for (const e of TIMED) if (u.fx.has(e)) take(u, e); };
-  // battle start: starting energy and "on spawn" passives
+  // battle start: stat bonuses from kits (own and from allies), starting energy, "on spawn" passives
+  const STAT = {
+    damage: (t, p) => { t.atk *= 1 + p; }, hp: (t, p) => { t.maxHp *= 1 + p; t.hp = t.maxHp; }, speed: (t, p) => { t.spd *= 1 + p; },
+    crit: (t, p) => { t.crit = Math.min(1, t.crit + p); }, critDmg: (t, p) => { t.critMult += p; }, dodge: (t, p) => { t.dodge = Math.min(0.75, t.dodge + p); },
+    counter: (t, p) => { t.counterChance = Math.min(1, t.counterChance + p); },
+  };
+  for (const u of units) if (u.kit) for (const a of ['basic', 'special', 'ultimate', 'passive']) for (const st of u.kit[a]?.steps || []) {
+    if (st.when !== 'static') continue;
+    const times = st.cond ? condOK(st.cond, u, null) : 1;
+    for (const o of st.ops) {
+      if (o.op !== 'stat' || !STAT[o.key]) continue;
+      const mult = o.per ? Math.min(4, alive(u.side).filter(x => x !== u && anyTr(x, o.per)).length) : 1;
+      for (const t of resolve(o.to, u, null, o.traits)) if (o.to === 'self' || t !== u) STAT[o.key](t, (o.pct / 100) * mult * times);
+    }
+  }
   for (const u of units) if (u.kit) {
     u.en.special = u.kit.special?.start ?? 0; u.en.ultimate = u.kit.ultimate?.start ?? 0;
     if (u.kit.passive) runSteps(u, u.kit.passive, 'battleStart', null);
