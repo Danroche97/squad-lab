@@ -42,6 +42,11 @@ export function seedCharacters(teams = SEED_TEAMS) {
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// Game-wide trait categories always offered in the trait picker. Team names and
+// every trait seen on any character (scans, imports, manual) are added to these.
+export const BASE_TRAITS = ['Hero', 'Villain', 'Global', 'Cosmic', 'City', 'Bio', 'Mutant', 'Mystic', 'Skill', 'Tech',
+  'Blaster', 'Brawler', 'Controller', 'Protector', 'Support', 'Legendary', 'Minion'];
+
 export function slug(s) {
   return String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '');
 }

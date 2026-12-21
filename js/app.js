@@ -1,7 +1,7 @@
 import { load, save, freshState, ensureChar, syncTeamTraits, importCSV, importRosterJSON, toCSV, demoRoster, CSV_HEADER } from './store.js';
 import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fitSynergy, strength, estimatePower,
   evaluateTeam, allTeams, FEATURES, FEATURE_LABELS, DEFAULT_WEIGHTS, UPGRADE_LABELS, num } from './model.js';
-import { DEFAULT_CAPS, DEFAULT_COSTS, slug } from './data.js';
+import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
 import { startLogin, finishLogin, fetchRoster } from './api.js';
 import { ROLES } from './sim.js';
 import { scanScreenshot } from './ocr.js';
@@ -191,7 +191,7 @@ function openChar(id) {
     </div>
     <p class="small muted">Entering the power shown in-game is the single most useful thing you can do: it makes rankings exact and lets Calibrate learn the formula.</p>
     <label class="f">Role (used by the fight simulator)</label><select id="e-role">${ROLES.map(r => `<option ${r === (c.role || 'Brawler') ? 'selected' : ''}>${r}</option>`).join('')}</select>
-    <label class="f">Traits (comma separated)</label><input type="text" id="e-traits" value="${esc((c.traits || []).join(', '))}">
+    <label class="f">Traits</label>${traitPicker('edit', c.traits || [])}
     ${memberOf.length ? `<p class="small muted">Listed in teams: ${esc(memberOf.join(', '))}</p>` : ''}
     ${c.owned ? `<h3>Value of next upgrades</h3><div class="list">${(recommendUpgrades(state, { topTeams: 40, limit: 1000 }).filter(r => r.id === c.id).slice(0, 8).map(r =>
       `<div class="item" data-act="applyUp" data-id="${c.id}" data-k="${r.key}"><span class="grow">${esc(r.label)} <span class="small muted">· tap when done</span></span><span class="pill">${r.value.toFixed(1)}</span></div>`).join('')) || '<p class="small muted">Not in any of your top teams.</p>'}</div>` : ''}
@@ -203,7 +203,8 @@ ACTIONS.saveChar = (el) => {
   const v = (k) => num($('#e-' + k).value);
   Object.assign(c, { owned: $('#e-owned').checked, level: v('level'), gear: v('gear'), yellow: v('yellow'), red: v('red'), iso: v('iso'), power: v('power'),
     abilities: { basic: v('basic'), special: v('special'), ultimate: v('ultimate'), passive: v('passive') },
-    role: $('#e-role').value, traits: $('#e-traits').value.split(',').map(s => s.trim()).filter(Boolean) });
+    role: $('#e-role').value, traits: pickedTraits('edit') });
+  rememberTraits(c.traits);
   persist(); simRosterChanged(); closeSheet(); render(); toast('Saved');
 };
 ACTIONS.applyUp = (el) => {
@@ -523,6 +524,62 @@ ACTIONS.simHelp = () => sheet(`<h2>How the simulation works</h2>
   <p>Lineups fight each other at random. Winners gain Elo, and every 1,500 fights the weakest discovered lineups are replaced by mutations of the best (swap 1–2 members), so the sim keeps searching your roster for better combinations.</p>
   <p class="muted small"><b>Limits:</b> it doesn't know real character kits (Scopely doesn't publish them as data), so it measures how power, roles and synergy interact rather than specific counters. Turn up a team's synergy slider if its kit is known to be strong. Your real fights in the Battle log remain the ground truth to compare against.</p>`);
 
+/* ------------------------------ Trait picker ------------------------------ */
+// Two-column alphabetical checkboxes; checked traits float to the top.
+// The known list = base categories + team names + every trait on any
+// character + anything ever added (kept in state.knownTraits).
+function knownTraits() {
+  const set = new Map();
+  const add = (t) => { t = String(t || '').trim(); if (t && !set.has(t.toLowerCase())) set.set(t.toLowerCase(), t); };
+  BASE_TRAITS.forEach(add); state.teams.forEach(t => add(t.name));
+  state.chars.forEach(c => (c.traits || []).forEach(add)); (state.knownTraits || []).forEach(add);
+  return [...set.values()].sort((a, b) => a.localeCompare(b));
+}
+function rememberTraits(list) {
+  const have = new Set((state.knownTraits || []).map(t => t.toLowerCase()));
+  state.knownTraits = [...(state.knownTraits || []), ...list.filter(t => !have.has(t.toLowerCase()))];
+}
+
+const pickers = {};
+// mark: traits to tag (e.g. "from scan")
+function traitPicker(id, selected, mark = []) {
+  const all = knownTraits();
+  const canon = (t) => all.find(x => x.toLowerCase() === t.toLowerCase()) || t;
+  pickers[id] = { sel: new Set(selected.map(canon)), mark: new Set(mark.map(canon)), extra: selected.map(canon).filter(t => !all.includes(t)), filter: '' };
+  return `<div class="tp" id="tp-${id}">
+    <div class="row" style="gap:8px"><input type="search" class="grow" placeholder="Filter traits" data-act="tpFilter" data-on="input" data-id="${id}">
+      <span class="small muted" id="tp-count-${id}"></span></div>
+    <div class="tp-list" id="tp-list-${id}">${traitPickerList(id)}</div>
+    <div class="row" style="gap:8px;margin-top:8px"><input type="text" class="grow" placeholder="Add a new trait" id="tp-new-${id}">
+      <button type="button" class="btn" data-act="tpAdd" data-id="${id}">Add</button></div></div>`;
+}
+function traitPickerList(id) {
+  const P = pickers[id];
+  const all = [...new Set([...knownTraits(), ...P.extra])];
+  const f = P.filter.toLowerCase();
+  const box = (t) => `<label class="tp-item${P.sel.has(t) ? ' on' : ''}"><input type="checkbox" ${P.sel.has(t) ? 'checked' : ''} data-act="tpToggle" data-id="${id}" data-t="${esc(t)}">
+    <span class="ellip" title="${esc(t)}">${esc(t)}</span>${P.mark.has(t) ? '<i class="tp-dot" title="read from screenshot"></i>' : ''}</label>`;
+  const on = all.filter(t => P.sel.has(t)).sort((a, b) => a.localeCompare(b));
+  const off = all.filter(t => !P.sel.has(t) && (!f || t.toLowerCase().includes(f))).sort((a, b) => a.localeCompare(b));
+  setTimeout(() => { const c = $('#tp-count-' + id); if (c) c.textContent = `${on.length} selected`; });
+  return (on.length ? `<div class="tp-head">Selected</div><div class="tp-grid">${on.map(box).join('')}</div>` : '') +
+    `<div class="tp-head">${f ? 'Matching' : 'All traits'}</div><div class="tp-grid">${off.map(box).join('') || '<span class="small muted">No matches. Add it below.</span>'}</div>`;
+}
+function redrawPicker(id) { const el = $('#tp-list-' + id); if (el) { el.innerHTML = traitPickerList(id); bind(el); } }
+function pickedTraits(id) { return [...(pickers[id]?.sel || [])]; }
+
+ACTIONS.tpToggle = (el) => { const P = pickers[el.dataset.id]; el.checked ? P.sel.add(el.dataset.t) : P.sel.delete(el.dataset.t); redrawPicker(el.dataset.id); };
+ACTIONS.tpFilter = (el) => { pickers[el.dataset.id].filter = el.value; redrawPicker(el.dataset.id); };
+ACTIONS.tpAdd = (el) => {
+  const id = el.dataset.id, inp = $('#tp-new-' + id);
+  const t = inp.value.trim(); if (!t) return;
+  const P = pickers[id];
+  const existing = [...knownTraits(), ...P.extra].find(x => x.toLowerCase() === t.toLowerCase());
+  const name = existing || t;
+  if (!existing) P.extra.push(name);
+  P.sel.add(name); inp.value = ''; redrawPicker(id);
+};
+
 /* ------------------------------ Screenshot scan ------------------------------ */
 // Reads MSF character screens on-device (js/ocr.js). Each result opens a review
 // sheet so the user can confirm before anything is saved.
@@ -543,7 +600,7 @@ async function nextScan() {
   sheet(`<h2>Reading screenshot${scanTotal > 1 ? ` ${n} of ${scanTotal}` : ''}</h2>
     <p class="muted" id="scan-status">Starting…</p><p class="small muted">Runs on your phone; the image never leaves it.</p>`);
   try {
-    const r = await scanScreenshot(file, state.chars.map(c => c.name), (s) => { const e = $('#scan-status'); if (e) e.textContent = s; });
+    const r = await scanScreenshot(file, state.chars.map(c => c.name), (s) => { const e = $('#scan-status'); if (e) e.textContent = s; }, knownTraits());
     reviewScan(r);
   } catch (e) {
     sheet(`<h2>Couldn't read that screenshot</h2><p class="muted">${esc(e.message)}</p>
@@ -580,20 +637,26 @@ function reviewScan(r) {
       ${field('basic', 'Basic', ab.basic)}${field('special', 'Special', ab.special)}
       ${field('ultimate', 'Ultimate', ab.ultimate)}${field('passive', 'Passive', ab.passive)}
     </div>
-    <label class="f">Traits to add${r.traits ? '' : ' <span class="muted">· not found</span>'}</label>
-    <input type="text" id="s-traits" value="${esc((r.traits || []).join(', '))}">
+    <label class="f">Traits${r.traits ? ' <span class="muted">· <i class="tp-dot"></i> = read from screenshot</span>' : ' <span class="muted">· none read</span>'}</label>
+    <div id="s-traits-wrap">${traitPicker('scan', [...new Set([...(state.chars.find(c => c.name === nameSel)?.traits || []), ...(r.traits || [])])], r.traits || [])}</div>
     <div class="btns"><button class="btn primary grow" data-act="scanSave">${scanQueue.length ? 'Save & next' : 'Save'}</button>
       <button class="btn" data-act="scanNext">${scanQueue.length ? 'Skip' : 'Cancel'}</button></div>`);
   const sel = $('#s-name'), nn = $('#s-newname');
-  sel.addEventListener('change', () => { nn.style.display = sel.value === '__new' ? '' : 'none'; });
+  sel.addEventListener('change', () => {
+    nn.style.display = sel.value === '__new' ? '' : 'none';
+    // re-check: chosen character's existing traits + what the scan read
+    const ch = state.chars.find(c => c.name === sel.value);
+    const w = $('#s-traits-wrap'); w.innerHTML = traitPicker('scan', [...new Set([...(ch?.traits || []), ...(r.traits || [])])], r.traits || []); bind(w);
+  });
 }
 
 ACTIONS.scanSave = () => {
   const sel = $('#s-name').value;
   const name = sel === '__new' ? $('#s-newname').value.trim() : sel;
   if (!name) return toast('Pick which character this is');
-  const traits = $('#s-traits').value.split(',').map(s => s.trim()).filter(Boolean);
-  const c = ensureChar(state, name, traits);
+  const traits = pickedTraits('scan');
+  const c = ensureChar(state, name);
+  c.traits = traits; rememberTraits(traits);
   const v = (k) => { const x = $('#s-' + k).value; return x === '' ? null : num(x); };
   c.owned = true;
   for (const k of ['power', 'level', 'gear']) if (v(k) !== null) c[k] = v(k);

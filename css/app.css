@@ -103,3 +103,11 @@ code { overflow-wrap: anywhere; word-break: break-all; font-size: 12px; color: #
 html, body { overflow-x: hidden; }
 .sheet-card { position: relative; }
 .sheet-card .x { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--panel2); color: var(--muted); font-size: 16px; cursor: pointer; }
+/* trait picker */
+.tp-list { max-height: 46dvh; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 8px 8px; background: var(--bg); }
+.tp-head { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 8px 2px 4px; }
+.tp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.tp-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.tp-item.on { background: var(--panel2); }
+.tp-item input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.tp-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent2); margin-left: auto; }

@@ -18,6 +18,7 @@ export function freshState() {
     caps: { ...DEFAULT_CAPS },
     costs: structuredClone(DEFAULT_COSTS),
     battles: [],
+    knownTraits: [],
     learned: {},
     api: { base: 'https://api.marvelstrikeforce.com', authUrl: '', tokenUrl: '', clientId: '', apiKey: '', scope: 'm3p.f.pr.ros m3p.f.pr.pro openid offline', token: '' },
     lineupSize: 8,

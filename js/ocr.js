@@ -10,7 +10,7 @@
 // different aspect ratios (tablets). parseScan() turns text into fields and
 // is pure, so it is unit-tested.
 
-import { slug } from './data.js';
+import { slug, BASE_TRAITS } from './data.js';
 
 // fractions of image width / height, measured on a 2.17:1 phone screenshot
 // `px` = target crop height in pixels after upscaling (small screenshots get enlarged more)
@@ -50,8 +50,7 @@ export function mapRegion([x, y, w, h], T) {
 /* ----------------------------- pure parsing ----------------------------- */
 
 const ROLE_NAMES = ['Blaster', 'Brawler', 'Controller', 'Protector', 'Support'];
-const COMMON_TRAITS = ['Hero', 'Villain', 'Global', 'Cosmic', 'City', 'Bio', 'Mutant', 'Mystic', 'Skill', 'Tech',
-  ...ROLE_NAMES, 'Legendary', 'Minion', 'Champion', 'Fear', 'Gamma', 'Avenger', 'Spider-Verse', 'X-Men', 'Kree', 'Shield'];
+const COMMON_TRAITS = [...BASE_TRAITS, 'Champion', 'Fear', 'Gamma', 'Avenger', 'Spider-Verse', 'X-Men', 'Kree', 'Shield'];
 
 // common OCR confusions when a digit is expected
 const toDigits = (s) => s.replace(/[\[\]Il|!]/g, '1').replace(/[Oo]/g, '0').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2');
@@ -87,14 +86,19 @@ export function matchName(text, names) {
   return best && best.score >= 0.6 ? best : null;
 }
 
-function fixTrait(w) {
+// snap an OCR'd trait to the known list: exact (any case) first, then 1 typo for 4+ letters
+function fixTrait(w, known) {
   const W = w.trim().replace(/\s+/g, ' ');
   if (!W) return null;
-  const title = W.toLowerCase().replace(/(^|[\s-])\S/g, (m) => m.toUpperCase());
+  const U = W.toUpperCase();
+  const exact = known.find(t => t.toUpperCase() === U);
+  if (exact) return exact;
   if (W.length >= 4) {
-    for (const t of COMMON_TRAITS) if (lev(W.toUpperCase(), t.toUpperCase()) <= 1) return t;
+    let best = null, bd = 2;
+    for (const t of known) { const d = lev(U, t.toUpperCase()); if (d < bd) { bd = d; best = t; } }
+    if (best) return best;
   }
-  return title;
+  return W.toLowerCase().replace(/(^|[\s-])\S/g, (m) => m.toUpperCase());
 }
 
 /**
@@ -102,7 +106,8 @@ function fixTrait(w) {
  * names: known character names
  * returns { name, nameScore, rawName, power, level, gear, abilities, traits, role, found: [...] }
  */
-export function parseScan(texts, names = []) {
+export function parseScan(texts, names = [], traitList = []) {
+  const known = [...new Set([...traitList, ...COMMON_TRAITS])];
   const full = (texts.full || '').split('\n').filter(l => !/activity|unlocked|has unl/i.test(l)).join('\n');
   const out = { found: [] };
 
@@ -140,7 +145,7 @@ export function parseScan(texts, names = []) {
   if (!tsrc) { const m = full.match(/POWER[\s\S]*?\n([\s\S]*?)(ISO|I5O|150)/i); tsrc = m && m[1]; }
   if (tsrc) {
     const joined = tsrc.replace(/\n/g, ' ').replace(/\s+/g, ' ');
-    const traits = joined.split(',').map(s => s.replace(/[^A-Za-z0-9\- ]/g, '').trim()).filter(s => /[A-Za-z]{2,}/.test(s)).map(fixTrait).filter(Boolean);
+    const traits = joined.split(',').map(s => s.replace(/[^A-Za-z0-9\- ]/g, '').trim()).filter(s => /[A-Za-z]{2,}/.test(s)).map(t => fixTrait(t, known)).filter(Boolean);
     if (traits.length) { out.traits = [...new Set(traits)]; out.found.push('traits'); }
     const role = out.traits && ROLE_NAMES.find(r => out.traits.includes(r));
     if (role) { out.role = role; out.found.push('role'); }
@@ -231,7 +236,7 @@ export async function loadImage(file) {
 }
 
 /** Scan one screenshot (File or Blob). Returns parseScan() result + raw texts. */
-export async function scanScreenshot(file, names, onStatus) {
+export async function scanScreenshot(file, names, onStatus, traitList = []) {
   const { img, url } = await loadImage(file);
   const w = await getWorker(onStatus);
   const texts = {};
@@ -268,7 +273,7 @@ export async function scanScreenshot(file, names, onStatus) {
       const p = parseScan({ power: t }, []).power;
       if (p) reads.push({ n: p, grouped: /^\s*\d{1,3}([,.]\d{3})+\s*$/.test(t) });
     }
-    const res = parseScan(texts, names);
+    const res = parseScan(texts, names, traitList);
     const voted = voteNumber(reads);
     if (voted) { res.power = voted; if (!res.found.includes('power')) res.found.push('power'); }
     res.powerReads = reads.map(r => r.n);

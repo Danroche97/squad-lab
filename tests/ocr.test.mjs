@@ -55,3 +55,8 @@ test('a lone confusable character is not taken as gear tier 1', () => {
   assert.equal(parseScan({ tier: 'Tier I' }, []).gear, undefined);
   assert.equal(parseScan({ tier: 'Tier [9' }, []).gear, 19);
 });
+
+test('scanned traits snap to the known trait list (case and 1-letter typos)', () => {
+  const r = parseScan({ traits: 'HER0, ANNIHILATI0N WAVE, MYSTlC, NEWTHING,' }, [], ['Annihilation Wave']);
+  assert.deepEqual(r.traits, ['Hero', 'Annihilation Wave', 'Mystic', 'Newthing']);
+});
