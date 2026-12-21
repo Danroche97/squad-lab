@@ -75,6 +75,10 @@ export function findTraitIssues(known, usage = new Map(), protectedSet = new Set
         issues.push({ kind: 'cut', from: t, to: ext[0], reason: dangling(t) ? 'ends mid-name' : 'looks cut off' });
         seen.add(t);
       }
+    } else if (!ext.length && dangling(t)) {
+      // "Wave 4 -": clearly clipped, and nothing known completes it → just remove
+      issues.push({ kind: 'junk', from: t, reason: 'ends mid-name and no complete version is known' });
+      seen.add(t);
     }
   }
   for (let i = 0; i < known.length; i++) for (let j = i + 1; j < known.length; j++) {
@@ -90,6 +94,9 @@ export function findTraitIssues(known, usage = new Map(), protectedSet = new Set
   }
   return issues;
 }
+
+/** Remove a trait everywhere in a list (case-insensitive). */
+export function dropTrait(list, t) { const L = lower(t); return (list || []).filter(x => lower(x) !== L); }
 
 /** Rename `from` → `to` on a list of traits (dedupes). */
 export function renameTrait(list, from, to) {

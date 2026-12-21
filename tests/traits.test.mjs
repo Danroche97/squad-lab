@@ -65,3 +65,10 @@ test('rename dedupes', () => {
   assert.deepEqual(renameTrait(['A', 'Chapter 4 -', 'Chapter 4 - Annihilation Wave'], 'chapter 4 -', 'Chapter 4 - Annihilation Wave'), ['A', 'Chapter 4 - Annihilation Wave']);
   assert.equal(tkey('X-Men'), tkey('x men'));
 });
+
+test('clipped trait with no known completion is flagged for removal', async () => {
+  const { dropTrait } = await import('../js/traits.js');
+  const issues = findTraitIssues(['Wave 4 -', 'Hero', 'Chapter 4 - Annihilation Wave'], new Map(), new Set());
+  assert.deepEqual(issues.map(i => [i.kind, i.from]), [['junk', 'Wave 4 -']]);
+  assert.deepEqual(dropTrait(['Hero', 'wave 4 -'], 'Wave 4 -'), ['Hero']);
+});

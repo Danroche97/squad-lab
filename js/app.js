@@ -5,7 +5,7 @@ import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
 import { startLogin, finishLogin, fetchRoster } from './api.js';
 import { ROLES } from './sim.js';
 import { scanScreenshot } from './ocr.js';
-import { expandTraits, findTraitIssues, renameTrait } from './traits.js';
+import { expandTraits, findTraitIssues, renameTrait, dropTrait } from './traits.js';
 
 let state = load();
 let tab = localStorage.getItem('msf-optimizer:tab') || 'teams';
@@ -542,10 +542,16 @@ function viewTraitsCard() {
   return `<div class="card"><h2>Traits</h2>
     <h3>Cut-off & duplicate traits</h3>
     ${issues.length ? `<p class="small muted">Screenshots clip the trait box, and the same trait can be spelled two ways. Merging renames it on every character.</p>
-      <div class="list">${issues.map((i, n) => `<div class="item"><div class="grow small"><b>${esc(i.from)}</b> → <b>${esc(i.to)}</b><div class="muted">${esc(i.reason)}</div></div>
-        <button class="btn" data-act="mergeTrait" data-n="${n}">Merge</button></div>`).join('')}</div>
-      <div class="btns"><button class="btn" data-act="mergeAllTraits">Merge all ${issues.length}</button></div>`
+      <div class="list">${issues.map((i, n) => i.kind === 'junk'
+        ? `<div class="item"><div class="grow small"><b>${esc(i.from)}</b><div class="muted">${esc(i.reason)}</div></div>
+          <button class="btn danger" data-act="removeTrait" data-t="${esc(i.from)}">Remove</button></div>`
+        : `<div class="item"><div class="grow small"><b>${esc(i.from)}</b> → <b>${esc(i.to)}</b><div class="muted">${esc(i.reason)}</div></div>
+          <button class="btn" data-act="mergeTrait" data-n="${n}">Merge</button></div>`).join('')}</div>
+      <div class="btns"><button class="btn" data-act="mergeAllTraits">Fix all ${issues.length}</button></div>`
       : '<p class="small muted">None found.</p>'}
+    <details class="tp-manage" ${traitManageOpen ? 'open' : ''} data-act="toggleManage" data-on="toggle"><summary><b>All traits</b> <span class="small muted">· ${kt.length} · tap ✕ to delete one everywhere</span></summary>
+      <input type="search" placeholder="Filter traits" data-act="manageFilter" data-on="input" value="${esc(manageFilter)}" style="margin:8px 0">
+      <div class="list" id="manage-list">${manageRows()}</div></details>
     <h3>Hidden traits</h3>
     <p class="small muted">Some traits imply others that the game doesn't list on screen. A character with the first trait also counts as having the second (for teams, synergy and the simulator). Rules chain.</p>
     <div class="list">${rules.map((r, n) => `<div class="item"><span class="grow">${esc(r.if)} → <b>${esc(r.then)}</b></span><button class="btn" data-act="delRule" data-n="${n}" aria-label="Delete rule">✕</button></div>`).join('') || '<p class="small muted">No rules.</p>'}</div>
@@ -564,10 +570,41 @@ function mergeTraits(list) {
 ACTIONS.mergeTrait = (el) => mergeTraits([traitIssues()[+el.dataset.n]]);
 ACTIONS.mergeAllTraits = () => {
   // repeat until stable (merging can reveal the next link of a chain)
-  let all = [], issues, guard = 0;
-  while ((issues = traitIssues()).length && guard++ < 10) { all = all.concat(issues); mergeTraits(issues); }
-  toast(`Merged ${all.length} traits`);
+  let n = 0, issues, guard = 0;
+  while ((issues = traitIssues()).length && guard++ < 10) {
+    n += issues.length;
+    issues.filter(i => i.kind === 'junk').forEach(i => deleteTraitEverywhere(i.from));
+    const merges = issues.filter(i => i.kind !== 'junk');
+    if (merges.length) mergeTraits(merges); else { persist(); simRosterChanged(); render(); }
+  }
+  toast(`Fixed ${n} traits`);
 };
+
+let traitManageOpen = false, manageFilter = '';
+const protectedTraits = () => new Set([...BASE_TRAITS, ...state.teams.map(t => t.name)].map(t => t.toLowerCase()));
+function manageRows() {
+  const usage = new Map();
+  state.chars.forEach(c => (c.traits || []).forEach(t => usage.set(t.toLowerCase(), (usage.get(t.toLowerCase()) || 0) + 1)));
+  const prot = protectedTraits(), f = manageFilter.toLowerCase();
+  return knownTraits().filter(t => !f || t.toLowerCase().includes(f)).map(t => {
+    const n = usage.get(t.toLowerCase()) || 0;
+    return `<div class="item"><span class="grow ellip">${esc(t)} <span class="small muted">· ${n} character${n === 1 ? '' : 's'}${prot.has(t.toLowerCase()) ? ' · built-in' : ''}</span></span>
+      ${prot.has(t.toLowerCase()) ? '' : `<button class="btn" data-act="removeTrait" data-t="${esc(t)}" aria-label="Delete ${esc(t)}">✕</button>`}</div>`;
+  }).join('') || '<p class="small muted">No matches.</p>';
+}
+function deleteTraitEverywhere(t) {
+  for (const c of state.chars) if (c.traits?.length) c.traits = dropTrait(c.traits, t);
+  state.knownTraits = dropTrait(state.knownTraits || [], t);
+  state.traitRules = (state.traitRules || []).filter(r => r.if.toLowerCase() !== t.toLowerCase() && r.then.toLowerCase() !== t.toLowerCase());
+}
+ACTIONS.removeTrait = (el) => {
+  const t = el.dataset.t;
+  const n = state.chars.filter(c => (c.traits || []).some(x => x.toLowerCase() === t.toLowerCase())).length;
+  if (!confirm(`Delete "${t}"${n ? ` from ${n} character${n === 1 ? '' : 's'}` : ''} and the trait list?`)) return;
+  deleteTraitEverywhere(t); persist(); simRosterChanged(); render(); toast(`Deleted "${t}"`);
+};
+ACTIONS.toggleManage = (el) => { traitManageOpen = el.open; };
+ACTIONS.manageFilter = (el) => { manageFilter = el.value; const l = $('#manage-list'); l.innerHTML = manageRows(); bind(l); };
 ACTIONS.addRule = () => {
   const a = $('#rule-if').value, typed = $('#rule-then-new').value.trim(), b = typed || $('#rule-then').value;
   if (!a || !b || a.toLowerCase() === b.toLowerCase()) return toast('Pick two different traits');

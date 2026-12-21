@@ -115,3 +115,6 @@ html, body { overflow-x: hidden; }
 .tp-item small { font-size: 11px; }
 .tp-warn { color: var(--accent); font-weight: 700; margin-left: auto; flex: none; }
 .tp-warn + .tp-dot { margin-left: 6px; }
+.tp-manage { margin: 10px 0 4px; }
+.tp-manage summary { cursor: pointer; padding: 8px 0; }
+.tp-manage .list { max-height: 50dvh; overflow: auto; }
