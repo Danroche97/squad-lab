@@ -9,14 +9,19 @@
 const enc = new TextEncoder();
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-function redirectUri() { return location.origin + location.pathname; }
+// The login returns to callback.html (registered with Scopely as the redirect),
+// which hands the code back to the app. A fixed file is used because the app
+// itself can be opened as /squad-lab/ or /squad-lab/index.html, and OAuth needs
+// an exact match.
+const appBase = () => new URL('./', location.href).href;
+export function redirectUri() { return new URL('callback.html', appBase()).href; }
 
 export async function startLogin(api) {
   if (!api.authUrl || !api.clientId) throw new Error('Set the OAuth authorize URL and client id in Settings first.');
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', enc.encode(verifier)));
   const st = b64url(crypto.getRandomValues(new Uint8Array(16)));
-  sessionStorage.setItem('msf-pkce', JSON.stringify({ verifier, st }));
+  localStorage.setItem('msf-pkce', JSON.stringify({ verifier, st, at: Date.now() }));
   const u = new URL(api.authUrl);
   u.search = new URLSearchParams({
     response_type: 'code', client_id: api.clientId, redirect_uri: redirectUri(),
@@ -30,8 +35,9 @@ export async function finishLogin(api) {
   const p = new URLSearchParams(location.search);
   const code = p.get('code');
   if (!code) return null;
-  const saved = JSON.parse(sessionStorage.getItem('msf-pkce') || '{}');
-  history.replaceState(null, '', redirectUri() + location.hash);
+  const saved = JSON.parse(localStorage.getItem('msf-pkce') || '{}');
+  localStorage.removeItem('msf-pkce'); // one-time use
+  history.replaceState(null, '', appBase() + location.hash);
   if (!saved.verifier || saved.st !== p.get('state')) throw new Error('Login state mismatch, try again.');
   const res = await fetch(api.tokenUrl, {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

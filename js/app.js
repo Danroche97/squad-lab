@@ -2,7 +2,7 @@ import { load, save, freshState, ensureChar, syncTeamTraits, importCSV, importRo
 import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fitSynergy, strength, estimatePower,
   evaluateTeam, allTeams, FEATURES, FEATURE_LABELS, DEFAULT_WEIGHTS, UPGRADE_LABELS, num } from './model.js';
 import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
-import { startLogin, finishLogin, fetchRoster } from './api.js';
+import { startLogin, finishLogin, fetchRoster, redirectUri } from './api.js';
 import { ROLES } from './sim.js';
 import { scanScreenshot } from './ocr.js';
 import { expandTraits, findTraitIssues, renameTrait, dropTrait } from './traits.js';
@@ -251,7 +251,7 @@ function viewMore() {
       <button class="btn" data-act="exportJSON">Backup (JSON)</button><button class="btn" data-act="exportCSV">Roster CSV</button></div></div>
 
   <div class="card"><h2>Connect account <span class="tag">experimental</span></h2>
-    <p class="small muted">Uses the official MSF API. You need a developer API key and OAuth client id from Scopely's developer portal, with this page (<code>${esc(location.origin + location.pathname)}</code>) registered as the redirect URI. See README.</p>
+    <p class="small muted">Uses the official MSF API. You need a developer API key and OAuth client id from Scopely's developer portal, with <code>${esc(redirectUri())}</code> registered as the redirect. See README.</p>
     ${['base:API base URL', 'authUrl:OAuth authorize URL', 'tokenUrl:OAuth token URL', 'clientId:Client id', 'apiKey:API key', 'scope:Scopes', 'token:Access token (or paste one)']
       .map(s => { const [k, l] = s.split(':'); return `<label class="f">${l}</label><input type="${k === 'apiKey' || k === 'token' ? 'password' : 'text'}" data-act="api" data-k="${k}" value="${esc(state.api[k] || '')}" autocomplete="off">`; }).join('')}
     <div class="btns"><button class="btn" data-act="login">Log in</button><button class="btn primary" data-act="sync">Sync roster</button></div></div>
