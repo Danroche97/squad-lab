@@ -211,3 +211,18 @@ test('on-hit, cleanse, named-ally and deny reactions', () => {
   const b = matchup(proof('b'), plain('b', 'Enemies cannot gain Deathproof.'), new Map(), { n: 300, seed: 21 });
   assert.ok(b < a - 0.15, `${a} → ${b}`);
 });
+
+test('turn-end, otherwise, attack tails and health-gated stats', () => {
+  const T = ['Vigilante', 'Starjammer', 'Infinity Watch'];
+  const P = (l, k = 'passive') => { const p = parseAbility(l, T, k); assert.equal(p.unread.length, 0, l); return p.steps; };
+  assert.equal(P('On Turn End, for every enemy with Slow, gain +1 Speed Up, up to a maximum of 5.')[0].ev.type, 'ownTurnEnd');
+  const o = P('If this character has Charged, gain Speed Up. Otherwise, gain +1 Charged maximum of 5.', 'basic');
+  assert.deepEqual(o[1].cond, { k: 'not', c: { k: 'selfHas', effect: 'Charged' } });
+  assert.equal(P('Attack primary target for 160% damage 3 times', 'special')[0].ops[0].hits, 3);
+  assert.deepEqual(P('Attack primary target for 320% damage + 10% of target\'s Max Health.', 'basic')[0].ops[0].hp, { pct: 10, of: 'target' });
+  assert.ok(P('Attack primary target for 280% damage + 8% Crit Chance per STARJAMMER ally.', 'special')[0].ops[0].critPer);
+  const g = P('When this character\'s Health is 50% or lower, gain +30% Drain.')[0];
+  assert.equal(g.ops[0].op, 'aura'); assert.deepEqual(g.ops[0].hp, { dir: 'below', pct: 50 });
+  assert.equal(P('If this character has 4 or more VIGILANTE allies, this character and all VIGILANTE allies cannot gain Bleed.')[0].ops[0].own, true);
+  assert.equal(P('If Health is full at the start of a match, Revive once with 10% of this character\'s Max Health + 15% for each INFINITY WATCH ally')[0].when, 'battleStart');
+});

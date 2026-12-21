@@ -623,3 +623,32 @@ All attacks have +30% Piercing and +20% Extra Crit Chance.
 Bonus Attack the enemy with the highest Damage, ignoring Taunt and Stealth, for 200% Piercing + in RAIDS, apply Stun.
 For each enemy that has Vulnerable, gain +5% Crit Chance, up to a maximum of 25%.
 If primary target is killed, apply Blind to the non-summoned enemy with the most Speed Bar
+Attack primary target for 160% damage 3 times
+Chain to all adjacent targets for 210% damage.
+Pull all enemies up to 2 spaces toward the primary target, then attack primary and targets within 2 spaces for 250% damage + flip 3 positive effects into negative effects on all targets.
+On end of any Turn, Heal for 3% of this character's Max Health.
+All allies gain 10% Crit Damage.
+Attack primary target for 320% damage + 10% of target's Max Health.
+60% chance to Chain to up to 2 adjacent targets for 220% damage + apply Heal Block
+Attacks always Crit if the target is Summoned or Cloned.
+If Health is full at the start of a match, Revive once with 10% of this character's Max Health + 15% for each INFINITY WATCH ally
+On Revive, gain Deathproof.
+When this character's Health is above 50%, gain +15% Dodge Chance.
+When this character's Health is 50% or lower, gain +30% Drain.
+If Omega Red is an ally, this attack does an additional 60% Piercing to each target.
+Gain +15% chance to assist on non-attack abilities.
+Gain +15% chance to assist on non-attack abilities per MARAUDERS ally.
+On target Dodge, Bonus Attack for 260% damage.
+If already at Max Health, gain +1 Defense Up.
+Whenever this character or a BIONIC AVENGER ally gains Ability Energy, heal self and all BIONIC AVENGER allies for 3% of this character's Max Health.
+If this character has 25% or more Barrier, gain Defense Up for 2 turns.
+If this character has 50% or more Barrier, gain 2 Deflect.
+When this character or a BIONIC AVENGER ally gains Ability Energy, fill Speed Bar by 5% for this character.
+Attack primary target for 290% damage and 20% Piercing + apply Defense Down.
+If any attack Crits, gain +1 Stealth, up to a maximum of 5.
+This action gains +500% Extra Focus.
+On this character or allied WEB-WARRIOR Dodge, apply Offense Up to that character.
+On this character or allied WEB-WARRIOR Crit, clear Heal Block on self or a random WEB-WARRIOR ally with Heal Block.
+Clear all negative effects from self + heal 15% of this character's Max Health + 5% per negative effect cleared.
+Attack primary and adjacent targets for 220% damage + 15% Crit Chance.
+Attack primary target for 280% damage + 8% Crit Chance per STARJAMMER ally.
