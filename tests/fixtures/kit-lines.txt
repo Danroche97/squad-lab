@@ -399,3 +399,128 @@ On any Turn, if this character has 5 or more Charged: Lose 5 Charged.
 When Bleed is applied to an enemy, fill Speed Bar by 10%.
 Steal 1 Evade from primary target.
 Attack primary target for 140% damage with +60% Crit Chance + apply Ability Block
+Attack primary target for 360% damage + reduce the duration of all positive effects by 2 + apply Stun.
+When an enemy attacks this character, a RETCON ally, a GAMMA ally, or a FANTASTIC FOUR ally, gain +1 Charged, up to a maximum of 5.
+On maximum Charged: Attack the enemy with the highest Damage for 300% damage + all adjacent targets for 250% damage.
+These attacks ignore Defense Up and cannot be counterattacked.
+Gain 1 Evade per Crit.
+When any enemy gains Speed Up, fill Speed Bar for this character and all ACOLYTE OF DOOM allies by 10%.
+While this character or any TECH VILLAIN ally has Offense Up, they gain +20% Crit Chance and +15% Crit Damage.
+Reduce Deathproof from the primary target by 2
+On Kill, repeat this attack targeting the most injured enemy.
+If this character has 3 EXALTED X-MEN allies: Enemies below 50% Health cannot gain Stealth.
+If this character has 3 EXALTED X-MEN allies: Gain +75% chance to Revive on Death.
+If this character has 3 EXALTED X-MEN allies: Lower the Passive Assist Chance for all enemies by 100%.
+The first time this character drops below 50% Health: Reduce the duration of all negative effects on this character by 2.
+The first time this character drops below 25% Health: Reduce the duration of all negative effects on this character by 2.
+When this character performs an ISO-8 attack, Counterattack, or an Assist, they apply 2 Bleed to the target.
+Repeat this attack for each Charged on this character, up to a maximum of 10 times
+Lose 1 Charged per successful Bonus Attack.
+On Turn, enemy Turn, or when attacked, gain +1 Charged, up to a maximum of 10.
+On enemy Turn, if this character has 5 or more Charged, does not have Disrupted, Taunt, or Revive Once, and is above 50% Health: Reduce Trauma by 1 on self + clear 3 negative effects.
+On enemy Turn, if this character has 5 or more Charged, does not have Disrupted, Taunt, or Revive Once, and is above 50% Health: Gain Taunt, Revive Once, and 3 Deflect.
+Revive with an additional +5% of this character's Max Health per Charged on this character.
+Reduce Speed Bar of the enemy with the highest Damage, excluding the primary target, by 20% + Mind Control that enemy to attack the primary target.
+On Turn: If this character has at least 1 ally, gain +1 Evade, up to a maximum of 3.
+Attack primary target for 380% damage + apply Offense Down for 2 turns and Stun for 2 turns + copy and clear 2 positive effects, excluding Taunt and Stealth.
+Chain to 4 adjacent targets for 380% damage + apply Offense Down for 2 turns + copy and clear 2 positive effects, excluding Taunt and Stealth.
+On Turn: Mind Control 1 random enemy to attack a different random enemy
+On Turn: The controlled enemy gains +75% Damage for this attack
+On Turn: If Loki or Executioner is an ally, the controlled enemy gains an additional +100% Damage.
+On Death of an ally Loki or Loki Mirror Image, fill Speed Bar for self and all BIFROST allies by 15%.
+This will not stack with other effects, such as Offense Down.
+Apply Slow for 2 turns + prolong all negative effects by 1, up to a maximum of 3.
+Apply 3 Bleed for  turn and +1 Vulnerable, up to a maximum of 5, to 3 random targets.
+On self or CHAMPION or WEB-WARRIOR ally dodge, apply Speed Up to that character.
+If negative effects removed, heal self for 5% per negative effect removed.
+During ally turn, if an enemy with Defense Down is attacked, attack the most injured enemy for 400% damage.
+Nick Fury allies gain +40% Max Health.
+While this character has Charged, enemies cannot Summon or Clone.
+Apply Regeneration for 1 turn, another Regeneration for 2 turns, and another Regeneration for 3 turns to the most injured HERO SPIDER-VERSE ally.
+On Turn, prolong the duration of all positive effects by 1 on the most injured HERO SPIDER-VERSE ally, then apply Assist Now to the highest Damage HERO SPIDER-VERSE ally.
+When this character or any HERO SPIDER-VERSE ally is attacked: Heal the most injured HERO SPIDER-VERSE ally or self for 20% of this character's Max Health.
+When this character or any HERO SPIDER-VERSE ally is attacked: If the attacked character had Vulnerable, clear Vulnerable from this character and all SPIDER-SOCIETY allies.
+Gain +50% Max Health and +50% Resistance for self and all SPIDER-SOCIETY allies.
+Attack primary target for 340% damage + copy and clear 2 positive effects, excluding Taunt
+Summon 3 Ultron Minions at 340% normal damage and 100% of normal Health
+Possible Summons: Ultron Incinerator
+Possible Summons: Ultron Accelerator
+Possible Summons: Ultron Fabricator
+Gain 1 Ability Energy per positive effect on self.
+If Health is full at the start of a match, gain Revive Once with 75% of this character's Max Health.
+On Kill, prolong all positive effects on this character, all MASTERS OF EVIL, A.I. AVENGER, and VILLAIN TECH allies by a duration of 1.
+If the primary target has no negative effects at the end of this turn, fill this character's Speed Bar by 50%.
+On Spawn: If Health is full, gain Revive Once with 50% of this character's Max Health.
+This character's attacks deal an additional 50% Damage to any HYDRA or Swarm enemies.
+When an enemy gains a positive effect, fill this character's Speed Bar by 10%.
+Mind Control 2 enemies to attack the primary target
+The controlled enemies gain +50% Damage for this attack
+If Sylvie is an ally, the controlled enemies gain an additional +100% Damage for this attack.
+Summon 2-3 Mirror Images
+Mirror Images gain Evade.
+Lower Resistance by 30% for all enemies.
+Attack primary target for 320% Piercing + apply 1 Bleed per Offense Up on this character, up to a maximum of 3.
+Gain +50% Damage per Offense Up on this character.
+Redistribute total health evenly between self and all BIFROST allies.
+This attack deals +50% Damage against targets with Slow.
+If this character and all allies have Speed Up, fill Speed Bar by 5% for self and all SPIDER-SOCIETY allies.
+This attack deals +50% Damage against targets with Slow.
+This attack deals +50% Damage against targets with Slow.
+For every enemy with Slow, Barrier self and all HERO SPIDER-VERSE allies for 5% of this character's Max Health.
+On Spawn: (This triggers after other On Spawn passives.)
+On Turn End, for every enemy with Slow, gain +1 Speed Up, up to a maximum of 5.
+For each Speed Up on this character, gain +5% Drain and +20% Focus.
+Gain Assist Now on an allied Black Widow's or Wasp (Janet)'s turn.
+Counterattack does not break this Chain.
+Prolong the duration of 3 random negative effects by 1 on each target.
+Instead, attack all enemies for 320% Piercing + Prolong the duration of 3 random negative effects by 1 on each target.
+If this character does not have Ability Block, on each successful hit by this character or a HERO ally, apply Defense Down to the target.
+On Hit, apply +1 Vulnerable, up to a maximum of 5 + In RAIDS, apply Bleed.
+This character's attacks deal an additional 50% Damage to any VILLAIN enemies.
+If this character has Barrier, gain +50% Extra Damage for this attack.
+Gain +1 Deflect for each HERO SPIDER-VERSE ally, up to a maximum of 5.
+If this character has Barrier, gain +50% Extra Damage for each attack.
+If this character has Barrier, gain +50% Extra Damage for this attack.
+For each Deflect on this character, apply 1 Bleed to each enemy, up to a maximum of 5.
+On Spawn: If this character does not have Barrier, Barrier self and all HERO SPIDER-VERSE allies for 15% of this character's Max Health.
+On End of Turn, if this character does not have Barrier, Barrier self and all HERO SPIDER-VERSE allies for 10% of this character's Max Health.
+On Block, by this character or a HERO SPIDER-VERSE ally, clear a random negative effect on that character.
+When this character or a SPIDER-SOCIETY ally gains Disrupted, clear a random negative effect from self and all SPIDER-SOCIETY allies.
+While this character has Deflect, lower the Crit Chance and Crit Damage of all enemies by 25%.
+Chain to an adjacent target for 260% damage
+On enemy Turn, if that character has Vulnerable, Heal self and all POWER ARMOR and P.E.G.A.S.U.S. allies for 3% of this characters Max Health.
+If this character already had Evade, gain Speed Up.
+Chain to 4 adjacent enemies for 360% damage + clear 3 positive effects + apply Defense Down 2 turns and Slow for 2 turns.
+With 3 HERO allies, reduce Safeguard by 1 on primary target.
+With 3 AMAZING AVENGERS, reduce Safeguard by 2 instead.
+Gain +25% Dodge Chance if there's a VILLAIN SPIDER-VERSE enemy.
+When this character performs a Counterattack or Assist and has 5 or more Charged, that Counterattack or Assist gains +100% Damage and flips 1 additional positive effect to a negative effect.
+If Apocalypse is an ally, or with 3 or more HORSEMAN allies, clear Revive Once on adjacent targets as well
+Clear all Battlefield Effects on the enemy side and apply the Battlefield Effect, Gamma Radiation, to the enemy side.
+Gamma Radiation: Attacks from this Battlefield Effect are unavoidable.
+Gamma Radiation: This Battlefield Effect lasts until cleared or until the end of the match.
+At the end of any turn, when this character has 5 or more Charged, gain 7 ability energy and fill this character's Speed Bar by 50%
+This can only trigger once per match and only once per WAR.
+For each Charged, gain +10% Speed, +20% Block Chance, and +20% chance to Counterattack.
+If Charged: Rebound Chain for 110% damage to a number of adjacent targets equal to the number of Charged on this character, up to a max of 10.
+If Charged: 50% chance to apply Blind on each secondary attack.
+When this character or any ALPHA FLIGHT ally is attacked, gain +1 Charged, up to a maximum of 10.
+On Blind, clear Blind and 1 random negative effect from self and each ally, then fill Speed Bar for self by 100%.
+If the target is below 50% Max Health, this attack deals an additional 150% damage.
+This attack deals an additional 150% damage to targets below 50% Max Health.
+On Spawn, fill Speed Bar by 10% + 10% Speed Bar per HERO enemy.
+After all characters have Spawned in at the start of the match, if this character has 2 SUPERIOR SIX allies, and any enemies have Speed Up: Apply Speed Up to self and all SINISTER SIX allies.
+After all characters have Spawned in at the start of the match, if this character has 2 SUPERIOR SIX allies, and any enemies have Speed Up: On OFFENSE, clear Speed Up from all enemies + apply Slow for 2 turns.
+On any Death: Gain 2 Deflect + fill Speed Bar by 10%.
+On any Death: In RAIDS, if this character has 2 INSIDIOUS SIX allies, fill Speed Bar by 10% for Shocker and all INSIDIOUS SIX allies.
+When an enemy attacks this character, a WEB-WARRIOR ally, or a SPIDER-SOCIETY ally, attack that enemy for 250% damage.
+Clear all Bleed and 3 random negative effects from self and all AVENGER allies + heal for 10% of this character's Max Health + generate 1 Ability Energy.
+On End of any Turn, if this character, a WEST COAST AVENGER, or a NEW AVENGER ally has Stealth and Health greater or equal to 75%, clear Stealth on that character and fill that character's Speed Bar by 10% + 10% for each non-summoned ally.
+Prolong the duration of Bleed, Slow, and Offense Down on the primary target by +1.
+Attack primary and adjacent targets for 350% damage + Steal 5% of each target's Max Health and redistribute to self
+While any enemy has Immunity, all allies gain +40% Crit Chance.
+Bonus Attack primary target for 380% damage + prolong the duration of all negative effects, except Ability Block, Stun, and Trauma, on primary target by 1, up to a maximum of 3.
+When an enemy gains Heal Block, apply Counter to self or 1 random ally that does not have Counter.
+While this character or any SPIDER-VERSE ally has Counter, they gain +15% Crit Chance.
+If this character has 2 SYMBIOTE SIX allies: BRAWLER and CONTROLLER enemies cannot spawn with Offense Up.
+If this character has 2 SYMBIOTE SIX allies: Until this character takes their first turn, lower the Crit Chance of all enemies by 100%.

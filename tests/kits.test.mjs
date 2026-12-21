@@ -163,3 +163,16 @@ test('"instead" replaces the normal attack; steal moves health', () => {
   const plain = ['q1', 'q2', 'q3'].map(id => mk(id, 'Attack primary target for 300% damage.'));
   assert.ok(matchup(leech, plain, new Map(), { n: 300, seed: 9 }) > 0.6);
 });
+
+test('durations, damage vs traits and revive chance change fights', () => {
+  setKnownTraits([...TR, 'Villain']);
+  const mk = (id, basic, passive = '', traits = ['Hero']) => ({ id, name: id, strength: 300000, role: 'Brawler', traits,
+    kit: { basic: { name: 'B', text: basic }, passive: { name: 'P', text: passive } } });
+  const villains = (p) => ['v1', 'v2', 'v3'].map(id => mk(id + p, 'Attack primary target for 300% damage.', '', ['Villain']));
+  const punish = ['u1', 'u2', 'u3'].map(id => mk(id, 'Attack primary target for 300% damage.', "This character's attacks deal an additional 80% Damage to any VILLAIN enemies."));
+  assert.ok(matchup(punish, villains('a'), new Map(), { n: 300, seed: 10 }) > 0.7);
+  const wolv = ['w1', 'w2', 'w3'].map(id => mk(id, 'Attack primary target for 300% damage.', 'Gain +75% chance to Revive on Death.'));
+  assert.ok(matchup(wolv, villains('b'), new Map(), { n: 300, seed: 11 }) > 0.7);
+  const p = parseAbility('Attack primary target for 360% damage + reduce the duration of all positive effects by 2 + apply Stun.', []).steps[0].ops;
+  assert.deepEqual(p.map(o => o.op), ['attack', 'dur', 'apply']); assert.equal(p[1].delta, -2);
+});

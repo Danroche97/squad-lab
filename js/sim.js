@@ -118,6 +118,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (!sure && rnd() < t.dodge) { if (depth === 0) emit('dodged', { subject: t, source: u }); return false; }
     let critAdd = mod?.critAdd || 0, dmgAdd = mod?.dmgAdd || 0;
     if (mod?.vs) for (const v of mod.vs) if (v.effects.some(e => has(t, e))) { critAdd += v.critAdd || 0; dmgAdd += v.dmgAdd || 0; }
+    if (mod?.low) for (const v of mod.low) if (t.hp / t.maxHp < v.pct / 100) dmgAdd += v.add;
+    if (u.vsTr) for (const v of u.vsTr) if (v.traits.some(x => t.traits.has(x))) dmgAdd += v.add;
     const flat = mod?.hp ? (mod.hp.of === 'self' ? u.maxHp : t.maxHp) * mod.hp.pct / 100 : 0;
     let d = (u.atk * mult * (u.kit ? 1 : amp(u)) + flat) * (1 + dmgAdd) * (u.offUp ? 1 + SIM.offUp : 1) * (t.defUp ? 1 - SIM.defUp : 1) * (1 - SIM.spread / 2 + SIM.spread * rnd());
     if (has(u, 'Offense Up')) d *= 1 + SIM.fxOffUp;
@@ -133,6 +135,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (t.hp <= 0) {
       if (has(t, 'Deathproof')) { take(t, 'Deathproof'); t.hp = 1; }
       else if (has(t, 'Revive Once')) { take(t, 'Revive Once'); t.hp = t.maxHp * (t.reviveAt || 0.5); for (const e of [...t.fx.keys()]) if (!isPositive(e)) t.fx.delete(e); }
+      else if (t.reviveChance && rnd() < t.reviveChance) { t.hp = t.maxHp * (t.reviveAt || 0.5); for (const e of [...t.fx.keys()]) if (!isPositive(e)) t.fx.delete(e); }
       else { t.hp = 0; t.alive = false; emit('death', { subject: t, source: u }); emit('kill', { subject: u, victim: t }); }
     }
     if (t.alive) emit('below', { subject: t, source: u, from: before, to: t.hp / t.maxHp });
@@ -176,10 +179,12 @@ export function fight(A, B, rnd, syn, opts = {}) {
     ownTurnEnd: (u, e) => e.subject === u,
     gained: (u, e, ev) => e.subject === u && e.effect === ev.effect,
     enemyDodge: (u, e) => e.subject.side !== u.side,
+    allyDodge: (u, e, ev) => e.subject.side === u.side && (e.subject !== u || ev.self),
+    anyDeath: () => true,
     enemyTurnEnd: (u, e) => e.subject.side !== u.side,
     anyTurn: () => true,
     enemyDebuffed: (u, e, ev) => e.subject.side !== u.side && (!ev.effect || ev.effect === e.effect),
-    enemyBuffed: (u, e) => e.subject.side !== u.side,
+    enemyBuffed: (u, e, ev) => e.subject.side !== u.side && (!ev.effect || ev.effect === e.effect),
     allyBasic: (u, e, ev) => (e.subject !== u || ev.self) && e.subject.side === u.side,
     enemyUlt: (u, e) => e.subject.side !== u.side,
     counterAssist: (u, e) => e.subject === u,
@@ -192,9 +197,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
     turnEnd: () => true,
     debuffed: (u, e) => e.subject.side === u.side,
   };
-  const TRAIT_EV = new Set(['allyAttacked', 'allyDeath', 'crit', 'allyTurn', 'enemyTurn', 'debuffed', 'allyBelow', 'allyBasic']);
+  const TRAIT_EV = new Set(['allyDodge', 'allyAttacked', 'allyDeath', 'crit', 'allyTurn', 'enemyTurn', 'debuffed', 'allyBelow', 'allyBasic']);
   // reaction types that listen to a more general event
-  const EVOF = { enemyTurnEnd: 'turnEnd', anyTurn: 'allyTurn', enemyDebuffed: 'debuffed', enemyBuffed: 'gained', enemyDodge: 'dodged', enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd' };
+  const EVOF = { allyDodge: 'dodged', anyDeath: 'death', enemyTurnEnd: 'turnEnd', anyTurn: 'allyTurn', enemyDebuffed: 'debuffed', enemyBuffed: 'gained', enemyDodge: 'dodged', enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd' };
   function emit(type, e) {
     if (depth > 1 || !reactors.length || reactions > 300) return;
     for (const { u, steps } of reactors) {
@@ -229,6 +234,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'subjectTr': return ev?.subject && anyTr(ev.subject, c.traits) ? 1 : 0;
       case 'subjectHas': return ev?.subject && has(ev.subject, c.effect) ? 1 : 0;
       case 'always': return 1;
+      case 'selfBarrier': return (u.barrier > 0) !== !!c.not ? 1 : 0;
       case 'all': return c.conds.every(x => condOK(x, u, primary, ev)) ? 1 : 0;
       case 'targetHp': return primary && (c.dir === 'above' ? primary.hp / primary.maxHp > c.pct / 100 : primary.hp / primary.maxHp < c.pct / 100) ? 1 : 0;
       case 'selfHp': return (c.dir === 'above' ? u.hp / u.maxHp > c.pct / 100 : u.hp / u.maxHp < c.pct / 100) ? 1 : 0;
@@ -253,10 +259,10 @@ export function fight(A, B, rnd, syn, opts = {}) {
       return foe ? [foe] : primary?.alive ? [primary] : [];
     }
     if (code === 'subject') return ev?.subject?.alive ? [ev.subject] : [];
-    const list = resolve0(code, u, primary);
+    const list = resolve0(code, u, primary, o);
     return trs && trs.length ? list.filter(x => x === u || x === primary || anyTr(x, trs)) : list;
   };
-  const resolve0 = (code, u, primary) => {
+  const resolve0 = (code, u, primary, o) => {
     const { allies, foes } = sideOf(u);
     const others = foes.filter(f => f !== primary);
     switch (code) {
@@ -267,7 +273,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'otherAllies': return allies.filter(a => a !== u);
       case 'injuredAlly': return allies.length ? [allies.reduce((a, b) => (b.hp / b.maxHp < a.hp / a.maxHp ? b : a))] : [];
       case 'enemies': return foes;
-      case 'randomEnemy': return foes.length ? [foes[(rnd() * foes.length) | 0]] : [];
+      case 'randomEnemy': { const pool = [...foes], out = []; for (let i = 0; i < (o?.pick || 1) && pool.length; i++) out.push(pool.splice((rnd() * pool.length) | 0, 1)[0]); return out; }
       case 'adjacent': return others.slice(0, 2);
       case 'others': return others;
       case 'lowTmAlly': { const o2 = allies.filter(a => a !== u); return o2.length ? [o2.reduce((a, b) => (b.tm < a.tm ? b : a))] : []; }
@@ -310,7 +316,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
             const pct = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0);
             const mod = o.hp || o.critAdd ? { ...st.mod, ...(o.hp ? { hp: o.hp } : {}), critAdd: (st.mod?.critAdd || 0) + (o.critAdd || 0) } : st.mod;
             const drain = o.drain || st.mod?.drain;
-            for (const t of R()) for (let h = 0; h < (o.hits || 1); h++) {
+            const hits = Math.min(10, (o.hits || 1) + (o.extraPer ? perN(o.extraPer, u, primary) : 0));
+            for (const t of R()) for (let h = 0; h < hits; h++) {
               if (hit(u, t, pct / SIM.kitPct, o.pierce, true, st.sure, mod)) st.crit = true;
               if (drain && u.alive && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + lastDmg * drain / 100);
             }
@@ -349,6 +356,15 @@ export function fight(A, B, rnd, syn, opts = {}) {
           const to = resolve(o.dest?.to || 'self', u, primary, o.dest?.traits, ev, o.dest).filter(x => x.alive && !has(x, 'Heal Block'));
           for (const x of to) x.hp = Math.min(x.maxHp, x.hp + got * (o.mult || 1) / to.length);
         } break;
+        case 'dur': for (const t of R()) { // effect stacks stand in for turns left
+          let k = o.n;
+          for (const e of [...t.fx.keys()]) {
+            if (k <= 0) break;
+            if (o.effects ? !o.effects.includes(e) : isPositive(e) !== (o.kind === 'pos')) continue;
+            const v = (t.fx.get(e) || 0) + o.delta; if (v > 0) t.fx.set(e, Math.min(e === 'Bleed' ? 10 : 5, v)); else t.fx.delete(e); k--;
+          }
+        } break;
+        case 'reviveAt': for (const t of R()) t.reviveAt = o.pct / 100; break;
         case 'clearBarrier': for (const t of R()) t.barrier = 0; break;
         case 'assist': {
           const { allies } = sideOf(u);
@@ -378,6 +394,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         if (o.op === 'vs') { (m.vs || (m.vs = [])).push(o); continue; }
         if (o.alwaysCrit) m.alwaysCrit = true;
         if (o.drain) m.drain = (m.drain || 0) + o.drain;
+        if (o.belowPct) { (m.low || (m.low = [])).push({ pct: o.belowPct, add: o.dmgAdd * times }); continue; }
         const k = times * (o.per ? perN(o.per, u, primary) : 1);
         m.critAdd += (o.critAdd || 0) * k; m.dmgAdd += (o.dmgAdd || 0) * k;
       }
@@ -426,7 +443,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (st.when !== 'static') continue;
     const times = st.cond ? condOK(st.cond, u, null) : 1;
     for (const o of st.ops) {
-      if (o.op === 'reviveAt') { u.reviveAt = o.pct / 100; continue; }
+      if (o.op === 'reviveAt' && (!o.to || o.to === 'self')) { u.reviveAt = o.pct / 100; continue; }
+      if (o.op === 'vsTrait') { (u.vsTr || (u.vsTr = [])).push({ traits: o.traits, add: o.dmgAdd * times }); continue; }
+      if (o.op === 'reviveChance') { u.reviveChance = Math.min(1, (u.reviveChance || 0) + o.pct / 100 * times); continue; }
       if (o.op !== 'stat' || !STAT[o.key]) continue;
       const mult = o.per ? Math.min(4, alive(u.side).filter(x => x !== u && anyTr(x, o.per)).length) : 1;
       for (const t of resolve(o.to, u, null, o.traits)) if (o.to === 'self' || t !== u) STAT[o.key](t, (o.pct / 100) * mult * times);
