@@ -68,7 +68,8 @@ test('reads real MSF kit lines (fixture from the official API)', async () => {
   const spawn = parseAbility('On Spawn:\n> Gain Deathproof and Defense Up.\n> Clear all negative effects from self and all INFINITY WATCH allies.', [...T, 'Infinity Watch'], 'passive');
   assert.equal(spawn.steps.length, 2); assert.equal(spawn.steps[0].when, 'battleStart'); assert.equal(spawn.steps[0].ops.length, 2);
   const react = parseAbility('When this character is attacked:\n> Gain Counter.', T, 'passive');
-  assert.equal(react.steps.length, 0); assert.equal(react.unread.length, 1);
+  assert.equal(react.steps.length, 1); assert.equal(react.steps[0].ev.type, 'attacked');
+  assert.equal(parseAbility('Whenever the moon is full, gain Counter.', T, 'passive').unread.length, 1);
   assert.equal(parseAbility('Fill Speed Bar of S.H.I.E.L.D. Medic by 60%.', T).steps.length, 1);
 });
 
@@ -79,4 +80,31 @@ test('ally stat passives change fights (Gamma +30% health)', () => {
   const boosted = ['g1', 'g2', 'g3'].map(id => mk(id, 'GAMMA allies gain +30% Max Health.\nGAMMA allies gain +30% Damage.'));
   const plain = ['p1', 'p2', 'p3'].map(id => mk(id, ''));
   assert.ok(matchup(boosted, plain, new Map(), { n: 400, seed: 2 }) > 0.8);
+});
+
+test('reactions: real reaction lines are read', () => {
+  const T2 = ['Death Seed', 'Infestation', 'Pym Tech', 'A.I.M.'];
+  const lines = [
+    'When this character is attacked, gain +1 Defense Up, up to a max of 3.',
+    'When this character drops below 50% Health, if this character has Taunt, fill Speed Bar by 30% + clear Taunt.',
+    'On Kill, apply Offense Down to all enemies.',
+    'On this character or DEATH SEED ally Crit, heal self and all DEATH SEED allies for 3% of this character\'s Max Health.',
+    'On INFESTATION or PYM TECH ally turn, gain Assist Now.',
+    'At the end of any turn, if this character has Taunt, gain Stealth.',
+    'When a negative effect is applied to an A.I.M. ally, fill this character\'s Speed Bar by 5%.',
+  ];
+  for (const l of lines) { const p = parseAbility(l, T2, 'passive'); assert.equal(p.unread.length, 0, l); assert.equal(p.steps[0].when, 'react', l); }
+  const below = parseAbility(lines[1], T2, 'passive').steps[0];
+  assert.equal(below.ops[1].to, 'self'); // the Taunt comes off this character
+});
+
+test('reactions change fights: thorns and revive', () => {
+  setKnownTraits(TR);
+  const mk = (id, passive) => ({ id, name: id, strength: 300000, role: 'Brawler', traits: ['Hero'],
+    kit: { basic: { name: 'B', text: 'Attack primary target for 300% Damage.' }, passive: { name: 'P', text: passive } } });
+  const thorns = ['t1', 't2', 't3'].map(id => mk(id, 'When this character is attacked, attack the attacker for 150% Damage.'));
+  const plain = ['p1', 'p2', 'p3'].map(id => mk(id, ''));
+  assert.ok(matchup(thorns, plain, new Map(), { n: 400, seed: 4 }) > 0.8, 'hitting back on every attack should win');
+  const phoenix = ['r1', 'r2', 'r3'].map(id => mk(id, 'On Spawn:\n> Gain Revive Once\nThis character will Revive with 60% of this character\'s Max Health.'));
+  assert.ok(matchup(phoenix, plain, new Map(), { n: 400, seed: 6 }) > 0.8, 'revive once should win');
 });
