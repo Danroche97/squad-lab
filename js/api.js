@@ -39,6 +39,10 @@ export async function startLogin(api) {
 export async function finishLogin(api) {
   const p = new URLSearchParams(location.search);
   const code = p.get('code');
+  if (!code && p.get('error')) {
+    history.replaceState(null, '', appBase() + location.hash);
+    throw new Error('Scopely refused the login: ' + (p.get('error_description') || p.get('error')));
+  }
   if (!code) return null;
   const saved = JSON.parse(localStorage.getItem('msf-pkce') || '{}');
   localStorage.removeItem('msf-pkce'); // one-time use
@@ -83,7 +87,7 @@ async function getAll(api, path) {
   const first = await get(api, path);
   if (Array.isArray(first) || !Array.isArray(first.data)) return first;
   const out = [...first.data], m = first.meta || {};
-  const total = m.totalPages || m.pages || m.lastPage;
+  const total = m.perPage > 0 && m.perTotal ? Math.ceil(m.perTotal / m.perPage) : 0;
   for (let p = 2; total && p <= Math.min(total, 30); p++) {
     const j = await get(api, path + (path.includes('?') ? '&' : '?') + 'page=' + p);
     out.push(...(j.data || []));
@@ -91,22 +95,49 @@ async function getAll(api, path) {
   return { ...first, data: out };
 }
 
-// Returns { roster, nameLookup } ready for importRosterJSON.
+// Matrix tier + active class level, on the app's 0–15 ISO scale.
+const MATRIX = { green: 0, blue: 5, purple: 10 };
+export function isoFromApi(v) {
+  if (!v || typeof v !== 'object') return 0;
+  const lvl = v.active ? Number(v[v.active]) || 0 : 0;
+  return Math.min(15, (MATRIX[v.matrix] ?? 0) + Math.min(5, lvl));
+}
+const ROLES = ['Brawler', 'Blaster', 'Protector', 'Support', 'Controller'];
+
+// Turn /player/v1/roster?charInfo=full (schema CharacterInstance, see
+// developer.marvelstrikeforce.com/beta/msf-api.json) into the app's plain fields.
+export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}) {
+  const list = Array.isArray(json) ? json : (json?.data || []);
+  return list.filter(o => o && o.id && !o.mission).map(o => {
+    const info = o.info || {};
+    const tname = t => typeof t === 'string' ? (traitLookup[t] || t) : (t?.name || t?.id);
+    const traits = (info.traits || traitLookup[o.id] || []).map(tname).filter(Boolean);
+    const out = {
+      id: o.id, name: info.name || nameLookup[o.id] || o.id, traits,
+      owned: o.level != null, level: o.level, gearTier: o.gearTier,
+      activeYellow: o.activeYellow, activeRed: Math.min(7, o.activeRed ?? 0), // 8+ are diamonds
+      basic: o.basic, special: o.special, ultimate: o.ultimate, passive: o.passive,
+      power: o.power, iso8: isoFromApi(o.iso8),
+    };
+    const role = traits.find(t => ROLES.includes(t)); if (role) out.role = role;
+    return out;
+  });
+}
+
+// Returns { roster } ready for importRosterJSON.
 export async function fetchRoster(api) {
-  if (!api.token) throw new Error('Not connected. Log in or paste an access token in Settings.');
-  const roster = await getAll(api, api.rosterPath || '/player/v1/roster');
-  // Optional: character catalogue for display names + traits. Ignore failures.
-  let nameLookup = {};
-  try {
-    const cat = await getAll(api, api.charactersPath || '/game/v1/characters?traitFormat=object');
-    const list = Array.isArray(cat) ? cat : (cat.data || []);
-    const label = (v, id) => typeof v === 'string' ? v : v?.en || v?.name || (v && Object.values(v).find(x => typeof x === 'string')) || id;
-    for (const ch of list) if (ch.id) nameLookup[ch.id] = label(ch.name, ch.id);
-    // merge traits from the catalogue into roster entries (as display names when given)
-    const traitsById = Object.fromEntries(list.filter(ch => ch.id).map(ch =>
-      [ch.id, (ch.traits || []).map(t => typeof t === 'string' ? t : label(t.name, t.id))]));
-    const arr = Array.isArray(roster) ? roster : (roster.data || []);
-    for (const r of arr) if (r.id && traitsById[r.id] && !r.traits) r.traits = traitsById[r.id];
-  } catch { /* catalogue is optional */ }
-  return { roster, nameLookup };
+  if (!api.token) throw new Error('Not connected. Tap Log in first (or paste an access token).');
+  const raw = await getAll(api, api.rosterPath || '/player/v1/roster?charInfo=full&lang=en');
+  let roster = mapOfficialRoster(raw);
+  // If names/traits weren't included, fetch the character catalogue once.
+  if (roster.length && roster.every(c => c.name === c.id && !c.traits.length)) {
+    try {
+      const cat = await getAll(api, '/game/v1/characters?charInfo=full&lang=en&status=playable');
+      const names = {}, traits = {};
+      for (const ch of cat.data || []) { names[ch.id] = ch.name || ch.id; traits[ch.id] = (ch.traits || []).map(t => t.name || t.id || t); }
+      roster = mapOfficialRoster(raw, names, traits);
+    } catch { /* names will fall back to ids */ }
+  }
+  // locked characters have no level; only owned ones go into the roster
+  return { roster: { data: roster.filter(c => c.owned) }, nameLookup: {} };
 }
