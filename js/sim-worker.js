@@ -21,7 +21,7 @@ function loop() {
 onmessage = (e) => {
   const m = e.data;
   if (m.cmd === 'init') {
-    T = new Tournament({ chars: m.chars, teams: m.teams, seed: m.seed });
+    T = new Tournament({ chars: m.chars, teams: m.teams, seed: m.seed, setSize: m.setSize });
     if (m.saved) T.restore(m.saved);
     postMessage({ type: 'progress', snap: T.snapshot(), rate: 0 });
   } else if (m.cmd === 'start') {
@@ -32,6 +32,8 @@ onmessage = (e) => {
     if (T) postMessage({ type: 'progress', snap: T.snapshot(), rate: 0 });
   } else if (m.cmd === 'speed') {
     [delay, batch] = SPEEDS[m.speed] || SPEEDS.normal;
+  } else if (m.cmd === 'setSize') {
+    if (T) T.setSize = m.n;
   } else if (m.cmd === 'save') {
     if (T) postMessage({ type: 'saved', data: T.save() });
   } else if (m.cmd === 'matchup') {

@@ -57,3 +57,18 @@ test('tournament runs, evolves, ranks, and saves/restores', () => {
   assert.equal(T2.fights, 4000);
   assert.equal(T2.snapshot().lineups[0].key, snap.lineups[0].key);
 });
+
+test('sim explores mixed teams and its best set never reuses a character', async () => {
+  const { Tournament } = await import('../js/sim.js');
+  const mk = (p, n) => Array.from({ length: n }, (_, i) => ({ id: p + i, name: p + i, strength: 100 + i * 3, role: ['Brawler', 'Blaster', 'Protector', 'Support', 'Controller'][i % 5] }));
+  const chars = [...mk('six', 7), ...mk('gam', 6), ...mk('x', 12)];
+  const teams = [{ id: 'six', name: 'Sinister Six', coreIds: chars.slice(0, 5).map(c => c.id), altIds: ['six5', 'six6'], synergy: 0.3 },
+    { id: 'gam', name: 'Gamma', coreIds: ['gam0', 'gam1', 'gam2', 'gam3', 'gam4'], altIds: ['gam5'], synergy: 0.3 }];
+  const T = new Tournament({ chars, teams, seed: 3, setSize: 4 });
+  T.step(6000);
+  const snap = T.snapshot();
+  assert.ok(T.pool.some(L => / \+ /.test(L.label)), 'some lineup is a blend of two groups');
+  const ids = snap.set.flatMap(L => L.ids);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(snap.set.length >= 2);
+});

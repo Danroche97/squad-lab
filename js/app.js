@@ -15,7 +15,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 17; // bump with sw.js VERSION
+const APP_VERSION = 18; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -112,15 +112,31 @@ function openTeam(id) {
 function viewLineup() {
   if (!owned().length) return emptyState();
   const n = state.lineupSize || 8;
+  const simSet = simStore.snap?.set || [];
+  const src = state.lineupSource || (simSet.length ? 'sim' : 'formula');
+  const head = (total) => `<div class="card"><div class="row between"><div><b>Best set of teams, each character used once</b>
+      <div class="small muted">For war, raids or filling several modes at once.${total ? ' ' + total : ''}</div></div>
+      <select data-act="lineupSize" style="width:auto">${[3, 4, 5, 6, 8, 10, 12, 15].map(k => `<option ${k === n ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+    <div class="chips">${[['sim', 'From simulation'], ['formula', 'From team list']].map(([k, l]) => `<span class="chip ${src === k ? 'on' : ''}" data-act="lineupSource" data-s="${k}">${l}</span>`).join('')}</div>
+    <p class="small muted" style="margin-bottom:0">${src === 'sim'
+      ? 'Any 5 characters, picked by what wins simulated fights: random mixes, blends of two groups (e.g. some Sinister Six + some Gamma) and mutations of winners. Teams are taken best first, skipping any that reuse a character.'
+      : 'Built from the team list (known teams plus trait groups) using the power formula.'}</p></div>`;
+  if (src === 'sim') {
+    if (!simSet.length) return head() + `<div class="card empty">No tested teams yet. Start the simulation in the <b>Sim</b> tab and come back after a few thousand fights.</div>`;
+    return head(`${simStore.snap.fights.toLocaleString()} fights so far.`) + simSet.slice(0, n).map((L, i) => {
+      const chars = L.ids.map(id => state.chars.find(c => c.id === id) || { id, name: id });
+      return `<div class="card"><div class="row between"><div class="row" style="gap:8px"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><b class="ellip">${esc(L.label)}</b></div><span class="score">${Math.round(L.rating)}</span></div>
+        <div class="small muted">${(L.winRate * 100).toFixed(0)}% wins · ${L.games} fights · ${fmt(L.power)} power · ×${L.mult.toFixed(2)}</div>
+        <div class="list">${chars.map(c => `<div class="item" data-act="char" data-id="${c.id}">${avatar(c, 'sm')}<span class="grow">${esc(c.name)}</span></div>`).join('')}</div></div>`;
+    }).join('') + (simSet.length < n ? `<div class="card empty small">Only ${simSet.length} teams without overlap have been tested enough so far. More appear as the simulation runs.</div>` : '');
+  }
   const L = bestLineup(state, n);
   const total = L.reduce((s, r) => s + r.score, 0);
   const top = L[0]?.score || 1;
-  return `<div class="card"><div class="row between"><div><b>Best set of teams with no shared characters</b>
-      <div class="small muted">For war, raids or filling several modes at once. Total ${fmt(total)}</div></div>
-      <select data-act="lineupSize" style="width:auto">${[3, 4, 5, 6, 8, 10, 12, 15].map(k => `<option ${k === n ? 'selected' : ''}>${k}</option>`).join('')}</select></div></div>` +
-    (L.length ? L.map((r, i) => teamCard(r, i, top)).join('') : '<div class="card empty">Not enough characters for a 4+ member team.</div>');
+  return head(`Total ${fmt(total)}`) + (L.length ? L.map((r, i) => teamCard(r, i, top)).join('') : '<div class="card empty">Not enough characters for a 4+ member team.</div>');
 }
-ACTIONS.lineupSize = (el) => { state.lineupSize = +el.value; persist(); render(); };
+ACTIONS.lineupSource = (el) => { state.lineupSource = el.dataset.s; persist(); render(); };
+ACTIONS.lineupSize = (el) => { state.lineupSize = +el.value; persist(); simWorker?.postMessage({ cmd: 'setSize', n: state.lineupSize }); render(); };
 
 /* ------------------------------ Upgrades ------------------------------ */
 function recRow(r) {
@@ -428,7 +444,7 @@ function simEnsure() {
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
   };
   simWorker.postMessage({ cmd: 'speed', speed: state.simSpeed || 'normal' });
-  simWorker.postMessage({ cmd: 'init', chars: inp.chars, teams: inp.teams, saved: simStore.saved, seed: Date.now() % 1e9 });
+  simWorker.postMessage({ cmd: 'init', chars: inp.chars, teams: inp.teams, saved: simStore.saved, seed: Date.now() % 1e9, setSize: state.lineupSize || 8 });
 }
 function simStart() {
   if (!owned().length) return toast('Add characters first');
@@ -491,7 +507,7 @@ function simCountText() {
   return `${s.fights.toLocaleString()} fights · generation ${s.generation}${simRunning && simRate ? ` · ${simRate.toLocaleString()}/s` : ''}`;
 }
 function simRow(L, i) {
-  const tag = L.kind === 'stack' ? 'no synergy' : L.kind === 'mutant' ? 'found' : 'team';
+  const tag = L.kind === 'stack' ? 'no synergy' : L.kind === 'team' ? 'team' : 'found';
   return `<div class="item" data-act="simLineup" data-i="${i}"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div>
     <div class="grow"><div class="row between"><b class="ellip">${esc(L.label)}<span class="tag">${tag}</span></b><span class="score">${Math.round(L.rating)}</span></div>
     <div class="small muted">${(L.winRate * 100).toFixed(0)}% wins · ${L.games} fights · ${fmt(L.power)} power · <b style="color:var(--text)">×${L.mult.toFixed(2)}</b></div>

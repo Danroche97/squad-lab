@@ -183,7 +183,8 @@ export function breakeven(A, B, syn, { n = 300, seed = 7, iters = 12 } = {}) {
  *     better combinations from YOUR roster.
  * ---------------------------------------------------------------------- */
 export class Tournament {
-  constructor({ chars, teams, seed = Date.now() % 1e9, poolSize = 48 }) {
+  constructor({ chars, teams, seed = Date.now() % 1e9, poolSize = 64, setSize = 8 }) {
+    this.setSize = setSize;
     this.chars = chars.filter(c => c.strength > 0);
     this.byId = new Map(this.chars.map(c => [c.id, c]));
     this.teams = teams;
@@ -221,14 +222,44 @@ export class Tournament {
   }
 
   describe(ids) {
-    let best = null, bestN = 0;
-    for (const t of this.teams) {
-      const set = new Set([...t.coreIds, ...t.altIds]);
-      const n = ids.filter(id => set.has(id)).length;
-      if (n > bestN) { bestN = n; best = t; }
+    // the groups covering the most members, e.g. "Sinister Six 3 + Gamma 2"
+    const hits = this.teams.map(t => { const set = new Set([...t.coreIds, ...t.altIds]); return { t, n: ids.filter(id => set.has(id)).length }; })
+      .filter(h => h.n >= 2).sort((a, b) => b.n - a.n);
+    const best = hits[0];
+    if (!best) return { teamId: null, label: 'Mixed' };
+    const second = hits.find(h => h !== best && h.n >= 2 && ids.filter(id => !new Set([...best.t.coreIds, ...best.t.altIds]).has(id)).some(id => new Set([...h.t.coreIds, ...h.t.altIds]).has(id)));
+    const label = best.n >= 5 || !second ? `${best.t.name} ${best.n}/5` : `${best.t.name} ${best.n} + ${second.t.name} ${Math.min(second.n, 5 - best.n)}`;
+    return { teamId: best.n >= 3 ? best.t.id : null, label };
+  }
+
+  // members of a team/trait group that this roster owns
+  groupIds(t) { return [...new Set([...t.coreIds, ...t.altIds])].filter(id => this.byId.has(id)); }
+
+  // a random lineup: half the time a blend of two groups, else 5 random characters
+  randomIds(avoid = new Set()) {
+    const free = this.chars.filter(c => !avoid.has(c.id));
+    if (free.length < 5) return null;
+    const groups = this.teams.map(t => this.groupIds(t).filter(id => !avoid.has(id))).filter(g => g.length >= 2);
+    const shuffle = (a) => a.map(x => [this.rnd(), x]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
+    if (groups.length && this.rnd() < 0.5) {
+      const g1 = groups[(this.rnd() * groups.length) | 0], g2 = groups[(this.rnd() * groups.length) | 0];
+      const n1 = 2 + ((this.rnd() * 2) | 0);
+      const ids = [...new Set([...shuffle(g1).slice(0, n1), ...shuffle(g2)])].slice(0, 5);
+      for (const c of shuffle(free)) { if (ids.length >= 5) break; if (!ids.includes(c.id)) ids.push(c.id); }
+      return ids;
     }
-    const label = best && bestN >= 3 ? `${best.name} ${bestN}/5` : 'Mixed';
-    return { teamId: best && bestN >= 3 ? best.id : null, label };
+    return shuffle(free).slice(0, 5).map(c => c.id);
+  }
+
+  // Best set of lineups with no character used twice: greedy by rating among tested lineups.
+  bestSet(maxTeams = 8, minGames = 25) {
+    const used = new Set(), out = [];
+    for (const L of [...this.pool].filter(L => L.games >= minGames && L.kind !== 'stack').sort((a, b) => b.rating - a.rating)) {
+      if (L.ids.some(id => used.has(id))) continue;
+      out.push(L); L.ids.forEach(id => used.add(id));
+      if (out.length >= maxTeams) break;
+    }
+    return out;
   }
 
   seedPool() {
@@ -236,7 +267,7 @@ export class Tournament {
     for (const t of this.teams) {
       const ids = [...t.coreIds, ...t.altIds].filter(id => this.byId.has(id))
         .sort((a, b) => (t.coreIds.includes(b) - t.coreIds.includes(a)) || this.byId.get(b).strength - this.byId.get(a).strength);
-      if (ids.filter(id => t.coreIds.includes(id)).length >= 3) this.lineup(ids.slice(0, 5), 'team', true);
+      if (ids.filter(id => t.coreIds.includes(id)).length >= 3) this.lineup(ids.slice(0, 5), 'team', false);
     }
     // 2. pure power stacks — no regard for synergy (control group)
     const sorted = [...this.chars].sort((a, b) => b.strength - a.strength);
@@ -244,8 +275,11 @@ export class Tournament {
       const L = this.lineup(sorted.slice(i * 5, i * 5 + 5).map(c => c.id), 'stack', true);
       if (L) L.label = `Power stack #${i + 1}`;
     }
-    // 3. mutants to fill the pool
+    // 3. random picks and two-group blends, so mixed teams get a fair shot
     let guard = 0;
+    while (this.pool.length < this.poolSize * 0.75 && guard++ < 300) { const ids = this.randomIds(); if (ids) this.lineup(ids, 'random'); }
+    // 4. mutants to fill the pool
+    guard = 0;
     while (this.pool.length < this.poolSize && guard++ < 500) this.mutate(this.pool[(this.rnd() * this.pool.length) | 0] || null);
   }
 
@@ -265,7 +299,7 @@ export class Tournament {
           pick = cand[(this.rnd() * cand.length) | 0];
         }
         if (!pick) {
-          const top = [...this.chars].sort((a, b) => b.strength - a.strength).slice(0, 40).filter(c => !ids.includes(c.id));
+          const top = (this.rnd() < 0.7 ? [...this.chars].sort((a, b) => b.strength - a.strength).slice(0, 40) : this.chars).filter(c => !ids.includes(c.id));
           pick = top[(this.rnd() * top.length) | 0];
         }
         if (pick) ids[out] = pick.id;
@@ -317,6 +351,14 @@ export class Tournament {
     for (const L of drop) { this.pool.splice(this.pool.indexOf(L), 1); this.keys.delete(L.key); }
     const elite = [...this.pool].sort((a, b) => b.rating - a.rating).slice(0, 8);
     let guard = 0;
+    // fresh random/blended teams, some built only from characters the top teams don't use
+    const set = this.bestSet(this.setSize || 8, 10);
+    for (let i = 0; i < 6 && guard++ < 60; i++) {
+      const k = (this.rnd() * (set.length + 1)) | 0;
+      const avoid = new Set(set.slice(0, k).flatMap(L => L.ids));
+      const ids = this.randomIds(avoid); if (ids) this.lineup(ids, 'random', false, 1450);
+    }
+    guard = 0;
     while (this.pool.length < this.poolSize && guard++ < 200) this.mutate(elite[(this.rnd() * elite.length) | 0]);
   }
 
@@ -339,7 +381,8 @@ export class Tournament {
     }
     const teams = [...agg.values()].map(a => ({ teamId: a.teamId, name: this.teams.find(t => t.id === a.teamId)?.name, mult: Math.exp(a.m / a.w), games: a.games, bestRating: a.best }))
       .sort((a, b) => b.mult - a.mult);
-    return { fights: this.fights, generation: this.generation, k: this.k, lineups: ranked.slice(0, top).map(view), teams };
+    return { fights: this.fights, generation: this.generation, k: this.k, lineups: ranked.slice(0, top).map(view), teams,
+      set: this.bestSet(this.setSize).map(view) };
   }
 
   save() {
@@ -352,7 +395,7 @@ export class Tournament {
     this.pool = []; this.keys = new Set();
     for (const p of s.pool) {
       if (!p.ids.every(id => this.byId.has(id))) continue;
-      const L = this.lineup(p.ids, p.kind, p.pinned, p.rating);
+      const L = this.lineup(p.ids, p.kind, p.kind === 'stack', p.rating);
       if (L) Object.assign(L, { games: p.games, wins: p.wins, b: p.b, label: p.kind === 'stack' ? (s.pool.find(q => q.key === p.key && q.label)?.label || L.label) : L.label });
     }
     this.fights = s.fights || 0; this.k = s.k || 8; this.generation = s.generation || 0;
