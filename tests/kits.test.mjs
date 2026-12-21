@@ -254,3 +254,16 @@ test('random-choice options, Binary, health sharing and per-Charged auras', () =
   assert.equal(P('For every 5 Charged, gain +5% Crit Chance, +5% Crit Damage, and +5% Block Chance for self and all VILLAIN allies.', 'passive')[0].ops[0].perOwner.div, 5);
   assert.equal(P('When this character drops below 30% Health for the first time, do the following to this character:\n- Heal and Barrier for 30% of this character\'s Max Health.', 'passive')[0].ops.length, 2);
 });
+
+test('either-or and name-list conditions, barrier reactions, per-stack damage', () => {
+  const T = ['X-Men', 'Hero', 'Pym Tech', 'Infestation'];
+  const P = (l, k = 'special') => { const p = parseAbility(l, T, k); assert.equal(p.unread.length, 0, l); return p.steps; };
+  assert.equal(P('If this character has 2 or more X-MEN allies, or an Omega Red (Phoenix Force) ally, attack primary target for 320% damage.')[0].cond.k, 'any');
+  assert.deepEqual(P('If Coulson, Yo-Yo, or Phantom Rider is an ally, apply Slow to primary target and secondary targets.')[0].cond.names, ['Coulson', 'Yo-Yo', 'Phantom Rider']);
+  assert.equal(P('When an enemy attacks this character or any ally with Barrier, apply Bleed to that enemy.', 'passive')[0].ev.has, 'barrier');
+  assert.equal(P('When an enemy deals damage to this character\'s Barrier or an ally\'s Barrier, attack that enemy for 250% damage.', 'passive')[0].ev.type, 'barrierHit');
+  assert.equal(P('Enemies with Vulnerable take an additional 10% damage per Vulnerable, up to a maximum of 30%.', 'passive')[0].ops[0].takeMore.pct, 10);
+  assert.equal(P('Apply Stealth to 3 most injured allies.')[0].ops[0].pick, 3);
+  assert.equal(P('On non-PYM TECH or non-INFESTATION, HERO ally turn, 20% chance to gain Assist Now.', 'passive')[0].ev.type, 'allyTurn');
+  assert.equal(P('On Turn:\n- If any negative effects were removed, Heal for 15% of this character\'s Max Health per negative effect removed.', 'passive')[0].ev.type, 'cleansed');
+});
