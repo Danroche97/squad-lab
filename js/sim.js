@@ -176,6 +176,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
     ownTurnEnd: (u, e) => e.subject === u,
     gained: (u, e, ev) => e.subject === u && e.effect === ev.effect,
     enemyDodge: (u, e) => e.subject.side !== u.side,
+    enemyTurnEnd: (u, e) => e.subject.side !== u.side,
+    anyTurn: () => true,
+    enemyDebuffed: (u, e, ev) => e.subject.side !== u.side && (!ev.effect || ev.effect === e.effect),
     enemyBuffed: (u, e) => e.subject.side !== u.side,
     allyBasic: (u, e, ev) => (e.subject !== u || ev.self) && e.subject.side === u.side,
     enemyUlt: (u, e) => e.subject.side !== u.side,
@@ -191,7 +194,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   };
   const TRAIT_EV = new Set(['allyAttacked', 'allyDeath', 'crit', 'allyTurn', 'enemyTurn', 'debuffed', 'allyBelow', 'allyBasic']);
   // reaction types that listen to a more general event
-  const EVOF = { enemyBuffed: 'gained', enemyDodge: 'dodged', enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd' };
+  const EVOF = { enemyTurnEnd: 'turnEnd', anyTurn: 'allyTurn', enemyDebuffed: 'debuffed', enemyBuffed: 'gained', enemyDodge: 'dodged', enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd' };
   function emit(type, e) {
     if (depth > 1 || !reactors.length || reactions > 300) return;
     for (const { u, steps } of reactors) {
@@ -201,7 +204,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         if ((EVOF[et] || et) !== type || !MATCH[et] || !MATCH[et](u, e, st.ev)) continue;
         if (TRAIT_EV.has(et) && st.ev.traits?.length && e.subject !== u && !anyTr(e.subject, st.ev.traits)) continue;
         const foes = alive(1 - u.side); if (!foes.length) return;
-        const primary = (et === 'enemyBelow' || et === 'enemyDeath' || et === 'enemyDodge' || et === 'enemyBuffed') && e.subject.alive ? e.subject : e.source && e.source.side !== u.side && e.source.alive ? e.source : e.victim ? foes[(rnd() * foes.length) | 0] : pickTarget(u, foes);
+        const primary = (et === 'enemyBelow' || et === 'enemyDeath' || et === 'enemyDodge' || et === 'enemyBuffed' || et === 'enemyDebuffed') && e.subject.alive ? e.subject : e.source && e.source.side !== u.side && e.source.alive ? e.source : e.victim ? foes[(rnd() * foes.length) | 0] : pickTarget(u, foes);
         const times = condOK(st.cond, u, primary, e);
         if (!times) continue;
         depth++; reactions++;
@@ -278,7 +281,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (!isPositive(e) && has(t, 'Immunity')) { take(t, 'Immunity'); return; }
     if (isPositive(e) && has(t, 'Disrupted')) return;
     t.fx.set(e, Math.min(e === 'Bleed' ? 10 : 5, (t.fx.get(e) || 0) + k));
-    if (!isPositive(e)) emit('debuffed', { subject: t }); else emit('gained', { subject: t, effect: e });
+    if (!isPositive(e)) emit('debuffed', { subject: t, effect: e }); else emit('gained', { subject: t, effect: e });
   };
   const perN = (p, u, primary) => {
     const { allies, foes } = sideOf(u);
@@ -305,10 +308,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
             for (let i = 0; i < (o.n || 1) && rest.length; i++) if (hit(u, rest.splice((rnd() * rest.length) | 0, 1)[0], o.pct / SIM.kitPct, o.pierce, true, st.sure, st.mod)) st.crit = true;
           } else {
             const pct = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0);
-            const mod = o.hp ? { ...st.mod, hp: o.hp } : st.mod;
+            const mod = o.hp || o.critAdd ? { ...st.mod, ...(o.hp ? { hp: o.hp } : {}), critAdd: (st.mod?.critAdd || 0) + (o.critAdd || 0) } : st.mod;
+            const drain = o.drain || st.mod?.drain;
             for (const t of R()) for (let h = 0; h < (o.hits || 1); h++) {
               if (hit(u, t, pct / SIM.kitPct, o.pierce, true, st.sure, mod)) st.crit = true;
-              if (o.drain && u.alive && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + lastDmg * o.drain / 100);
+              if (drain && u.alive && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + lastDmg * drain / 100);
             }
           }
           break;
@@ -373,6 +377,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         if (o.op === 'flag') { if (o.unavoidable) st.sure = true; if (o.ignoreDefUp) m.ignoreDefUp = true; continue; }
         if (o.op === 'vs') { (m.vs || (m.vs = [])).push(o); continue; }
         if (o.alwaysCrit) m.alwaysCrit = true;
+        if (o.drain) m.drain = (m.drain || 0) + o.drain;
         const k = times * (o.per ? perN(o.per, u, primary) : 1);
         m.critAdd += (o.critAdd || 0) * k; m.dmgAdd += (o.dmgAdd || 0) * k;
       }

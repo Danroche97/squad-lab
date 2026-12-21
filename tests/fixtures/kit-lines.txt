@@ -360,3 +360,42 @@ Non-MYTHIC enemies cannot have their Speed increased except by positive effects 
 When an enemy attacks this character or a SHADOW CONCLAVE ally, attack that enemy for 100% Piercing.
 Fill Speed Bar for self and all allies by 30% + 10% for each enemy that has any positive effects.
 For each positive effect on an enemy, Bonus Attack that enemy for 75% Piercing.
+Before this character takes a turn, this character and all MIGHTY AVENGER and UNCANNY AVENGER allies cannot gain Slow.
+The first time an enemy takes a Turn, apply Defense Up to self and all LIBERTY allies.
+Enemies with Taunt take an additional 10% damage.
+Repeat this attack 1 time.
+If the primary target has Taunt, attack the enemy with the highest Damage instead.
+Clear all Deflect and all Evade from the primary target.
+When an enemy attacks this character, 50% chance to apply Counter to self, and all Iceman and Spider-Man allies.
+Attack primary target for 320% Damage + copy 1 positive effect, excluding Taunt.
+Chain to 1 adjacent target for 320% Damage + copy 1 positive effect, excluding Taunt.
+Prolong the duration of all positive effects on all X-MEN allies by 1, up to a maximum of 2.
+On Turn, craft a random Invention this character doesn't have: Rifle Upgrade: On Attack, apply +1 Vulnerable.
+On Turn, craft a random Invention this character doesn't have: Shoulder Cannon: On X-MEN ally Turn End, attack lowest Health enemy for 200% Piercing.
+On Turn, craft a random Invention this character doesn't have: Targeting Reticle: Gain +25% Crit Chance for self and all X-MEN allies.
+On any Turn, heal the most injured X-MEN ally for 5% of this character's Max Health.
+When this character is AI controlled, this attack will only be used if this character has Charged.
+At the end of any enemy turn: Attack the most injured non-summoned enemy, ignoring Taunt and Stealth, for 180% Piercing + apply Heal Block.
+At the end of any enemy turn: In CRUCIBLE and RAIDS, fill Speed Bar by 20% for this character.
+When this character or an ally Rogue drops below 50% Max Health for the first time: Apply Stealth for 2 turns + Immunity for 1 turn on that character.
+When this character or an ally Rogue drops below 50% Max Health for the first time: Clear all Defense Down on that character.
+On Spawn, gain +4 Charged, up to a max of 4, lose 1 Charged for each INFINITY WATCH ally.
+If Health is full at the start of a match, Revive once with 20% of this character's Max Health + 20% for each INFINITY WATCH ally.
+On any ally Adam Warlock's turn, lose 2 Charged, instead.
+On Turn, if not Charged, become Empowered
+On Empowered fill Speed Bar by 50% + clear all negative effects from self + Heal for 50% of this character's Max Health
+If negative effects removed, heal self for 10% per negative effect removed.
+When this character's Health drops below 30%, apply Taunt to the highest Health ally and gain 2 Regeneration for self.
+Apply +5% Crit Chance to additional allies.
+Attack all enemies for 240% damage + prolong 3 random negative effects by 1 on each target.
+On THUNDERBOLT or PYM TECH ally Dodge, heal that ally for 10% of this character's Max Health.
+If Charged, this attack gains 150% Drain and lose 1 Charged.
+If Charged this attack cannot be Blocked
+When a negative effect is applied to an enemy, fill Speed Bar of self and all SUPERNATURAL and DARK HUNTER allies by 3%.
+On target Block, Bonus Attack primary target for 160% Piercing.
+Prolong the duration of all Bleed on all enemies by 1.
+On any Turn, if this character has 5 or more Charged: Attack all enemies for 100% Piercing + clear 2 positive effects. Characters killed by this attack cannot be revived.
+On any Turn, if this character has 5 or more Charged: Lose 5 Charged.
+When Bleed is applied to an enemy, fill Speed Bar by 10%.
+Steal 1 Evade from primary target.
+Attack primary target for 140% damage with +60% Crit Chance + apply Ability Block
