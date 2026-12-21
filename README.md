@@ -6,6 +6,7 @@ An installable phone web app that looks at **your** roster and tells you:
 2. **Which set of teams to lock in.** This is the best group of teams that share no characters, which is what you need for war, raids or several game modes at once.
 3. **Where to spend resources.** Every possible next upgrade (gear, level, abilities, stars, ISO-8) is ranked by *team score gained per unit of effort*, and missing characters worth farming are listed too.
 4. **What the power formula and synergy are really worth**, measured from your own data (see below).
+5. **A fight simulator that runs in the background** while the app is open. Lineups from your roster fight each other thousands of times a second, and the winners are bred into new combinations, so the best teams come out of the results rather than out of a formula.
 
 Everything runs in the browser. Your data stays on your device in local storage, and there is no server and no account.
 
@@ -84,6 +85,22 @@ and turns each team's offset into an **effective power multiplier** `exp(b_team 
 
 For each character on your top 10 teams, the app tries every single next upgrade, re-scores every top team that character plays on (top teams weighted higher), and divides the gain by that upgrade's **effort cost**. Costs are relative units you can tune under More → Settings, so you can push the advice toward whatever you're short on (gold, training modules, shards, and so on). Characters who play on several good teams rise to the top. Tap an upgrade and then **tap when done** to record it.
 
+### 5. Simulation (Sim tab)
+
+A self-play tournament runs in a Web Worker **on your phone**. There is no server and no AI calls, and it stops when the app is closed. Progress is saved every few seconds and picks up where it left off.
+
+**The fight model.** Each character's health and damage scale with its power, shaped by its **role** (Brawler, Blaster, Protector, Support, Controller; set per character in Roster). Fights use a speed bar; basic, special and ultimate abilities on cooldowns; taunts, heals, buffs and turn-meter control; and crits, dodges and a per-fight "form" roll. Upsets happen: about 10% more power wins roughly 68% of the time.
+
+**Synergy is mechanics, not a bonus number.** Teammates who share a team boost each other's damage, join each other's attacks, and give each other turn meter, but **only while they're alive**. Whether "2 weak characters with synergy" beat "2 strong ones without" is decided by the fights. With the default settings it's about 20% for 200k + synergy vs 300k, because a single teammate isn't enough synergy to close a 50% power gap.
+
+**The tournament.** The pool holds your best version of every team, three "power stacks" (your strongest characters, with no regard for synergy) as a control group, and mutants. Lineups fight at random and gain or lose Elo. Every 1,500 fights the weakest discovered lineups are replaced by 1–2 member swaps of the best ones, so it keeps searching your roster for better combinations.
+
+**Backing out the math.** Alongside Elo, the sim fits `P(win) = σ(k·ln(powerA/powerB) + b_A − b_B)` to every fight. `exp((b − b_stack)/k)` is shown as **×N**: *this lineup fights like a synergy-free team with N× its power.* That's the value of its synergy and composition with raw power factored away, and it's averaged per team under "What synergy is worth".
+
+**Matchup lab.** Pick any two lineups and run 1,000 fights. It also searches for the **break-even power**: how much power A would need to tie B. That answers questions like "how much power is this synergy worth against that power stack?"
+
+**Limits.** The sim doesn't know real character kits (Scopely doesn't publish them as data), so it measures how *power, roles and synergy* interact rather than specific counters. Raise a team's synergy slider if its kit is known to be strong. The battle log of your real fights is the ground truth to compare against. The combat knobs are in `SIM` at the top of `js/sim.js`.
+
 ## Starting team data
 
 `js/data.js` ships a starter list of well-known teams. **Check it against the current game**, because MSF reworks and adds teams all the time. You can edit teams in the app (More → Teams) or in that file. An API import with traits keeps the trait-based teams current on its own.
@@ -97,7 +114,9 @@ js/app.js               UI
 js/model.js             scoring, calibration, lineup, upgrades, synergy fit (pure, tested)
 js/store.js             storage, CSV/JSON import, demo roster
 js/api.js               official API connector (OAuth PKCE)
+js/sim.js               fight simulator + self-play tournament (pure, tested)
+js/sim-worker.js        runs the tournament in the background
 js/data.js              starter teams, caps, upgrade costs
 sw.js, manifest.webmanifest, icons/   PWA (installable, offline)
-tests/model.test.mjs    `npm test`, no dependencies (Node 20+)
+tests/*.test.mjs        `npm test`, no dependencies (Node 20+)
 ```

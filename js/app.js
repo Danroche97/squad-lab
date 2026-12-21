@@ -3,6 +3,7 @@ import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fi
   evaluateTeam, allTeams, FEATURES, FEATURE_LABELS, DEFAULT_WEIGHTS, UPGRADE_LABELS, num } from './model.js';
 import { DEFAULT_CAPS, DEFAULT_COSTS, slug } from './data.js';
 import { startLogin, finishLogin, fetchRoster } from './api.js';
+import { ROLES } from './sim.js';
 
 let state = load();
 let tab = localStorage.getItem('msf-optimizer:tab') || 'teams';
@@ -20,7 +21,7 @@ function toast(msg) {
 }
 
 /* ------------------------------ navigation ------------------------------ */
-const TITLES = { teams: 'Team rankings', lineup: 'Set teams', upgrades: 'Upgrades', roster: 'Roster', more: 'More' };
+const TITLES = { teams: 'Team rankings', lineup: 'Set teams', sim: 'Simulation', upgrades: 'Upgrades', roster: 'Roster', more: 'More' };
 function go(t) { tab = t; localStorage.setItem('msf-optimizer:tab', t); render(); window.scrollTo(0, 0); }
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
 
@@ -30,7 +31,7 @@ function render() {
   const o = owned();
   $('#subtitle').textContent = o.length ? `${o.length} characters` : '';
   const v = $('#view');
-  v.innerHTML = ({ teams: viewTeams, lineup: viewLineup, upgrades: viewUpgrades, roster: viewRoster, more: viewMore }[tab])();
+  v.innerHTML = ({ teams: viewTeams, lineup: viewLineup, sim: viewSim, upgrades: viewUpgrades, roster: viewRoster, more: viewMore }[tab])();
   bind(v);
 }
 
@@ -54,7 +55,7 @@ function emptyState() {
     </div></div>`;
 }
 ACTIONS.goto = (el) => go(el.dataset.to);
-ACTIONS.demo = () => { demoRoster(state); persist(); toast('Demo roster loaded. Reset it under More.'); render(); };
+ACTIONS.demo = () => { demoRoster(state); persist(); simRosterChanged(); toast('Demo roster loaded. Reset it under More.'); render(); };
 
 /* ------------------------------ Teams ------------------------------ */
 function teamCard(r, i, top) {
@@ -65,7 +66,7 @@ function teamCard(r, i, top) {
     <div class="row"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div>
       <div class="grow"><div class="row between"><b class="ellip">${esc(r.team.name)}${r.team.auto ? '<span class="tag">trait</span>' : ''}</b>
         <span class="score">${fmt(r.score)}</span></div>
-        <div class="small muted">${r.coreCount}/5 core · synergy ×${r.synMul.toFixed(2)}${r.learned !== 1 ? ` · battle-tested ×${r.learned.toFixed(2)}` : ''}</div></div></div>
+        <div class="small muted">${r.coreCount}/5 core · synergy ×${r.synMul.toFixed(2)}${r.learned !== 1 ? ` · battle-tested ×${r.learned.toFixed(2)}` : ''}${simTeamMult(r.team.id)}</div></div></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
     <div class="chips">${chips}</div></div>`;
 }
@@ -186,6 +187,7 @@ function openChar(id) {
       <div><label class="f">In-game power</label><input type="number" inputmode="numeric" id="e-power" value="${num(c.power) || ''}" placeholder="est. ${fmt(est)}"></div>
     </div>
     <p class="small muted">Entering the power shown in-game is the single most useful thing you can do: it makes rankings exact and lets Calibrate learn the formula.</p>
+    <label class="f">Role (used by the fight simulator)</label><select id="e-role">${ROLES.map(r => `<option ${r === (c.role || 'Brawler') ? 'selected' : ''}>${r}</option>`).join('')}</select>
     <label class="f">Traits (comma separated)</label><input type="text" id="e-traits" value="${esc((c.traits || []).join(', '))}">
     ${memberOf.length ? `<p class="small muted">Listed in teams: ${esc(memberOf.join(', '))}</p>` : ''}
     ${c.owned ? `<h3>Value of next upgrades</h3><div class="list">${(recommendUpgrades(state, { topTeams: 40, limit: 1000 }).filter(r => r.id === c.id).slice(0, 8).map(r =>
@@ -198,8 +200,8 @@ ACTIONS.saveChar = (el) => {
   const v = (k) => num($('#e-' + k).value);
   Object.assign(c, { owned: $('#e-owned').checked, level: v('level'), gear: v('gear'), yellow: v('yellow'), red: v('red'), iso: v('iso'), power: v('power'),
     abilities: { basic: v('basic'), special: v('special'), ultimate: v('ultimate'), passive: v('passive') },
-    traits: $('#e-traits').value.split(',').map(s => s.trim()).filter(Boolean) });
-  persist(); closeSheet(); render(); toast('Saved');
+    role: $('#e-role').value, traits: $('#e-traits').value.split(',').map(s => s.trim()).filter(Boolean) });
+  persist(); simRosterChanged(); closeSheet(); render(); toast('Saved');
 };
 ACTIONS.applyUp = (el) => {
   const c = state.chars.find(x => x.id === el.dataset.id);
@@ -208,7 +210,7 @@ ACTIONS.applyUp = (el) => {
   const before = estimatePower(c, state.weights);
   opt.apply(c);
   if (num(c.power) > 0) c.power = Math.round(c.power + estimatePower(c, state.weights) - before);
-  persist(); toast(`${c.name}: ${UPGRADE_LABELS[opt.key]} recorded`); openChar(c.id); render();
+  persist(); simRosterChanged(); toast(`${c.name}: ${UPGRADE_LABELS[opt.key]} recorded`); openChar(c.id); render();
 };
 ACTIONS.delChar = (el) => {
   if (!confirm('Delete this character from the app?')) return;
@@ -278,7 +280,7 @@ function doImport(text) {
     } else {
       const n = importCSV(state, text); toast(`Imported ${n} characters`);
     }
-    persist(); render();
+    persist(); simRosterChanged(); render();
   } catch (e) { toast('Import failed: ' + e.message); }
 }
 function download(name, text, type) {
@@ -295,7 +297,7 @@ ACTIONS.sync = async () => {
     toast('Syncing…');
     const { roster, nameLookup } = await fetchRoster(state.api);
     const r = importRosterJSON(state, roster, nameLookup);
-    persist(); render(); toast(`Synced ${r.n} characters`);
+    persist(); simRosterChanged(); render(); toast(`Synced ${r.n} characters`);
   } catch (e) { toast('Sync failed: ' + e.message); }
 };
 
@@ -303,7 +305,7 @@ ACTIONS.calibrate = () => {
   const r = calibrate(state.chars);
   state.calibration = r;
   if (r.ok) state.weights = r.weights;
-  persist(); render(); toast(r.ok ? `Calibrated (R² ${r.r2.toFixed(3)})` : `Need ${r.need || 9}+ characters with in-game power`);
+  persist(); simRosterChanged(); render(); toast(r.ok ? `Calibrated (R² ${r.r2.toFixed(3)})` : `Need ${r.need || 9}+ characters with in-game power`);
 };
 ACTIONS.resetWeights = () => { state.weights = { ...DEFAULT_WEIGHTS }; state.calibration = null; persist(); render(); };
 
@@ -354,12 +356,169 @@ ACTIONS.saveTeam = (el) => {
   let t = state.teams.find(x => x.id === el.dataset.id);
   if (!t) { t = { id: slug(name) + '-' + Date.now().toString(36) }; state.teams.push(t); }
   Object.assign(t, { name, core: split($('#t-core').value), alts: split($('#t-alts').value), synergy: num($('#t-syn').value), tier: num($('#t-tier').value) || 1 });
-  syncTeamTraits(state); persist(); closeSheet(); render(); toast('Team saved');
+  syncTeamTraits(state); persist(); simRosterChanged(); closeSheet(); render(); toast('Team saved');
 };
 ACTIONS.delTeam = (el) => { if (!confirm('Delete team?')) return; state.teams = state.teams.filter(t => t.id !== el.dataset.id); persist(); closeSheet(); render(); };
 ACTIONS.cap = (el) => { state.caps[el.dataset.k] = num(el.value); persist(); };
 ACTIONS.cost = (el) => { state.costs[el.dataset.k] = { ...state.costs[el.dataset.k], [el.dataset.p]: num(el.value) }; persist(); };
 ACTIONS.reset = () => { if (!confirm('Erase roster, teams and settings on this device?')) return; state = freshState(); persist(); render(); };
+
+/* ------------------------------ Simulation ------------------------------ */
+// The worker fights lineups built from your roster against each other for as
+// long as the app is open. Nothing leaves the device; no server, no AI calls.
+const SIM_KEY = 'msf-optimizer:sim';
+let simWorker = null, simRunning = false, simRate = 0, simSaveTimer = null;
+let simStore = (() => { try { return JSON.parse(localStorage.getItem(SIM_KEY)) || {}; } catch { return {}; } })();
+let labResult = null;
+
+function simInput() {
+  const chars = owned().map(c => ({ id: c.id, name: c.name, strength: strength(c, state.weights), role: c.role || 'Brawler' }));
+  const teams = allTeams(state).map(t => ({ id: t.id, name: t.name, coreIds: t.coreIds, altIds: t.altIds, synergy: t.synergy ?? 0.3 }));
+  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength / 1000), c.role]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
+  let h = 0; for (let i = 0; i < hash.length; i++) h = (h * 31 + hash.charCodeAt(i)) | 0;
+  return { chars, teams, hash: h };
+}
+function simSaveNow() { try { localStorage.setItem(SIM_KEY, JSON.stringify(simStore)); } catch { /* quota: skip */ } }
+function simEnsure() {
+  if (simWorker) return;
+  const inp = simInput();
+  const stale = simStore.hash !== undefined && simStore.hash !== inp.hash;
+  if (stale) { simStore = {}; toast('Roster or teams changed: simulation restarted'); }
+  simStore.hash = inp.hash;
+  simWorker = new Worker(new URL('./sim-worker.js', import.meta.url), { type: 'module' });
+  simWorker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'progress') { simStore.snap = m.snap; simRate = m.rate; if (tab === 'sim') updateSimLive(); }
+    else if (m.type === 'saved') { simStore.saved = m.data; simSaveNow(); }
+    else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
+  };
+  simWorker.postMessage({ cmd: 'speed', speed: state.simSpeed || 'normal' });
+  simWorker.postMessage({ cmd: 'init', chars: inp.chars, teams: inp.teams, saved: simStore.saved, seed: Date.now() % 1e9 });
+}
+function simStart() {
+  if (!owned().length) return toast('Add characters first');
+  simEnsure(); simWorker.postMessage({ cmd: 'start' }); simRunning = true;
+  clearInterval(simSaveTimer); simSaveTimer = setInterval(() => simWorker?.postMessage({ cmd: 'save' }), 5000);
+}
+function simPause() { simRunning = false; simWorker?.postMessage({ cmd: 'pause' }); simWorker?.postMessage({ cmd: 'save' }); clearInterval(simSaveTimer); }
+function simReset() { simPause(); simWorker?.terminate(); simWorker = null; simStore = {}; labResult = null; simSaveNow(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) simWorker?.postMessage({ cmd: 'save' }); });
+
+// If roster/teams change while the sim exists, restart it on the new data.
+const _persist = persist;
+function simRosterChanged() {
+  if (!simWorker) return;
+  const was = simRunning; simWorker.terminate(); simWorker = null;
+  if (simInput().hash !== simStore.hash) { simStore = {}; labResult = null; }
+  if (was) simStart();
+}
+
+function simTeamMult(teamId) {
+  const t = simStore.snap?.teams?.find(x => x.teamId === teamId);
+  return t ? ` · sim ×${t.mult.toFixed(2)}` : '';
+}
+
+function lineupChips(names) { return `<div class="chips">${names.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div>`; }
+
+function viewSim() {
+  if (!owned().length) return emptyState();
+  const snap = simStore.snap;
+  const speed = state.simSpeed || 'normal';
+  const lineups = snap?.lineups || [];
+  const top = lineups.slice(0, 15);
+  const labOpts = labOptions();
+  const la = state.labA ?? 0, lb = state.labB ?? Math.min(1, labOpts.length - 1);
+  return `<div class="card">
+    <div class="row between"><div><b id="sim-status">${simRunning ? 'Running' : snap ? 'Paused' : 'Not started'}</b>
+      <div class="small muted" id="sim-count">${simCountText()}</div></div>
+      ${simRunning ? '<button class="btn" data-act="simPause">Pause</button>' : `<button class="btn primary" data-act="simStart">${snap ? 'Resume' : 'Start'}</button>`}</div>
+    <div class="chips">${['eco', 'normal', 'max'].map(sp => `<span class="chip ${sp === speed ? 'on' : ''}" data-act="simSpeed" data-s="${sp}">${sp}</span>`).join('')}
+      <span class="chip" data-act="simReset">reset</span><span class="chip" data-act="simHelp">how it works</span></div>
+    <p class="small muted">Your lineups fight each other nonstop while the app is open and on screen. Phones pause it when you switch away; progress is saved and resumes. "eco" is easiest on battery.</p></div>
+
+  <div class="card"><h2>Lineups that win</h2>
+    <p class="small muted">Ranked by Elo from simulated fights. <b>×N</b> = fights like a no-synergy team with N× its power (above 1 means synergy and composition are carrying it). Includes your best version of each team, pure "power stacks" (strongest 5, no synergy) as a control, and combinations the sim discovered by mutating winners.</p>
+    <div class="list" id="sim-board">${top.length ? top.map(simRow).join('') : '<p class="muted">Press Start.</p>'}</div></div>
+
+  <div class="card"><h2>What synergy is worth</h2>
+    <p class="small muted">Backed out of the results with raw power factored away. ×N = lineups built around this team fight like a synergy-free team with N× their power (the "power stacks" are the ×1.00 baseline).</p>
+    <table class="w" id="sim-teams">${simTeamsRows(snap)}</table></div>
+
+  <div class="card"><h2>Matchup lab</h2>
+    <p class="small muted">Pit any two lineups against each other 1,000 times, and find how much power one would need to break even with the other.</p>
+    <label class="f">Team A</label><select data-act="labPick" data-side="A">${labOpts.map((o, i) => `<option value="${i}" ${i === la ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
+    <label class="f">Team B</label><select data-act="labPick" data-side="B">${labOpts.map((o, i) => `<option value="${i}" ${i === lb ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
+    <div class="btns"><button class="btn primary block" data-act="labRun">Run 1,000 fights</button></div>
+    ${labResult ? labText(labResult) : ''}</div>`;
+}
+function simCountText() {
+  const s = simStore.snap; if (!s) return 'No fights yet';
+  return `${s.fights.toLocaleString()} fights · generation ${s.generation}${simRunning && simRate ? ` · ${simRate.toLocaleString()}/s` : ''}`;
+}
+function simRow(L, i) {
+  const tag = L.kind === 'stack' ? 'no synergy' : L.kind === 'mutant' ? 'found' : 'team';
+  return `<div class="item" data-act="simLineup" data-i="${i}"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div>
+    <div class="grow"><div class="row between"><b class="ellip">${esc(L.label)}<span class="tag">${tag}</span></b><span class="score">${Math.round(L.rating)}</span></div>
+    <div class="small muted">${(L.winRate * 100).toFixed(0)}% wins · ${L.games} fights · ${fmt(L.power)} power · <b style="color:var(--text)">×${L.mult.toFixed(2)}</b></div>
+    <div class="small muted ellip">${esc(L.names.join(', '))}</div></div></div>`;
+}
+function simTeamsRows(snap) {
+  if (!snap?.teams?.length) return '<tr><td class="muted">Appears after a few thousand fights.</td><td></td></tr>';
+  return snap.teams.map(t => `<tr><td>${esc(t.name)} <span class="muted">(${t.games.toLocaleString()})</span></td><td>×${t.mult.toFixed(2)}</td></tr>`).join('');
+}
+function updateSimLive() {
+  // cheap in-place update so the screen doesn't flicker while running
+  const s = simStore.snap;
+  const c = $('#sim-count'); if (c) c.textContent = simCountText();
+  const b = $('#sim-board'); if (b && s) { b.innerHTML = s.lineups.slice(0, 15).map(simRow).join(''); bind(b); }
+  const t = $('#sim-teams'); if (t) t.innerHTML = simTeamsRows(s);
+}
+function labOptions() {
+  const opts = [];
+  for (const L of (simStore.snap?.lineups || []).slice(0, 15)) opts.push({ label: `Sim: ${L.label} (${Math.round(L.rating)})`, ids: L.ids });
+  for (const r of rankTeams(state)) opts.push({ label: `Team: ${r.team.name} (${r.members.length}/5)`, ids: r.members.map(m => m.id) });
+  const sorted = owned().sort((a, b) => strength(b, state.weights) - strength(a, state.weights));
+  if (sorted.length >= 5) opts.push({ label: 'Power stack: strongest 5', ids: sorted.slice(0, 5).map(c => c.id) });
+  return opts;
+}
+function labText(r) {
+  const pct = (r.wr * 100).toFixed(1);
+  const be = r.be;
+  const beText = be < 1
+    ? `A could drop to <b>${(be * 100).toFixed(0)}%</b> of its power and still tie B, so A is worth about <b>${((1 / be - 1) * 100).toFixed(0)}% more</b> than its power says, relative to B.`
+    : `A needs <b>×${be.toFixed(2)}</b> its current power to tie B (<b>+${((be - 1) * 100).toFixed(0)}%</b>).`;
+  return `<p style="margin-top:12px"><b>A wins ${pct}%</b> of 1,000 fights.</p><p class="small">${beText}</p>`;
+}
+
+ACTIONS.simStart = () => { state.simAuto = true; _persist(); simStart(); render(); };
+ACTIONS.simPause = () => { state.simAuto = false; _persist(); simPause(); render(); };
+ACTIONS.simReset = () => { if (!confirm('Throw away simulation results and start over?')) return; simReset(); render(); };
+ACTIONS.simSpeed = (el) => { state.simSpeed = el.dataset.s; _persist(); simWorker?.postMessage({ cmd: 'speed', speed: el.dataset.s }); render(); };
+ACTIONS.simLineup = (el) => {
+  const L = simStore.snap.lineups[+el.dataset.i];
+  sheet(`<h2>${esc(L.label)}</h2>
+    <table class="w"><tr><td>Elo rating</td><td>${Math.round(L.rating)}</td></tr><tr><td>Simulated record</td><td>${Math.round(L.winRate * L.games)}–${L.games - Math.round(L.winRate * L.games)}</td></tr>
+    <tr><td>Total power</td><td>${fmt(L.power)}</td></tr><tr><td>Fights like</td><td>×${L.mult.toFixed(2)} its power</td></tr></table>
+    <h3>Members</h3>${lineupChips(L.names)}
+    <div class="btns"><button class="btn grow" data-act="labSet" data-side="A" data-i="${el.dataset.i}">Use as lab team A</button><button class="btn grow" data-act="labSet" data-side="B" data-i="${el.dataset.i}">Use as team B</button></div>`);
+};
+ACTIONS.labSet = (el) => { state['lab' + el.dataset.side] = +el.dataset.i; _persist(); closeSheet(); render(); };
+ACTIONS.labPick = (el) => { state['lab' + el.dataset.side] = +el.value; _persist(); };
+ACTIONS.labRun = () => {
+  const opts = labOptions();
+  const A = opts[state.labA ?? 0], B = opts[state.labB ?? 1];
+  if (!A || !B) return toast('Pick two lineups');
+  const inp = simInput(); const byId = new Map(inp.chars.map(c => [c.id, c]));
+  simEnsure();
+  toast('Running…');
+  simWorker.postMessage({ cmd: 'matchup', A: A.ids.map(id => byId.get(id)).filter(Boolean), B: B.ids.map(id => byId.get(id)).filter(Boolean), teams: inp.teams, n: 1000 });
+};
+ACTIONS.simHelp = () => sheet(`<h2>How the simulation works</h2>
+  <p>Each character becomes a fighter whose health and damage scale with its power (in-game power if you entered it, otherwise the calibrated estimate), shaped by its <b>role</b> (Roster → character → Role).</p>
+  <p>Fights use a speed bar with basic, special and ultimate abilities on cooldowns, plus taunts, heals, buffs, turn-meter control, crits and dodges. Each character also gets a random "form" roll per fight, standing in for AI choices and counters the sim can't see.</p>
+  <p><b>Synergy is a set of mechanics, not a bonus number.</b> Teammates who share a team boost each other's damage, join each other's attacks, and give each other turn meter, but only while they are alive. So a synergy team with one fragile member falls apart, and two weak characters with synergy can still lose to two strong ones without it. The fights decide.</p>
+  <p>Lineups fight each other at random. Winners gain Elo, and every 1,500 fights the weakest discovered lineups are replaced by mutations of the best (swap 1–2 members), so the sim keeps searching your roster for better combinations.</p>
+  <p class="muted small"><b>Limits:</b> it doesn't know real character kits (Scopely doesn't publish them as data), so it measures how power, roles and synergy interact rather than specific counters. Turn up a team's synergy slider if its kit is known to be strong. Your real fights in the Battle log remain the ground truth to compare against.</p>`);
 
 /* ------------------------------ sheet ------------------------------ */
 function sheet(html) {
@@ -378,5 +537,6 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet
     if (tok) { state.api.token = tok; persist(); toast('Connected. Tap Sync roster.'); tab = 'more'; }
   } catch (e) { toast(e.message); }
   render();
+  if (state.simAuto && owned().length) simStart();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

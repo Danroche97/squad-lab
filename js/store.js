@@ -114,6 +114,7 @@ const ALIASES = {
   ultimate: ['ultimate', 'ultimateLevel'], passive: ['passive', 'passiveLevel'],
   iso: ['iso8', 'iso', 'isoLevel'],
   traits: ['traits', 'traitList', 'tags'],
+  role: ['role', 'roleId', 'class'],
 };
 const pickKey = (o, k) => { for (const a of ALIASES[k]) if (o[a] !== undefined) return o[a]; };
 
@@ -175,6 +176,8 @@ export function importRosterJSON(state, json, nameLookup = {}) {
       const tn = typeof t === 'string' ? t : (t.name || t.id);
       if (tn && !c.traits.includes(tn)) c.traits.push(prettyName(tn));
     }
+    const role = pickKey(o, 'role');
+    if (typeof role === 'string') { const R = ['Brawler', 'Blaster', 'Protector', 'Support', 'Controller'].find(x => x.toLowerCase() === role.toLowerCase()); if (R) c.role = R; }
     const lvl = num(pickKey(o, 'level'));
     Object.assign(c, {
       owned: lvl > 0 || num(pickKey(o, 'power')) > 0,
@@ -208,6 +211,7 @@ export function demoRoster(state) {
     const yellow = Math.min(7, Math.max(2, Math.round(2 + tierBias * 5)));
     const red = Math.min(yellow, Math.round(tierBias * 7 * rnd()));
     const abl = () => Math.min(8, Math.max(1, Math.round(2 + tierBias * 6 * (0.6 + rnd() * 0.4))));
+    c.role = ['Brawler', 'Blaster', 'Protector', 'Support', 'Controller'][Math.floor(rnd() * 5)];
     Object.assign(c, { owned: true, level, gear, yellow, red, iso: Math.round(tierBias * 12 * rnd()),
       abilities: { basic: abl(), special: abl(), ultimate: Math.min(7, abl()), passive: Math.min(5, abl()) } });
     // pretend in-game power follows a formula we don't know + noise, for ~half the roster
