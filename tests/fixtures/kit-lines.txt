@@ -83,3 +83,100 @@ If Jubilee is an ally, gain Offense Up.
 If this character has a Jean Grey ally, clear all Vulnerable on self and all X-MEN allies.
 While Charged, attack all enemies for 280% damage.
 Lose all Charged.
+Gain +100% Extra Focus against targets with Defense Down.
+GAMMA allies gain +30% Drain.
+Prolong the duration of all negative effects, excluding Ability Block and Stun, by 1.
+Called ally attacks for -50% Damage.
+This attack gains +50% Extra Focus for each MYSTIC enemy.
+Gain +200% Extra Focus for this attack.
+When forced to attack an ally, this character deals less damage to ASTRAL characters.
+The Focus of this character and each ASTRAL ally can only be reduced by Offense Down.
+Apply Regeneration to 1 random EXALTED X-MEN ally or self.
+When forced to attack an EXALTED X-MEN ally, this character deals less damage and this attack will not reduce the Max Health of the target.
+Gain Vitality and Taunt for 2 turns, if this character does not gain Taunt, instead, apply Stealth for 2 turns to all EXALTED X-MEN.
+When forced to attack an ally, this character deals less damage to INFESTATION characters.
+On non-PYM TECH or non-INFESTATION, HERO ally turn, 20% chance to gain Assist Now.
+Attack primary target for 200% damage + apply Bleed and the opposite of 1 random positive effect on this character to the primary target.
+Gain the opposite of all negative effects, excluding Bleed, on the primary target.
+Attack primary target for 250% damage + 100% Drain.
+Attack the most injured enemy for 100% Piercing, ignoring Taunt and Stealth.
+Attack primary target for 50% damage + 5% Drain.
+Attack primary and adjacent targets for 100% Piercing + 5% Drain + apply Bleed.
+Non-MYTHIC enemies cannot gain Charged or Immunity.
+Gain +5,000% Extra Focus for this attack.
+When this character performs a Counterattack or Assist, they flip 2 positive effects to negative effects.
+This attack gains +500% Extra Focus.
+X-MEN allies gain +20% Resistance.
+When an ally Vahl drops below 50% Max Health, heal self for 30% of this character's Max Health + gain Taunt.
+BIFROST and HERO ASGARDIAN allies gain +60% Armor.
+Attack primary target for 300% damage, instead.
+On enemy summon, apply Disrupted + clear 3 positive effects on the summoner.
+INHUMAN allies gain +40% Resistance
+INHUMAN allies gain +30% Max Health
+This attack gains additional Piercing equal to this character's Bonus Armor %.
+On any turn, the first time this character has no Charged, fill this character's Speed Bar by 100%.
+Clear all Barrier on that enemy and attack that enemy for 30% of this character's Max Health
+While this character has Defense Up, this character gains +1,000% Extra Resistance.
+Attack primary target for 180% damage + 30% Piercing + 90% chance to apply Slow and Bleed.
+Attack primary target for 190% damage + 30% Piercing.
+All attacks have +30% Piercing and +20% Extra Crit Chance.
+Copy and clear 1 positive effect, excluding Taunt, from the primary target
+Gain +500% Extra Focus for this action.
+Spread 1 positive effect, excluding Safeguard, Stealth, and Taunt, on self to all WAR DOG and Starbrand allies.
+When forced to attack an ally, this character deals less damage to INFESTATION characters.
+On self or ally Stealth, apply Offense Up to self and all SKILL MILITARY allies + apply Deathproof to all Hawkeye, Yelena, and Red Guardian allies.
+This character's attacks deal an additional 20% Piercing to any VAMPIRE enemies.
+This amount is reduced by 5% per Bomb-Burst on this character, down to a minimum of 15% healing.
+Gain +50% Piercing per Bomb-Burst on this character, up to a maximum of 250% Piercing.
+Clear all Bomb-Burst on this character.
+When a non-summoned ally uses their Basic Ability: Attack primary target for 75% damage + 20% Piercing.
+When a non-summoned ally uses their Basic Ability: If this character does not have Silence, gain +1 Bomb-Burst, up to a maximum of 5.
+When forced to attack an ally this attack does not apply Slow or reduce the target's Speed Bar.
+Copy all positive effects from MENACE allies to this character.
+Attack primary and adjacent targets for 250% damage + copy and clear all positive effects, excluding Taunt, from each target.
+Spread all positive effects, excluding Taunt, from self to all CHAMPION or GAMMA allies.
+Attack primary target for 150% damage + Steal 35% Health from the primary target and redistribute 500% of the Health stolen to self and all CHAMPION or GAMMA allies
+This bypasses Heal Block.
+This attack ignores Deathproof and passives that trigger when a character drops below a certain Health.
+CHAMPION allies gain +30% Drain.
+Lose 1 Charged for the first attack and each subsequent attack.
+For each Charged, repeat this attack against a different adjacent target, up to a maximum of 5 adjacent targets
+Repeat attacks ignore Stealth.
+Lose 1 Charged for the first attack and each subsequent attack.
+For each Charged, repeat this attack against a different adjacent target, up to a maximum of 5 adjacent targets
+Repeat attacks ignore Stealth.
+Lose 1 Charged for the first attack and each subsequent attack.
+At the end of any character's Turn, if this character does not have Charged: Gain 8 Charged.
+At the end of any character's Turn, if this character does not have Charged: If this character successfully gained Charged, apply Offense Down for 2 turns to all enemies.
+Gain 20% Damage.
+INVADER allies gain 20% Damage.
+This gains +15% Crit Chance on each attack.
+This attack gains +20% Crit Chance and +20% Crit Damage.
+This attack gains 25% additional damage per Deflect on this character.
+Grant 1 Ability Energy to 1-2 random AVENGER allies.
+Grant 1 Ability Energy to 1-2 random allies.
+REBIRTH, or OUT OF TIME allies, Fill Speed Bar for self by +30%.
+Dodge breaks this Chain
+For each enemy remaining, fill Speed Bar by 5% for self and all allies.
+When this character drops below 50% Health, if this character does not have War Exhausted, Crucible Exhausted, or Dimensional Arena Exhausted: Clear Taunt from self.
+When this character drops below 50% Health, if this character does not have War Exhausted, Crucible Exhausted, or Dimensional Arena Exhausted: Apply 2 Deflect and 2 Deathproof to self and all LIBERTY allies.
+While this character has Deflect, gain +300% Resistance.
+Flip 3 negative effects to a positive effect for self and all INVADER allies.
+On losing all Charged, end Binary.
+On losing all Charged, end Binary.
+This attack gains +1,000% Extra Focus.
+Gain Binary
+Gain 25% Damage, 25% Armor, 100% Focus, and 100% Resistance.
+On End of Turn, attack all enemies for 150% damage + clear all Evade.
+A-FORCE allies gain an additional +10% Max Health.
+Chain to 1-2 adjacent targets for 90% damage + spread 2 negative effects from the primary target to secondary targets.
+This will not spread Stun.
+Attack primary target for 420% damage + 100% additional damage per negative effect
+If the primary target is above 50% Health: Apply Disrupted for 2 turns and Bleed for 2 turns.
+If the primary target is below 50% Health: Apply Offense Down for 2 turns, Defense Down for 2 turns, and Slow for 2 turns.
+If the primary target is below 50% Health: Gain Offense Up for 2 turns, Defense Up for 2 turns, and Speed Up for 2 turns.
+Attack primary target for 500% Piercing + apply an additional 2 Bleed for 2 turns.
+Whenever any enemy has Taunt, gain +50% Crit Damage.
+Apply Assist Now to 1 random Dagger ally.
+Gain assist at +50% Damage from 1 random Dagger ally.
+Attack all enemies for 280% damage + apply 3 random negative effects from this list: Blind, Defense Down, Disrupted, Offense Down, Slow.
