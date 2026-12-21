@@ -38,11 +38,11 @@ export function freshState() {
 export function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return freshState();
+    if (!raw) { const f = freshState(); mergeConnect(f.api); return f; }
     const s = JSON.parse(raw);
     const f = freshState();
     if (!Array.isArray(s.traitRules)) s.traitRules = f.traitRules; // older saves
-    const api = { ...f.api, ...(s.api || {}) };
+    const api = mergeConnect({ ...f.api, ...(s.api || {}) });
     // older saves had blank sign-in addresses and a guessed scope list: use the documented ones
     for (const k of ['base', 'authUrl', 'tokenUrl']) if (!api[k]) api[k] = API_DEFAULTS[k];
     if (!api.scope || api.scope === 'm3p.f.pr.ros m3p.f.pr.pro openid offline') api.scope = API_DEFAULTS.scope;
@@ -50,7 +50,15 @@ export function load() {
   } catch { return freshState(); }
 }
 
-export function save(state) { localStorage.setItem(KEY, JSON.stringify(state)); }
+// Connect-account settings are also kept under their own key, so a backup restore,
+// "Reset everything" or a failed save of the big state never loses them.
+const CONNECT_KEY = 'squad-lab:connect';
+export function saveConnect(api) { try { localStorage.setItem(CONNECT_KEY, JSON.stringify(api)); } catch { /* ignore */ } }
+export function loadConnect() { try { return JSON.parse(localStorage.getItem(CONNECT_KEY)) || {}; } catch { return {}; } }
+// Fill blanks in api from the separately saved copy.
+export function mergeConnect(api) { const c = loadConnect(); for (const k in c) if (c[k] && !api[k]) api[k] = c[k]; return api; }
+
+export function save(state) { saveConnect(state.api); localStorage.setItem(KEY, JSON.stringify(state)); }
 
 export function ensureChar(state, name, traits = []) {
   const id = slug(name);
@@ -172,8 +180,14 @@ export function prettyName(idOrName) {
 export function importRosterJSON(state, json, nameLookup = {}) {
   if (json && json.version && Array.isArray(json.chars) && Array.isArray(json.teams)) {
     // full app backup
+    const api = { ...state.api };
     Object.assign(state, { ...freshState(), ...json });
+    for (const k in api) if (api[k] && !state.api[k]) state.api[k] = api[k];
     return { kind: 'backup', n: json.chars.length };
+  }
+  if (json && json.squadLabConnect && typeof json.squadLabConnect === 'object') {
+    for (const [k, v] of Object.entries(json.squadLabConnect)) if (typeof v === 'string' && k in state.api) state.api[k] = v;
+    return { kind: 'connect', n: 1 };
   }
   const arrays = findCharArrays(json);
   if (!arrays.length) return { kind: 'unknown', n: 0 };

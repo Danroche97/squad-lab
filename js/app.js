@@ -253,8 +253,11 @@ function viewMore() {
   <div class="card"><h2>Connect account <span class="tag">experimental</span></h2>
     <p class="small muted">Uses the official MSF API. You need a developer API key and OAuth client id from Scopely's developer portal, with <code>${esc(redirectUri())}</code> registered as the redirect. If Scopely shows it with different capital letters, paste theirs into <b>Registered redirect</b>. See README.</p>
     ${['base:API base URL', 'authUrl:OAuth authorize URL', 'tokenUrl:OAuth token URL', 'clientId:Client id', 'redirect:Registered redirect (exactly as Scopely shows it)', 'apiKey:API key', 'scope:Scopes', 'token:Access token (or paste one)']
-      .map(s => { const [k, l] = s.split(':'); return `<label class="f">${l}</label><input type="${k === 'apiKey' || k === 'token' ? 'password' : 'text'}" data-act="api" data-k="${k}" value="${esc(state.api[k] || '')}" autocomplete="off">`; }).join('')}
-    <div class="btns"><button class="btn" data-act="login">Log in</button><button class="btn primary" data-act="sync">Sync roster</button></div></div>
+      .map(s => { const [k, l] = s.split(':'); return `<label class="f">${l}</label><input type="${k === 'apiKey' || k === 'token' ? 'password' : 'text'}" data-act="api" data-on="input" data-k="${k}" value="${esc(state.api[k] || '')}" autocomplete="off">`; }).join('')}
+    <p class="small muted" id="api-saved">Saved on this device as you type.</p>
+    <div class="btns"><button class="btn" data-act="login">Log in</button><button class="btn primary" data-act="sync">Sync roster</button>
+      <button class="btn" data-act="copyConnect">Copy settings</button></div>
+    <p class="small muted">The home-screen app and Safari keep separate storage on iPhone. To move these settings across, tap <b>Copy settings</b>, open the other one, paste into <b>Import &amp; export</b> above and tap <b>Import pasted</b>. The API key and login are not included.</p></div>
 
   <div class="card"><h2>Calibrate power formula</h2>
     <p class="small muted">Fits the power formula to the in-game power you entered (${owned().filter(c => num(c.power) > 0).length} characters have it; need ${FEATURES.length + 2}+, ideally 20+ with varied builds). The result tells you how much power each upgrade really adds and makes upgrade advice accurate.</p>
@@ -297,7 +300,7 @@ function doImport(text) {
     if (text[0] === '{' || text[0] === '[') {
       const r = importRosterJSON(state, JSON.parse(text));
       if (!r.n) return toast("Couldn't find characters in that JSON");
-      toast(r.kind === 'backup' ? 'Backup restored' : `Imported ${r.n} characters`);
+      toast(r.kind === 'connect' ? 'Connect settings restored' : r.kind === 'backup' ? 'Backup restored' : `Imported ${r.n} characters`);
     } else {
       const n = importCSV(state, text); toast(`Imported ${n} characters`);
     }
@@ -311,7 +314,13 @@ function download(name, text, type) {
 ACTIONS.exportJSON = () => { const s = structuredClone(state); s.api = { ...s.api, token: '', apiKey: '', refresh: '' }; download('squad-lab-backup.json', JSON.stringify(s, null, 1), 'application/json'); };
 ACTIONS.exportCSV = () => download('roster.csv', toCSV(state), 'text/csv');
 
-ACTIONS.api = (el) => { state.api[el.dataset.k] = el.value.trim(); persist(); };
+ACTIONS.api = (el) => { state.api[el.dataset.k] = el.value.trim(); persist(); const n = $('#api-saved'); if (n) n.textContent = 'Saved ✓'; };
+ACTIONS.copyConnect = async () => {
+  const { base, authUrl, tokenUrl, clientId, redirect, scope } = state.api;
+  const text = JSON.stringify({ squadLabConnect: { base, authUrl, tokenUrl, clientId, redirect: redirect || '', scope } });
+  try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into Import in the other copy of the app.'); }
+  catch { $('#imp').value = text; toast('Copy blocked: the settings are in the Import box above; copy them from there.'); }
+};
 ACTIONS.login = async () => { try { await startLogin(state.api); } catch (e) { toast(e.message); } };
 ACTIONS.sync = async () => {
   try {
@@ -382,7 +391,7 @@ ACTIONS.saveTeam = (el) => {
 ACTIONS.delTeam = (el) => { if (!confirm('Delete team?')) return; state.teams = state.teams.filter(t => t.id !== el.dataset.id); persist(); closeSheet(); render(); };
 ACTIONS.cap = (el) => { state.caps[el.dataset.k] = num(el.value); persist(); };
 ACTIONS.cost = (el) => { state.costs[el.dataset.k] = { ...state.costs[el.dataset.k], [el.dataset.p]: num(el.value) }; persist(); };
-ACTIONS.reset = () => { if (!confirm('Erase roster, teams and settings on this device?')) return; state = freshState(); persist(); render(); };
+ACTIONS.reset = () => { if (!confirm('Erase roster, teams and settings on this device? (Connect account settings are kept.)')) return; const api = state.api; state = freshState(); state.api = api; persist(); render(); };
 
 /* ------------------------------ Simulation ------------------------------ */
 // The worker fights lineups built from your roster against each other for as
@@ -799,6 +808,8 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet
 
 /* ------------------------------ boot ------------------------------ */
 (async () => {
+  // ask the browser not to clear this site's saved data when space runs low
+  try { navigator.storage?.persist?.(); } catch { /* not supported */ }
   try {
     const tok = await finishLogin(state.api);
     if (tok) { Object.assign(state.api, tok); persist(); toast('Connected. Tap Sync roster.'); tab = 'more'; }

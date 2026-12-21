@@ -116,3 +116,15 @@ test('roster import unwraps nested gear', async () => {
   const c = st.chars.find(c => c.name === 'Brawn');
   assert.equal(c.gear, 17); assert.equal(c.red, 5);
 });
+
+test('connect settings survive reset, backup restore and paste between copies', async () => {
+  const mem = {}; globalThis.localStorage = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } };
+  const { freshState, save, load, importRosterJSON } = await import('../js/store.js');
+  const st = freshState(); st.api.clientId = 'abc'; st.api.apiKey = 'k'; save(st);
+  delete mem['msf-optimizer:v1']; for (const k of Object.keys(mem)) if (!k.includes('connect')) delete mem[k];
+  assert.equal(load().api.clientId, 'abc');            // main save gone, connect copy remains
+  const s2 = load(); importRosterJSON(s2, { version: 1, chars: [], teams: [], api: { token: '', apiKey: '' } });
+  assert.equal(s2.api.clientId, 'abc'); assert.equal(s2.api.apiKey, 'k'); // backup restore keeps them
+  const s3 = freshState(); const r = importRosterJSON(s3, { squadLabConnect: { clientId: 'zzz', redirect: '' } });
+  assert.equal(r.kind, 'connect'); assert.equal(s3.api.clientId, 'zzz');
+});
