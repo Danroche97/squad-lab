@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 19; // bump with sw.js VERSION
+const APP_VERSION = 20; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -350,6 +350,7 @@ ACTIONS.sync = async () => {
     toast('Syncing…');
     const { roster, nameLookup, kitNote } = await fetchRoster(state.api);
     const r = importRosterJSON(state, roster, nameLookup);
+    state.lastSync = { at: Date.now(), n: r.n, kitNote: kitNote || '' };
     persist(); simRosterChanged(); render(); toast(`Synced ${r.n} characters${kitNote ? ' · ' + kitNote : ''}`);
   } catch (e) { toast('Sync failed: ' + e.message); }
 };
@@ -530,7 +531,8 @@ function viewSim() {
   ${(() => { const st = kitStats(); return `<div class="card"><h2>Real moves</h2>${st
     ? `<p class="small muted">${st.n} of ${st.of} characters fight with their real moves; the simulator understands <b>${Math.round(st.coverage * 100)}%</b> of their ability lines (the rest are skipped). Tap a character in Roster to see exactly what it does with each move.</p>
        ${st.unread.length ? `<div class="btns"><button class="btn" data-act="copyUnread">Copy lines it didn't understand</button></div>` : ''}`
-    : `<p class="small muted">No moves loaded yet: characters fight with generic role kits. Tap <b>Sync roster</b> (More → Connect account) to load everyone's real moves.</p>`}</div>`; })()}
+    : `<p class="small muted">No moves loaded yet: characters fight with generic role kits. Tap <b>Sync roster</b> (More → Connect account) to load everyone's real moves.</p>`}
+    ${state.lastSync ? `<p class="small muted">Last sync ${new Date(state.lastSync.at).toLocaleString()}: ${state.lastSync.n} characters${state.lastSync.kitNote ? ' · ' + esc(state.lastSync.kitNote) : ''}</p>` : ''}</div>`; })()}
   <div class="card"><h2>Lineups that win</h2>
     <p class="small muted">Ranked by Elo from simulated fights. <b>×N</b> = fights like a no-synergy team with N× its power (above 1 means synergy and composition are carrying it). Includes your best version of each team, pure "power stacks" (strongest 5, no synergy) as a control, and combinations the sim discovered by mutating winners.</p>
     <div class="list" id="sim-board">${top.length ? top.map(simRow).join('') : '<p class="muted">Press Start.</p>'}</div></div>

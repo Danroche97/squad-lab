@@ -83,7 +83,7 @@ async function get(api, path, retried) {
 // page size whenever Scopely answers 472 (RESPONSE_TOO_LARGE).
 async function getAll(api, path, per = 100) {
   const sep = path.includes('?') ? '&' : '?';
-  for (; per >= 5; per = Math.floor(per / 2)) {
+  for (; per >= 1; per = per > 1 ? Math.floor(per / 2) : 0) {
     try {
       const out = []; let first = null;
       for (let page = 1; page <= 200; page++) {
