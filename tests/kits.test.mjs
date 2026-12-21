@@ -267,3 +267,31 @@ test('either-or and name-list conditions, barrier reactions, per-stack damage', 
   assert.equal(P('On non-PYM TECH or non-INFESTATION, HERO ally turn, 20% chance to gain Assist Now.', 'passive')[0].ev.type, 'allyTurn');
   assert.equal(P('On Turn:\n- If any negative effects were removed, Heal for 15% of this character\'s Max Health per negative effect removed.', 'passive')[0].ev.type, 'cleansed');
 });
+
+test('character-specific mechanics: mind control, summons, misses, Infinity Stones, Eternal Saga', () => {
+  setKnownTraits([...TR, 'Bifrost', 'Infinity Watch']);
+  const T = ['Bifrost', 'Infinity Watch', 'Hero', 'Cabal'];
+  const P = (l, k = 'passive') => { const p = parseAbility(l, T, k); assert.equal(p.unread.length, 0, l); return p.steps; };
+  // mind control with its damage bonuses
+  const loki = P('Attack primary target for 200% damage.\nMind Control 2 enemies to attack the primary target\nThe controlled enemies gain +50% Damage for this attack\nIf Sylvie is an ally, the controlled enemies gain an additional +100% Damage for this attack.', 'special');
+  const mc = loki[1].ops[0]; assert.equal(mc.op, 'mc'); assert.equal(mc.n, 2); assert.deepEqual(mc.bonus.map(b => b.dmgAdd), [0.5, 1]);
+  // summons, missing-ally summons, per-stack chains
+  assert.deepEqual(P('Summon 3 Ultron Minions at 340% normal damage and 100% of normal Health', 'special')[0].ops[0], { op: 'summon', n: 3, name: 'Ultron Minion', atk: 3.4, hp: 1 });
+  assert.equal(P('Summon a missing SINISTER SIX ally from the following list: Shocker, Vulture, Rhino', 'special')[0].ops[0].names.length, 3);
+  assert.equal(P('If Charged: Rebound Chain for 110% damage to a number of adjacent targets equal to the number of Charged on this character, up to a max of 10.', 'special')[0].ops[0].nPer.effect, 'Charged');
+  // several triggers in one sentence, once-per-match Black Order gifts, Eternal Saga blocks
+  assert.deepEqual(P('On Turn, enemy Turn, or when attacked, gain +1 Charged, up to a maximum of 10.').map(s => s.ev?.type || s.when), ['turnStart', 'enemyTurn', 'attacked']);
+  const cull = P('On ally Thanos Turn, if he doesn\'t have the Power Stone, grant him the Power Stone + Defense Up for 2 turns')[0];
+  assert.equal(cull.cond.k, 'once'); assert.equal(cull.ops[0].effect, 'Infinity Stone'); assert.equal(cull.ops[0].to, 'subject');
+  assert.equal(P('While this character has Eternal Saga this character cannot gain, Trauma, Bleed, Vulnerable, Exhausted, or Darkness.')[0].ops.length, 3);
+  // fights: mind control and accuracy actually change results
+  const mk = (id, special, passive = '') => ({ id, name: id, strength: 300000, role: 'Brawler', traits: ['Hero'],
+    kit: { basic: { name: 'B', text: 'Attack primary target for 300% Damage.' }, special: { name: 'S', text: special, cost: 2 }, passive: { name: 'P', text: passive } } });
+  const plain = (p) => ['p1', 'p2', 'p3'].map(id => mk(id + p, 'Attack primary target for 300% Damage.'));
+  const mind = ['m1', 'm2', 'm3'].map(id => mk(id, 'Mind Control 2 enemies to attack the primary target\nThe controlled enemies gain +100% Damage for this attack'));
+  assert.ok(matchup(mind, plain('a'), new Map(), { n: 300, seed: 3 }) > 0.6, 'enemies hitting each other should help');
+  const weaver = ['w1', 'w2', 'w3'].map(id => mk(id, 'Attack primary target for 300% Damage.', 'On Spawn, gain 5 Charged.\nWhile this character has Charged, lower Accuracy by 100% for all enemies.\nWhen an enemy misses, lose 1 Charged.'));
+  assert.ok(matchup(weaver, plain('b'), new Map(), { n: 300, seed: 4 }) > 0.6, 'forced misses should help');
+  const summoner = ['s1', 's2', 's3'].map(id => mk(id, 'Attack primary target for 200% Damage.\nSummon 2 Mirror Images'));
+  const r = fight(summoner, plain('c'), rng32(5), new Map()); assert.ok(r.actions > 0);
+});

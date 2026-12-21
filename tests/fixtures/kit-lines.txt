@@ -714,3 +714,82 @@ If Sauron is an ally, when this character is forced to attack a SAVAGE LAND ally
 Attack the most injured, non-summoned target for 110% Piercing and 10% Drain, ignoring Taunt and Stealth + flip Stealth on that target.
 Chain up to 2 targets for 200% damage + clear 2 positive effects.
 If Coulson, Yo-Yo, or Phantom Rider is an ally, apply Slow to primary target and secondary targets.
+On maximum Charged: Attack the enemy with the highest Damage for 300% damage + all adjacent targets for 250% damage.
+Lose 1 Charged per successful Bonus Attack.
+On Turn, enemy Turn, or when attacked, gain +1 Charged, up to a maximum of 10.
+On enemy Turn, if this character has 5 or more Charged, does not have Disrupted, Taunt, or Revive Once, and is above 50% Health: Gain Taunt, Revive Once, and 3 Deflect.
+Revive with an additional +5% of this character's Max Health per Charged on this character.
+When this character is AI controlled, this attack will only be used if this character has Charged.
+Reduce Speed Bar of the enemy with the highest Damage, excluding the primary target, by 20% + Mind Control that enemy to attack the primary target.
+On Turn: Mind Control 1 random enemy to attack a different random enemy
+On Death of an ally Loki or Loki Mirror Image, fill Speed Bar for self and all BIFROST allies by 15%.
+This will not stack with other effects, such as Offense Down.
+When this character or any HERO SPIDER-VERSE ally is attacked: If the attacked character had Vulnerable, clear Vulnerable from this character and all SPIDER-SOCIETY allies.
+Summon 3 Ultron Minions at 340% normal damage and 100% of normal Health
+Mind Control 2 enemies to attack the primary target
+Summon 2-3 Mirror Images
+Mirror Images gain Evade.
+On Spawn, gain +4 Charged, up to a max of 4, lose 1 Charged for each INFINITY WATCH ally.
+On Turn, if not Charged, become Empowered
+On Empowered fill Speed Bar by 50% + clear all negative effects from self + Heal for 50% of this character's Max Health
+Apply +5% Crit Chance to additional allies.
+If this character and all allies have Speed Up, fill Speed Bar by 5% for self and all SPIDER-SOCIETY allies.
+On ally Thanos Turn, if he doesn't have the Reality Stone, Time Stone, or Soul Stone, grant him them + Apply Regeneration for 2 turns, 2 Deathproof, and Immunity for 2 turns
+If Apocalypse is an ally, or with 3 or more HORSEMAN allies, clear Revive Once on adjacent targets as well
+If Charged: Rebound Chain for 110% damage to a number of adjacent targets equal to the number of Charged on this character, up to a max of 10.
+After all characters have Spawned in at the start of the match, if this character has 2 SUPERIOR SIX allies, and any enemies have Speed Up: Apply Speed Up to self and all SINISTER SIX allies.
+After all characters have Spawned in at the start of the match, if this character has 2 SUPERIOR SIX allies, and any enemies have Speed Up: On OFFENSE, clear Speed Up from all enemies + apply Slow for 2 turns.
+On ally Thanos Turn, if he doesn't have the Power Stone, grant him the Power Stone + Defense Up for 2 turns
+If this character has 2 SYMBIOTE SIX allies: Until this character takes their first turn, lower the Crit Chance of all enemies by 100%.
+If at maximum Charged: Attack primary target for 20,000% Piercing instead.
+If at maximum Charged: Clear Charged.
+While this character has Charged, lower Accuracy by 100% for all enemies.
+Attack self for 500% Piercing - 100% Piercing per IRON RAIDER ally, down to a minimum of 100% Piercing.
+If there is more than 1 non-summoned enemy, Mind Control 1 non-summoned enemy to attack the primary target
+On Spawn: If Jocasta is an ally, apply Repair to self and all TECH allies instead of Defense Up.
+If Coulson drops below 50% Health, fill Speed Bar of S.H.I.E.L.D. Medic by 60%.
+On ally Thanos Turn, if he doesn't have the Space Stone, grant him the Space Stone + Speed Up for 2 turns
+On Crit, this ability gains +100% Extra Focus.
+On Death, summon 2 Mirror Images with 2 Deathproof.
+On Mirror Image Death, gain Stealth.
+This attack gains additional Piercing equal to this character's Bonus Armor %.
+On any turn, the first time this character has no Charged, fill this character's Speed Bar by 100%.
+When this character or a P.E.G.A.S.U.S. ally drops below 50% Health: If the ally that dropped below 50% Health was Rescue, apply Stealth to that character and Taunt to this character.
+If there are no REBIRTH allies to revive, extend all positive effects by +1, up to a maximum of 3, on all REBIRTH allies.
+On Turn End, if this character has 5 or more Charged and does not have a summoned Wong ally: Clear 5 Charged on this character.
+The Focus of this character and each ally can only be reduced by Offense Down.
+If this character has 4 or more VIGILANTE allies, non-MYTHIC enemies cannot have their Speed increased except by positive effects.
+While Charged gain, +400% Armor and +500% Resistance.
+When an enemy takes damage from Bleed, Heal self and all HIVE-MIND allies for 10% of this character's Max Health.
+If negative effects were flipped, heal self for 5% per negative effect flipped.
+For each positive effect on an enemy, Bonus Attack that enemy for 75% Piercing.
+On maximum Charged: Generate +1 Ability Energy for self
+Attack primary target for 200% damage + apply Bleed and the opposite of 1 random positive effect on this character to the primary target.
+Chain to target adjacent to primary and attack that target and all adjacent targets for 260% damage.
+If this character has Stealth: Each attack deals Piercing instead.
+If Sersi is an active ally: On Kill, if this character has Eternal Saga, attack all enemies for 230% damage.
+While this character has Eternal Saga this character cannot gain, Trauma, Bleed, Vulnerable, Exhausted, or Darkness.
+The first time this character drops below 50% Health, summon Gladiator
+Attack all enemies for 230% damage + 40% chance to generate 1 Ability Energy per target hit
+Energy is granted to random HERO allies.
+Attack all enemies for 350% Piercing + flip all the following positive effects to negative effects: Deflect, Minor Deflect, Speed Up, and Defense Up.
+On Spawn and On Turn, gain +1 Charged, up to a maximum of 50, for the following: For each ally with a different Class (BLASTER, BRAWLER, CONTROLLER, PROTECTOR, SUPPORT).
+On Spawn and On Turn, gain +1 Charged, up to a maximum of 50, for the following: For each CABAL ally.
+If this character has 2 or more X-MEN allies, or an Omega Red (Phoenix Force) ally, attack primary target for 320% damage.
+When this character gains Charged, if they do not currently have Charged, flip Stealth to Disrupted on all enemies.
+When this character or a HERO ASGARDIAN attacks an enemy, 25% chance to apply +1 Charged to self and all non-MYTHIC CHARGEABLE HERO ASGARDIAN allies.
+On THUNDERBOLT or PYM TECH ally Dodge, heal that ally for 10% of this character's Max Health.
+If target is VILLAIN, chance to Bonus attack increases to 80%.
+Attack primary target for 250% damage + Drain 15%.
+On Crit by self or a NEW MUTANT ally, heal the most injured NEW MUTANT ally for 5% of this character's Max Health.
+The first time this character or a NEW MUTANT ally drops below 40% Health, heal that ally for 30% of this character's Max Health + reduce the duration of Disrupted by 2 on that character + apply 2 Deathproof and 2 Evade.
+If this character, a KREE ally, or an OMEN ally receives generated Ability Energy, Heal that character for 15% of this character's max Health.
+Copy 1 random positive effect, excluding Taunt, on primary target to self.
+If this character has Eternal Saga: Apply Bleed, Heal Block, and Trauma to all enemies.
+If this character has Eternal Saga: Apply Speed Up + 2 Regeneration to self and all TIMELESS ETERNAL allies.
+Generate 1-2 Ability Energy to random adjacent allies, excluding any Blastaar allies.
+50% chance to flip 1 Deathproof on target.
+Each target has 3 random negative effects prolonged by duration of 1
+If Blob is an ally: Attack primary and secondary targets for 250% damage instead with unlimited range.
+If Blob is an ally: Enemies with Immunity are attacked for 500% damage instead.
+If Blob is an ally: Enemies with Safeguard are attacked with Piercing instead.
