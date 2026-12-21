@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 39; // bump with sw.js VERSION
+const APP_VERSION = 40; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -120,14 +120,14 @@ function viewLineup() {
       <select data-act="lineupSize" style="width:auto">${[3, 4, 5, 6, 8, 10, 12, 15].map(k => `<option ${k === n ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
     <div class="chips">${[['sim', 'From simulation'], ['formula', 'From team list']].map(([k, l]) => `<span class="chip ${src === k ? 'on' : ''}" data-act="lineupSource" data-s="${k}">${l}</span>`).join('')}</div>
     <p class="small muted" style="margin-bottom:0">${src === 'sim'
-      ? 'Any 5 characters, picked by what wins simulated fights: random mixes, blends of two groups (e.g. some Sinister Six + some Gamma) and mutations of winners. Teams are taken best first, skipping any that reuse a character.'
+      ? 'Your proven best teams from the simulation (60+ fights each), taken best first and skipping any that reuse a character. So #2 is the best team left after #1 takes its five, and so on. A small shift at the top can change the rest, so expect some movement early and less over time. To see the single best teams on their own, open the Sim tab: Best teams found so far.'
       : 'Built from the team list (known teams plus trait groups) using the power formula.'}</p></div>`;
   if (src === 'sim') {
     if (!simSet.length) return head() + `<div class="card empty">No tested teams yet. Start the simulation in the <b>Sim</b> tab and come back after a few thousand fights.</div>`;
     return head(`${simStore.snap.fights.toLocaleString()} fights so far.`) + simSet.slice(0, n).map((L, i) => {
       const chars = L.ids.map(id => state.chars.find(c => c.id === id) || { id, name: id });
-      return `<div class="card"><div class="row between"><div class="row" style="gap:8px"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><b class="ellip">${esc(L.label)}</b></div><span class="score">${Math.round(L.rating)}</span></div>
-        <div class="small muted">${(L.winRate * 100).toFixed(0)}% wins · ${L.games} fights · ${fmt(L.power)} power · ×${L.mult.toFixed(2)}</div>
+      return `<div class="card"><div class="row between"><div class="row" style="gap:8px"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><b class="ellip">${esc(L.label)}</b></div><span class="score">${L.score ?? Math.round(L.rating)}</span></div>
+        <div class="small muted">${(L.winRate * 100).toFixed(0)}% wins · ${L.games} fights · ${fmt(L.power)} power · ×${L.mult.toFixed(2)}${L.topGens ? ` · top 10 for ${L.topGens} gens` : ''}</div>
         <div class="list">${chars.map(c => `<div class="item" data-act="char" data-id="${c.id}">${avatar(c, 'sm')}<span class="grow">${esc(c.name)}</span></div>`).join('')}</div></div>`;
     }).join('') + (simSet.length < n ? `<div class="card empty small">Only ${simSet.length} teams without overlap have been tested enough so far. More appear as the simulation runs.</div>` : '');
   }
@@ -588,8 +588,13 @@ function viewSim() {
        ${st.unread.length ? `<div class="btns"><button class="btn" data-act="copyUnread">Copy lines it didn't understand</button></div>` : ''}`
     : `<p class="small muted">No moves loaded yet: characters fight with generic role kits. Tap <b>Sync roster</b> (More → Connect account) to load everyone's real moves.</p>`}
     ${state.lastSync ? `<p class="small muted">Last sync ${new Date(state.lastSync.at).toLocaleString()}: ${state.lastSync.n} characters${state.lastSync.kitNote ? ' · ' + esc(state.lastSync.kitNote) : ''}</p>` : ''}</div>`; })()}
-  <div class="card"><h2>Lineups that win</h2>
-    <p class="small muted">Ranked by Elo from simulated fights. <b>×N</b> = fights like a no-synergy team with N× its power (above 1 means synergy and composition are carrying it). Includes your best version of each team, pure "power stacks" (strongest 5, no synergy) as a control, and combinations the sim discovered by mutating winners.</p>
+  <div class="card"><h2>Best teams found so far</h2>
+    <p class="small muted">The proven winners: only lineups with 60+ fights, ranked by a score that subtracts the luck margin, so a team can't get here on a hot streak. This list changes slowly. "Top 10 for N gens" counts how many generations it has held a top-10 spot.</p>
+    <div id="sim-progress">${simProgress(snap)}</div>
+    <div class="list" id="sim-best">${snap?.best?.length ? snap.best.map(simRow).join('') : '<p class="muted small">Appears once lineups have 60+ fights each (a few thousand fights in total).</p>'}</div></div>
+
+  <div class="card"><h2>Everything being tested (live)</h2>
+    <p class="small muted">The whole pool, including new mutations still being tried out, so this list moves around a lot. Scores are Elo minus the luck margin. <b>×N</b> = fights like a no-synergy team with N× its power (above 1 means synergy and composition are carrying it). Includes your best version of each team, pure "power stacks" (strongest 5, no synergy) as a control, and combinations the sim discovered by mutating winners.</p>
     <div class="list" id="sim-board">${top.length ? top.map(simRow).join('') : '<p class="muted">Press Start.</p>'}</div></div>
 
   <div class="card"><h2>What synergy is worth</h2>
@@ -607,11 +612,17 @@ function simCountText() {
   const s = simStore.snap; if (!s) return 'No fights yet';
   return `${s.fights.toLocaleString()} fights · generation ${s.generation}${simRunning && simRate ? ` · ${simRate.toLocaleString()}/s` : ''}`;
 }
+function simProgress(s) {
+  const h = s?.history || []; if (h.length < 2) return '';
+  const lo = Math.min(...h), hi = Math.max(...h), w = 300, ht = 40, x = (i) => (i / (h.length - 1)) * w, y = (v) => ht - 4 - ((v - lo) / (hi - lo || 1)) * (ht - 8);
+  return `<div class="small muted">Best score each generation: ${h[0]} → <b style="color:var(--text)">${h[h.length - 1]}</b>${h[h.length - 1] > h[0] ? ' (improving)' : ''}</div>
+    <svg viewBox="0 0 ${w} ${ht}" style="width:100%;height:40px" aria-label="Best score by generation"><polyline fill="none" stroke="var(--accent, #4f8cff)" stroke-width="2" points="${h.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ')}"/></svg>`;
+}
 function simRow(L, i) {
   const tag = L.kind === 'stack' ? 'no synergy' : L.kind === 'team' ? 'team' : 'found';
-  return `<div class="item" data-act="simLineup" data-i="${i}"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div>
-    <div class="grow"><div class="row between"><b class="ellip">${esc(L.label)}<span class="tag">${tag}</span></b><span class="score">${Math.round(L.rating)}</span></div>
-    <div class="small muted">${(L.winRate * 100).toFixed(0)}% wins · ${L.games} fights · ${fmt(L.power)} power · <b style="color:var(--text)">×${L.mult.toFixed(2)}</b></div>
+  return `<div class="item" data-act="simLineup" data-k="${esc(L.key)}"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div>
+    <div class="grow"><div class="row between"><b class="ellip">${esc(L.label)}<span class="tag">${tag}</span></b><span class="score">${L.score ?? Math.round(L.rating)}</span></div>
+    <div class="small muted">${(L.winRate * 100).toFixed(0)}% wins · ${L.games} fights · ${fmt(L.power)} power · <b style="color:var(--text)">×${L.mult.toFixed(2)}</b>${L.topGens ? ` · top 10 for ${L.topGens} gen${L.topGens > 1 ? 's' : ''}` : ''}${L.born ? ` · found gen ${L.born}` : ''}</div>
     <div class="small muted ellip">${esc(L.names.join(', '))}</div></div></div>`;
 }
 function simTeamsRows(snap) {
@@ -623,6 +634,8 @@ function updateSimLive() {
   const s = simStore.snap;
   const c = $('#sim-count'); if (c) c.textContent = simCountText();
   const b = $('#sim-board'); if (b && s) { b.innerHTML = s.lineups.slice(0, 15).map(simRow).join(''); bind(b); }
+  const bb = $('#sim-best'); if (bb && s?.best?.length) { bb.innerHTML = s.best.map(simRow).join(''); bind(bb); }
+  const pg = $('#sim-progress'); if (pg) pg.innerHTML = simProgress(s);
   const t = $('#sim-teams'); if (t) t.innerHTML = simTeamsRows(s);
 }
 function labOptions() {
@@ -647,12 +660,14 @@ ACTIONS.simPause = () => { state.simAuto = false; _persist(); simPause(); render
 ACTIONS.simReset = () => { if (!confirm('Throw away simulation results and start over?')) return; simReset(); render(); };
 ACTIONS.simSpeed = (el) => { state.simSpeed = el.dataset.s; _persist(); simWorker?.postMessage({ cmd: 'speed', speed: el.dataset.s }); render(); };
 ACTIONS.simLineup = (el) => {
-  const L = simStore.snap.lineups[+el.dataset.i];
+  const sn = simStore.snap, k = el.dataset.k;
+  const L = [...(sn.lineups || []), ...(sn.best || []), ...(sn.set || [])].find(x => x.key === k); if (!L) return;
+  const li = sn.lineups.findIndex(x => x.key === k); el.dataset.i = li;
   sheet(`<h2>${esc(L.label)}</h2>
     <table class="w"><tr><td>Elo rating</td><td>${Math.round(L.rating)}</td></tr><tr><td>Simulated record</td><td>${Math.round(L.winRate * L.games)}–${L.games - Math.round(L.winRate * L.games)}</td></tr>
-    <tr><td>Total power</td><td>${fmt(L.power)}</td></tr><tr><td>Fights like</td><td>×${L.mult.toFixed(2)} its power</td></tr></table>
+    <tr><td>Total power</td><td>${fmt(L.power)}</td></tr><tr><td>Fights like</td><td>×${L.mult.toFixed(2)} its power</td></tr><tr><td>Proven score</td><td>${L.score ?? '—'} <span class="muted small">(Elo minus luck margin)</span></td></tr>${L.topGens ? `<tr><td>Held a top-10 spot</td><td>${L.topGens} generations</td></tr>` : ''}</table>
     <h3>Members</h3>${lineupChips(L.names)}
-    <div class="btns"><button class="btn grow" data-act="labSet" data-side="A" data-i="${el.dataset.i}">Use as lab team A</button><button class="btn grow" data-act="labSet" data-side="B" data-i="${el.dataset.i}">Use as team B</button></div>`);
+    ${li < 0 || li >= 15 ? '' : `<div class="btns"><button class="btn grow" data-act="labSet" data-side="A" data-i="${el.dataset.i}">Use as lab team A</button><button class="btn grow" data-act="labSet" data-side="B" data-i="${el.dataset.i}">Use as team B</button></div>`}`);
 };
 ACTIONS.labSet = (el) => { state['lab' + el.dataset.side] = +el.dataset.i; _persist(); closeSheet(); render(); };
 ACTIONS.labPick = (el) => { state['lab' + el.dataset.side] = +el.value; _persist(); };
@@ -669,8 +684,10 @@ ACTIONS.simHelp = () => sheet(`<h2>How the simulation works</h2>
   <p>Each character becomes a fighter whose health and damage scale with its power (in-game power if you entered it, otherwise the calibrated estimate), shaped by its <b>role</b> (Roster → character → Role).</p>
   <p>Fights use a speed bar with basic, special and ultimate abilities on cooldowns, plus taunts, heals, buffs, turn-meter control, crits and dodges. Each character also gets a random "form" roll per fight, standing in for AI choices and counters the sim can't see.</p>
   <p><b>Synergy is a set of mechanics, not a bonus number.</b> Teammates who share a team boost each other's damage, join each other's attacks, and give each other turn meter, but only while they are alive. So a synergy team with one fragile member falls apart, and two weak characters with synergy can still lose to two strong ones without it. The fights decide.</p>
-  <p>Lineups fight each other at random. Winners gain Elo, and every 1,500 fights the weakest discovered lineups are replaced by mutations of the best (swap 1–2 members), so the sim keeps searching your roster for better combinations.</p>
-  <p class="muted small"><b>Limits:</b> it doesn't know real character kits (Scopely doesn't publish them as data), so it measures how power, roles and synergy interact rather than specific counters. Turn up a team's synergy slider if its kit is known to be strong. Your real fights in the Battle log remain the ground truth to compare against.</p>`);
+  <p>Lineups fight each other at random. Winners gain Elo. Every 1,500 fights is a <b>generation</b>: the weakest proven lineups are dropped and replaced by mutations of the best (swap 1–2 members) and some fresh random mixes, so the sim keeps searching your roster for better combinations.</p>
+  <p><b>Why the live list jumps around:</b> each fight has luck in it, and new mutations are always arriving. So the sim ranks by a <b>proven score</b>, which is Elo minus a luck margin that shrinks the more a lineup has fought. <b>Best teams found so far</b> only shows lineups with 60+ fights. The line above it shows the best score each generation, so you can see the search improving, then levelling off once it has found your strongest teams.</p>
+  <p><b>Set teams → From simulation</b> takes those proven teams best first and skips any that reuse a character, giving you several teams you can field at once (war, raids).</p>
+  <p class="muted small"><b>Limits:</b> characters with real moves synced fight with them; anything the sim can't read yet is skipped (see Real moves). Your real fights in the Battle log remain the ground truth to compare against.</p>`);
 
 /* ------------------------------ Trait cleanup + hidden traits ------------------------------ */
 function traitIssues() {

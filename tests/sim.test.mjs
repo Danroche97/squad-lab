@@ -49,7 +49,9 @@ test('tournament runs, evolves, ranks, and saves/restores', () => {
   const snap = T.snapshot();
   assert.equal(snap.fights, 4000);
   assert.ok(snap.generation >= 2);
-  for (let i = 1; i < snap.lineups.length; i++) assert.ok(snap.lineups[i - 1].rating >= snap.lineups[i].rating);
+  for (let i = 1; i < snap.lineups.length; i++) assert.ok(snap.lineups[i - 1].score >= snap.lineups[i].score);
+  assert.ok(snap.best.every(L => L.games >= 60), 'best list only has proven lineups');
+  assert.ok(snap.history.length >= 1, 'best score is recorded each generation');
   assert.ok(snap.lineups.every(L => new Set(L.ids).size === 5));
   assert.ok(snap.teams.length > 0 && snap.teams.every(t => t.mult > 0));
   const T2 = new Tournament({ chars, teams, seed: 2 });

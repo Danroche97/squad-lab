@@ -660,6 +660,9 @@ export function breakeven(A, B, syn, { n = 300, seed = 7, iters = 12 } = {}) {
  *     mutations of the best (swap 1–2 members), so it keeps searching for
  *     better combinations from YOUR roster.
  * ---------------------------------------------------------------------- */
+// Rating minus its uncertainty: a lineup with few fights can't outrank a proven one by luck.
+export const proven = (L) => L.rating - 350 / Math.sqrt(L.games + 1);
+
 export class Tournament {
   constructor({ chars, teams, seed = Date.now() % 1e9, poolSize = 64, setSize = 8 }) {
     this.setSize = setSize;
@@ -671,7 +674,7 @@ export class Tournament {
     this.rnd = rng32(seed);
     this.poolSize = poolSize;
     this.fights = 0; this.k = 8; this.generation = 0;
-    this.pool = []; this.keys = new Set();
+    this.pool = []; this.keys = new Set(); this.history = [];
     this.seedPool();
   }
 
@@ -682,7 +685,7 @@ export class Tournament {
     const key = [...ids].sort().join(',');
     if (this.keys.has(key)) return null;
     this.keys.add(key);
-    const L = { key, ids, kind, pinned, rating, games: 0, wins: 0, b: 0,
+    const L = { key, ids, kind, pinned, rating, games: 0, wins: 0, b: 0, born: this.generation, topGens: 0,
       power: ids.reduce((s, id) => s + this.byId.get(id).strength, 0) };
     Object.assign(L, this.describe(ids));
     this.pool.push(L);
@@ -731,9 +734,9 @@ export class Tournament {
   }
 
   // Best set of lineups with no character used twice: greedy by rating among tested lineups.
-  bestSet(maxTeams = 8, minGames = 25) {
+  bestSet(maxTeams = 8, minGames = 60) {
     const used = new Set(), out = [];
-    for (const L of [...this.pool].filter(L => L.games >= minGames && L.kind !== 'stack').sort((a, b) => b.rating - a.rating)) {
+    for (const L of [...this.pool].filter(L => L.games >= minGames && L.kind !== 'stack').sort((a, b) => proven(b) - proven(a))) {
       if (L.ids.some(id => used.has(id))) continue;
       out.push(L); L.ids.forEach(id => used.add(id));
       if (out.length >= maxTeams) break;
@@ -784,7 +787,7 @@ export class Tournament {
         if (pick) ids[out] = pick.id;
       }
     }
-    return this.lineup(ids, 'mutant', false, parent ? parent.rating : 1500);
+    return this.lineup(ids, 'mutant', false, parent ? Math.min(parent.rating, 1500 + (parent.rating - 1500) / 2) : 1500);
   }
 
   pickPair() {
@@ -809,7 +812,7 @@ export class Tournament {
       const y = res.winner === 0 ? 1 : 0;
       // Elo
       const ea = 1 / (1 + 10 ** ((b.rating - a.rating) / 400));
-      const K = (g) => Math.max(6, 32 / Math.sqrt(1 + g / 25));
+      const K = (g) => Math.max(3, 32 / Math.sqrt(1 + g / 10));
       a.rating += K(a.games) * (y - ea); b.rating -= K(b.games) * (y - ea);
       a.games++; b.games++; a.wins += y; b.wins += 1 - y;
       // online logistic: power-adjusted strength
@@ -825,10 +828,14 @@ export class Tournament {
 
   evolve() {
     this.generation++;
-    const mature = this.pool.filter(L => !L.pinned && L.games >= 30).sort((a, b) => a.rating - b.rating);
+    // progress record: how good the best proven lineup is, and who stays on top
+    const ranked = this.pool.filter(L => L.games >= 60 && L.kind !== 'stack').sort((a, b) => proven(b) - proven(a));
+    ranked.slice(0, 10).forEach(L => { L.topGens = (L.topGens || 0) + 1; });
+    if (ranked.length) { this.history.push(Math.round(proven(ranked[0]))); if (this.history.length > 200) this.history.splice(0, this.history.length - 200); }
+    const mature = this.pool.filter(L => !L.pinned && L.games >= 30).sort((a, b) => proven(a) - proven(b));
     const drop = mature.slice(0, Math.ceil(mature.length * 0.25));
     for (const L of drop) { this.pool.splice(this.pool.indexOf(L), 1); this.keys.delete(L.key); }
-    const elite = [...this.pool].sort((a, b) => b.rating - a.rating).slice(0, 8);
+    const elite = [...this.pool].sort((a, b) => proven(b) - proven(a)).slice(0, 8);
     let guard = 0;
     // fresh random/blended teams, some built only from characters the top teams don't use
     const set = this.bestSet(this.setSize || 8, 10);
@@ -847,9 +854,9 @@ export class Tournament {
     const stacks = this.pool.filter(L => L.kind === 'stack' && L.games > 0);
     const bRef = stacks.length ? stacks.reduce((s, L) => s + L.b * L.games, 0) / stacks.reduce((s, L) => s + L.games, 0) : 0;
     const mult = (L) => Math.exp((L.b - bRef) / this.k);
-    const ranked = [...this.pool].sort((a, b) => b.rating - a.rating);
+    const ranked = [...this.pool].sort((a, b) => proven(b) - proven(a));
     const view = (L) => ({ key: L.key, ids: L.ids, names: L.ids.map(id => this.byId.get(id)?.name || id), label: L.label, kind: L.kind, teamId: L.teamId,
-      rating: L.rating, games: L.games, winRate: L.games ? L.wins / L.games : 0, power: L.power, mult: mult(L) });
+      rating: L.rating, score: Math.round(proven(L)), born: L.born || 0, topGens: L.topGens || 0, games: L.games, winRate: L.games ? L.wins / L.games : 0, power: L.power, mult: mult(L) });
     // synergy value per team: games-weighted mean multiplier of lineups built around it
     const agg = new Map();
     for (const L of this.pool) {
@@ -861,12 +868,13 @@ export class Tournament {
     const teams = [...agg.values()].map(a => ({ teamId: a.teamId, name: this.teams.find(t => t.id === a.teamId)?.name, mult: Math.exp(a.m / a.w), games: a.games, bestRating: a.best }))
       .sort((a, b) => b.mult - a.mult);
     return { fights: this.fights, generation: this.generation, k: this.k, lineups: ranked.slice(0, top).map(view), teams,
-      set: this.bestSet(this.setSize).map(view) };
+      set: this.bestSet(this.setSize).map(view), history: this.history.slice(),
+      best: ranked.filter(L => L.games >= 60 && L.kind !== 'stack').slice(0, 10).map(view) };
   }
 
   save() {
     return { fights: this.fights, k: this.k, generation: this.generation,
-      pool: this.pool.map(({ key, ids, kind, pinned, rating, games, wins, b }) => ({ key, ids, kind, pinned, rating, games, wins, b })) };
+      history: this.history, pool: this.pool.map(({ key, ids, kind, pinned, rating, games, wins, b, born, topGens }) => ({ key, ids, kind, pinned, rating, games, wins, b, born, topGens })) };
   }
 
   restore(s) {
@@ -875,9 +883,9 @@ export class Tournament {
     for (const p of s.pool) {
       if (!p.ids.every(id => this.byId.has(id))) continue;
       const L = this.lineup(p.ids, p.kind, p.kind === 'stack', p.rating);
-      if (L) Object.assign(L, { games: p.games, wins: p.wins, b: p.b, label: p.kind === 'stack' ? (s.pool.find(q => q.key === p.key && q.label)?.label || L.label) : L.label });
+      if (L) Object.assign(L, { games: p.games, wins: p.wins, b: p.b, born: p.born || 0, topGens: p.topGens || 0, label: p.kind === 'stack' ? (s.pool.find(q => q.key === p.key && q.label)?.label || L.label) : L.label });
     }
-    this.fights = s.fights || 0; this.k = s.k || 8; this.generation = s.generation || 0;
+    this.fights = s.fights || 0; this.k = s.k || 8; this.generation = s.generation || 0; this.history = s.history || [];
     // re-label stacks
     let i = 0; for (const L of this.pool) if (L.kind === 'stack') L.label = `Power stack #${++i}`;
     while (this.pool.length < this.poolSize) if (!this.mutate(this.pool[(this.rnd() * this.pool.length) | 0])) break;
