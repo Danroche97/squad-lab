@@ -180,3 +180,121 @@ Whenever any enemy has Taunt, gain +50% Crit Damage.
 Apply Assist Now to 1 random Dagger ally.
 Gain assist at +50% Damage from 1 random Dagger ally.
 Attack all enemies for 280% damage + apply 3 random negative effects from this list: Blind, Defense Down, Disrupted, Offense Down, Slow.
+If this character has a negative effect, Bonus attack the primary target for 75% per negative effect on the target
+If Ability Blocked, attack primary target for 390% damage instead.
+On attacked, if Scientist Supreme is an ally, when above 75% Health, transfer 1 negative effect from self and each A.I.M. ally to the attacking enemy.
+If the primary target is MYSTIC, deal 5% of the target's Max Health.
+If Coulson drops below 50% Health, fill Speed Bar of S.H.I.E.L.D. Medic by 60%.
+On Spawn: Gain Vitality and Taunt for 2 turns, if this character does not gain Taunt, instead, apply Stealth for 2 turns to all EXALTED X-MEN.
+If Wasp is an ally, she also gains the copied effect.
+While Charged: Non-MYTHIC enemies cannot gain Charged or Immunity.
+If primary target is a MINION, attack for 620% damage + 15% Piercing instead
+On Turn, if Charged, attack all non-MINION enemies for 200% damage and all MINION enemies for 300% damage
+If that ally is an X-MEN, heal that ally for 15% of this character's Max Health.
+If this character has 4 or more ASGARDIAN allies, this attack gains +50% extra Damage.
+If Jubilee is an ally: Attack primary target for 300% damage, instead.
+If Charged attack for 340%, instead
+At the end of this character's turn, if this character's Health is greater than 80% and he is not Charged, gain 1 Taunt and +1 Defense Up, up to a max of 3.
+If that enemy is VILLAIN TECH, attack that enemy for 400% damage instead.
+If negative effects removed from this character, heal self for 5% per negative effect removed.
+If this character has 2 or more WAKANDAN allies, this attack gains +50% Crit Chance.
+While Charged, instead attack all enemies for 280% damage, then lose all Charged
+If this character has 4 or more WAKANDAN allies, this attack cannot be dodged.
+If this character has Defense Up, repeat this attack.
+When a non-summoned enemy drops below 50% maximum Health or is killed, if this character has Charged, fill Speed Bar by 5% for self and all WAR DOG and Starbrand allies, then lose 1 Charged.
+On enemy Turn, if that character has Defense Down, gain +1 Charged, up to a maximum of 10.
+If this character has Charged, repeat this attack.
+On Spawn, before other characters' On Spawn effects, gain +1 Charged, up to a maximum of 5.
+If this character does not have Silence, gain +1 Bomb-Burst, up to a maximum of 5.
+This attack gains additional benefits based on the number of Bomb-Burst on this character: Gain +50% Piercing per Bomb-Burst on this character, up to a maximum of 250% Piercing.
+If this character has 1 or more WAVE I - AVENGER, REBIRTH, or OUT OF TIME allies, Fill Speed Bar for self by +30%.
+If this character is above 50% Health, also gain Taunt.
+On death of a WAVE I - AVENGER, REBIRTH or OUT OF TIME ally, Heal all allies for 10% of this character's Max Health.
+On Death of an INVADER ally, generate 1 Ability Energy for all INVADER allies.
+If that ally is REBIRTH or OUT OF TIME, apply 2 Regeneration instead.
+If there are no REBIRTH allies to revive, extend all positive effects by +1, up to a maximum of 3, on all REBIRTH allies.
+If not in Binary, gain +1 Charged, up to a maximum of 5
+If in Binary, lose 1 Charged
+If not in Binary, gain +1 Charged, up to a maximum of 5
+If in Binary, lose 1 Charged
+On Spawn: If any Charged were cleared, gain Regeneration.
+On Spawn: If at least one ally is MILITARY, gain an additional Charged.
+If not in Binary, when this character gains Ability Energy, gain +1 Charged, up to a maximum of 5.
+If the primary target has a negative effect, Chain to 1-2 adjacent targets for 90% damage + spread 2 negative effects from the primary target to secondary targets.
+If Dagger is an active ally, additionally: +380% Piercing to all enemies.
+At the end of this character's turn, 50% chance to steal 5% Health from the most injured enemy and all adjacent enemies and redistribute to self
+If Dagger is an ally, always steal 5% Health from the most injured enemy and all adjacent enemies and redistribute to self and all allies.
+If any target is a PROTECTOR, attack that target for 300% Piercing + apply 2 Bleed instead.
+At the start of any WAR, if this character is on DEFENSE and has 3 or more HEROES FOR HIRE allies, gain 2 Charged on Spawn of their initial match
+This action occurs only once per WAR.
+At the end of any turn, if Charged and below 50% Health, lose 1 Charged, clear all negative effects, heal for 100% of this character's Max Health, gain Offense Up for 2 turns, 2 Deflect, and Deathproof.
+On end of any HEROES FOR HIRE ally turn, 25% chance to attack the most injured non-summoned enemy, ignoring Taunt and Stealth, for 100% damage +30% Piercing for each HEROES FOR HIRE ally
+On Death, if Charged, Revive with 100% of this character's Max Health
+Gain +15% Piercing.
+Apply 1 Deflect to 3 additional allies.
+Increase duration of positive effects on self by +3, up to a maximum of 5.
+While Charged, when attacked, attack that enemy for 75% Piercing +10% Piercing per Charged.
+While in Defense Up, gain +1,000% Resistance.
+Attack primary target for 280% Piercing damage
+During Stealth, this ability deals double damage against the primary target if they have Defense Up
+On ally Thanos Turn, if he doesn't have the Mind Stone, grant him the Mind Stone + Offense Up for 2 turns
+This character can only do this once per match.
+When an enemy or this character drops below 50% Health, gain +1 Stealth up to a max of 2.
+While in Stealth, gain +20% Crit Chance and +20% Crit Damage.
+Damage is increased by 10% per positive effect on primary target.
+Damage is increased by 25% per positive effect on primary target.
+Clear all Battlefield Effects on the allied side.
+Damage is increased by 25% per positive effect on primary target.
+After an enemy uses an Ultimate Ability, if this character is not War Exhausted, Crucible Exhausted, Dimensional Arena Exhausted, or Exhausted, Barrier self and all OUT OF TIME allies for 10% of this character's Max Health.
+Clear 2 Bleed and 2 random negative effects from self and all allies.
+Fill this character's Speed Bar by 5% + 5% per KNOWHERE ally.
+While this character has Deflect or Minor Deflect, lower the Crit Chance of all enemies by 25%.
+Attack all enemies for 500% Piercing + 20% Piercing per IRON RAIDER ally, up to a maximum of +80% Piercing.
+Attack self for 500% Piercing - 100% Piercing per IRON RAIDER ally, down to a minimum of 100% Piercing.
+With 3 IRON RAIDER allies, this attack is Unavoidable and cannot be blocked.
+Repeat this attack 2 additional times.
+If an enemy has Slow, they take 300% damage instead.
+If this character's Health is full at the start of a match, the first time this character or an INHUMAN ally drops below 50% Health, heal them for 20% of this character's Max Health + clear 2 negative effects.
+On ally Thanos Turn, if he doesn't have the Power Stone, grant him the Power Stone + Defense Up for 2 turns
+This character can only do this once per match.
+When an enemy attacks a BLACK ORDER or OMEN ally, attack that enemy for 300% damage.
+When this character drops below 75%, 50%, and 25% Health, gain +1 Deathproof up to a max of 5.
+While this character has Deathproof or Regeneration, gain +1,000% Resistance.
+If this character has 1 or more X-MEN allies, apply Slow to primary target.
+Call 2 random allies to each attack one of the previous enemies.
+Damage is increased by 25% per Charged.
+On Turn and on X-MEN ally turn, gain +2 Charged, up to a maximum of 20.
+On Turn, if this character has 20 or more Charged, gain 2 Ability Energy.
+When an enemy attacks an ally Phoenix, ally Dark Phoenix, or X-TREME X-MEN ally, attack that enemy for 250% damage.
+On non-summoned X-MEN ally death, gain Offense Up + fill a random Wolverine, Magik, or Forge ally's Speed Bar by 100%.
+If Cloak is an active ally, additionally: +280% damage to all enemies.
+If Cloak is an ally, always gain Evade.
+If Cloak is an ally, gain +30% additional Resistance
+On Kill, repeat this attack.
+This attack gains +25% Extra Damage against targets that had Stealth before the initial attack.
+Attack for 120% Piercing to any target with Safeguard instead.
+Repeat this attack 2 additional times.
+When this character or any non-PROTECTOR MERCS FOR MONEY ally gains Taunt, remove all negative effects from that character + apply Stealth.
+If target is VILLAIN, chance to Bonus attack increases to 80%.
+Gain +5% additional Dodge chance per DEFENDER ally.
+Attack primary target for 240% damage + Rebound Chain to 2 adjacent targets for 240% damage.
+When an enemy with Vulnerable is attacked, heal self and all VIGILANTE allies for 5% of this character's Max Health
+If this character has 4 or more VIGILANTE allies, this character and all VIGILANTE allies cannot gain Bleed.
+When this character performs a Counterattack or Assist, apply 2 Bleed, Offense Down, and Heal Block.
+This Clone scales with Dark Beast's stats instead of the primary target
+Clone gains Taunt + Defense Up.
+Attack primary and adjacent targets for 200% damage + Bleed.
+Gain +25% Assist Chance per DEATH SEED ally.
+This attack has +30% Extra Crit Chance.
+When this character performs a Counterattack or Assist, gain Deflect.
+When this character or a P.E.G.A.S.U.S. ally uses their Basic Ability, generate 1 Ability Energy for this character and all P.E.G.A.S.U.S. allies.
+Gain +10% Crit Chance per TECH ally.
+Attack primary target for 20% Piercing damage.
+Repeat this attack 2 more times.
+When this character performs an ISO-8 attack, Counterattack, or an Assist, the attack does no additional effects besides damage and deals an additional +30% Piercing per WINTER GUARD ally.
+Attack primary and adjacent targets for 50% Piercing + copy and clear 1 positive effect, excluding Taunt.
+Clear Barrier from all enemies.
+On Enemy Turn, in WAR, if that enemy has Silence or is a summoned MINION: If this character has 3 WINTER GUARD allies, prolong the duration of Silence on that enemy by 1.
+Attack primary target for 200% damage, apply Blind, and reduce Speed Bar by 25%.
+On Turn: If any negative effects were removed, Heal for 15% of this character's Max Health per negative effect removed.
+On Death: 5% chance to Revive at 30% of this character's Max Health.

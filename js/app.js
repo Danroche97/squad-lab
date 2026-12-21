@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 25; // bump with sw.js VERSION
+const APP_VERSION = 26; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -422,7 +422,7 @@ const ABIL = { basic: 'Basic', special: 'Special', ultimate: 'Ultimate', passive
 function kitTraits() { return [...new Set([...state.chars.flatMap(c => expandTraits(c.traits || [], state.traitRules).all), ...allTeams(state).map(t => t.name)])]; }
 const TO = { primary: 'target', primaryAdj: 'target + adjacent', adjacent: 'adjacent enemies', enemies: 'all enemies', randomEnemy: 'random enemy',
   self: 'self', allies: 'allies', otherAllies: 'other allies', injuredAlly: 'most injured ally', selfAdj: 'self + adjacent allies', adjAllies: 'adjacent allies', chain: 'chain', source: 'attacker', subject: 'that character', others: 'other enemies', injuredEnemy: 'most injured enemy' };
-const PER = (p) => p ? ({ targetNeg: 'negative effect on target', selfPos: 'positive effect on self', targetFx: p.effect + ' on target', selfFx: p.effect + ' on self',
+const PER = (p) => p ? ({ targetNeg: 'negative effect on target', targetPos: 'positive effect on target', selfPos: 'positive effect on self', targetFx: p.effect + ' on target', selfFx: p.effect + ' on self',
   allyTraits: (p.traits?.length ? p.traits.join('/') + ' ' : '') + 'ally', enemyTraits: (p.traits?.length ? p.traits.join('/') + ' ' : '') + 'enemy' }[p.k] || p.k) : '';
 const who = (o) => o.to === 'randomAlly' ? `${o.pick > 1 ? 'up to ' + o.pick + ' ' : ''}random ${o.traits?.length ? o.traits.join('/') + ' ' : ''}ally${o.orSelf ? ' or self' : ''}` : (o.traits?.length ? o.traits.join('/') + ' ' : '') + (TO[o.to] || o.to || '');
 const opText = (o) => (o.chance != null ? Math.round(o.chance * 100) + '%: ' : '') + ({
@@ -431,7 +431,7 @@ const opText = (o) => (o.chance != null ? Math.round(o.chance * 100) + '%: ' : '
   tm: () => `speed bar ${who(o)} ${o.pct > 0 ? '+' : ''}${o.pct}%`, flip: () => `flip ${o.n >= 99 ? 'all' : o.n} positive on ${who(o)}`,
   flipFx: () => `flip ${o.effect} on ${who(o)}`, clearFx: () => `clear ${o.effect} on ${who(o)}`,
   clear: () => `clear ${o.n >= 99 ? 'all' : o.n} ${o.kind === 'pos' ? 'positive' : 'negative'} on ${who(o)}`,
-  assist: () => `call ${o.name || (o.traits?.length ? o.traits.join('/') : 'an ally')} to assist`, revive: () => `revive ${o.traits?.length ? o.traits.join('/') + ' ' : ''}ally at ${o.pct}%`,
+  assist: () => `call ${o.name || (o.traits?.length ? o.traits.join('/') : 'an ally')} to assist`, revive: () => o.self ? `revive self at ${o.pct}%` : `revive ${o.traits?.length ? o.traits.join('/') + ' ' : ''}ally at ${o.pct}%`,
   energy: () => `+${o.n} energy → ${who(o)}`, flag: () => [o.unavoidable && 'cannot be dodged', o.ignoreDefUp && 'ignores Defense Up'].filter(Boolean).join(', ') || 'attack flag',
   abil: () => o.alwaysCrit ? 'always crits' : `+${Math.round((o.critAdd || o.dmgAdd) * 100)}% ${o.critAdd ? 'crit chance' : 'damage'}${o.per ? ' per ' + PER(o.per) : ''}`,
   vs: () => `+${Math.round((o.critAdd || o.dmgAdd) * 100)}% ${o.critAdd ? 'crit chance' : 'damage'} vs ${o.effects.join('/')}`,
@@ -445,9 +445,12 @@ const EV = (ev) => { const t = ev.traits?.length ? ev.traits.join('/') + ' ' : '
   kill: 'on kill: ', death: 'on death: ', allyDeath: `when ${t}ally dies: `, crit: `on ${ev.self ? 'own or ' : ''}${t}${t ? 'ally ' : ''}crit: `, allyTurn: `on ${t}ally turn: `,
   enemyTurn: `on ${t}enemy turn: `, turnEnd: 'end of any turn: ', debuffed: `when ${t}ally debuffed: `,
   allyBelow: `when ${ev.self ? 'self or ' : ''}${t}ally below ${ev.pct}%: `, enemyBelow: `when an enemy drops below ${ev.pct}%: `, enemyDeath: 'when an enemy dies: ',
-  ownTurnEnd: 'end of own turn: ', allyBasic: `when ${t}ally uses Basic: `, gained: `on gaining ${ev.effect}: ` }[ev.type] || ''); };
+  ownTurnEnd: 'end of own turn: ', allyBasic: `when ${ev.self ? 'self or ' : ''}${t}ally uses Basic: `, enemyUlt: 'when an enemy uses an Ultimate: ', counterAssist: 'on own counter/assist: ', gained: `on gaining ${ev.effect}: ` }[ev.type] || ''); };
 const condText = (c) => !c ? '' : ({ crit: 'on crit: ', self: `if self is ${c.traits?.join('/')}: `, target: `if target is ${c.traits?.join('/')}: `, targetHas: `if target has ${c.effect}: `,
-  selfHas: `if self has ${c.effect}: `, ally: `if ${c.min > 1 ? c.min + '+ ' : ''}${c.traits?.join('/')} ally: `, forEach: `per ${c.traits?.length ? c.traits.join('/') : 'other'} ${c.who}: `, allyName: `if ${c.name} is an ally: `, targetHp: `if target ${c.dir} ${c.pct}% health: `, selfHp: `if self ${c.dir} ${c.pct}% health: `, selfLacks: `if self lacks ${c.effects?.join('/')}: ` }[c.k] || '');
+  selfHas: `if self has ${c.min > 1 ? c.min + '+ ' : ''}${c.effect}: `, ally: `if ${c.min > 1 ? c.min + '+ ' : ''}${c.traits?.join('/')} ally: `, forEach: `per ${c.traits?.length ? c.traits.join('/') : 'other'} ${c.who}: `, allyName: `if ${c.name} is an ally: `, targetHp: `if target ${c.dir} ${c.pct}% health: `, selfHp: `if self ${c.dir} ${c.pct}% health: `, selfLacks: `if self lacks ${c.effects?.join('/')}: `, selfHasAny: `if self has ${c.effects?.join(' or ')}: `,
+  selfAnyFx: `if self has a ${c.kind === 'pos' ? 'positive' : 'negative'} effect: `, targetAnyFx: `if target has a ${c.kind === 'pos' ? 'positive' : 'negative'} effect: `,
+  subjectTr: `if that character is ${c.traits?.join('/')}: `, subjectHas: `if that character has ${c.effect}: `, always: '',
+  all: c.conds ? c.conds.map(x => condText(x).replace(/^if /, '').replace(/: $/, '')).join(' and ').replace(/^/, 'if ') + ': ' : '' }[c.k] || '');
 function movesHTML(c) {
   if (!c.kit) return `<h3>Moves</h3><p class="small muted">Not loaded. Moves come from <b>Sync roster</b> (More → Connect account). Until then this character fights with a generic ${esc(c.role || 'Brawler')} kit in the simulator.</p>`;
   const k = parseKit(c.kit, kitTraits());
