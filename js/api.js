@@ -14,7 +14,9 @@ const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replac
 // itself can be opened as /squad-lab/ or /squad-lab/index.html, and OAuth needs
 // an exact match.
 const appBase = () => new URL('./', location.href).href;
-export function redirectUri() { return new URL('callback.html', appBase()).href; }
+// api.redirect: the redirect exactly as registered with Scopely (servers often compare it
+// character for character, including capital letters), else the computed address.
+export function redirectUri(api) { return (api && api.redirect && api.redirect.trim()) || new URL('callback.html', appBase()).href; }
 
 export async function startLogin(api) {
   if (!api.authUrl || !api.clientId) throw new Error('Set the OAuth authorize URL and client id in Settings first.');
@@ -24,7 +26,7 @@ export async function startLogin(api) {
   localStorage.setItem('msf-pkce', JSON.stringify({ verifier, st, at: Date.now() }));
   const u = new URL(api.authUrl);
   u.search = new URLSearchParams({
-    response_type: 'code', client_id: api.clientId, redirect_uri: redirectUri(),
+    response_type: 'code', client_id: api.clientId, redirect_uri: redirectUri(api),
     scope: api.scope, state: st, code_challenge: challenge, code_challenge_method: 'S256',
   });
   location.assign(u.toString());
@@ -41,7 +43,7 @@ export async function finishLogin(api) {
   if (!saved.verifier || saved.st !== p.get('state')) throw new Error('Login state mismatch, try again.');
   const res = await fetch(api.tokenUrl, {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(), client_id: api.clientId, code_verifier: saved.verifier }),
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(api), client_id: api.clientId, code_verifier: saved.verifier }),
   });
   if (!res.ok) throw new Error('Token exchange failed (' + res.status + '). The token endpoint may not allow browser requests; paste a token manually instead.');
   const j = await res.json();
