@@ -99,3 +99,20 @@ test('API-shaped roster JSON is mapped', () => {
   const noir = s.chars.find(c => c.name === 'Spider-Man (Noir)');
   assert.ok(noir && noir.traits.includes('Spider'));
 });
+
+test('old saves pick up the documented sign-in addresses', async () => {
+  const { load, API_DEFAULTS } = await import('../js/store.js');
+  globalThis.localStorage = { getItem: () => JSON.stringify({ api: { authUrl: '', tokenUrl: '', scope: 'm3p.f.pr.ros m3p.f.pr.pro openid offline', clientId: 'x' } }), setItem() {} };
+  const s = load();
+  assert.equal(s.api.authUrl, API_DEFAULTS.authUrl);
+  assert.equal(s.api.scope, 'm3p.f.pr.pro m3p.f.pr.ros');
+  assert.equal(s.api.clientId, 'x');
+});
+
+test('roster import unwraps nested gear', async () => {
+  const { freshState, importRosterJSON } = await import('../js/store.js');
+  const st = freshState();
+  importRosterJSON(st, { data: [{ id: 'Brawn', level: 90, gear: { tier: 17, slots: [] }, activeYellow: 7, activeRed: 5, power: 300000 }] });
+  const c = st.chars.find(c => c.name === 'Brawn');
+  assert.equal(c.gear, 17); assert.equal(c.red, 5);
+});

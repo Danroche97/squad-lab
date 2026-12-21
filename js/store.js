@@ -9,6 +9,14 @@ export function blankChar(name, traits = []) {
     abilities: { basic: 1, special: 1, ultimate: 0, passive: 0 }, iso: 0, power: 0 };
 }
 
+// From developer.marvelstrikeforce.com (OAuth AccessTokenSPA section).
+export const API_DEFAULTS = {
+  base: 'https://api.marvelstrikeforce.com',
+  authUrl: 'https://hydra-public.prod.m3.scopelypv.com/oauth2/auth',
+  tokenUrl: 'https://hydra-public.prod.m3.scopelypv.com/oauth2/token',
+  scope: 'm3p.f.pr.pro m3p.f.pr.ros',
+};
+
 export function freshState() {
   return {
     version: 1,
@@ -22,7 +30,7 @@ export function freshState() {
     knownTraits: [],
     traitRules: structuredClone(DEFAULT_TRAIT_RULES),
     learned: {},
-    api: { base: 'https://api.marvelstrikeforce.com', authUrl: '', tokenUrl: '', clientId: '', apiKey: '', scope: 'm3p.f.pr.ros m3p.f.pr.pro openid offline', token: '' },
+    api: { ...API_DEFAULTS, clientId: '', apiKey: '', token: '', refresh: '', expires: 0 },
     lineupSize: 8,
   };
 }
@@ -34,7 +42,11 @@ export function load() {
     const s = JSON.parse(raw);
     const f = freshState();
     if (!Array.isArray(s.traitRules)) s.traitRules = f.traitRules; // older saves
-    return { ...f, ...s, api: { ...f.api, ...(s.api || {}) }, caps: { ...f.caps, ...(s.caps || {}) }, costs: { ...f.costs, ...(s.costs || {}) } };
+    const api = { ...f.api, ...(s.api || {}) };
+    // older saves had blank sign-in addresses and a guessed scope list: use the documented ones
+    for (const k of ['base', 'authUrl', 'tokenUrl']) if (!api[k]) api[k] = API_DEFAULTS[k];
+    if (!api.scope || api.scope === 'm3p.f.pr.ros m3p.f.pr.pro openid offline') api.scope = API_DEFAULTS.scope;
+    return { ...f, ...s, api, caps: { ...f.caps, ...(s.caps || {}) }, costs: { ...f.costs, ...(s.costs || {}) } };
   } catch { return freshState(); }
 }
 
@@ -120,6 +132,8 @@ const ALIASES = {
   traits: ['traits', 'traitList', 'tags'],
   role: ['role', 'roleId', 'class'],
 };
+// some APIs nest a number in an object, e.g. gear: { tier: 17, slots: [...] }
+const unwrap = (v, ...keys) => { if (v && typeof v === 'object') for (const k of keys) if (v[k] !== undefined) return v[k]; return v; };
 const pickKey = (o, k) => { for (const a of ALIASES[k]) if (o[a] !== undefined) return o[a]; };
 
 function isoScore(v) {
@@ -186,9 +200,9 @@ export function importRosterJSON(state, json, nameLookup = {}) {
     Object.assign(c, {
       owned: lvl > 0 || num(pickKey(o, 'power')) > 0,
       level: lvl || c.level,
-      gear: num(pickKey(o, 'gear')) || c.gear,
-      yellow: num(pickKey(o, 'yellow')) || c.yellow,
-      red: num(pickKey(o, 'red')) || c.red,
+      gear: num(unwrap(pickKey(o, 'gear'), 'tier')) || c.gear,
+      yellow: num(unwrap(pickKey(o, 'yellow'), 'yellow', 'active')) || c.yellow,
+      red: num(unwrap(pickKey(o, 'red'), 'red', 'active')) || c.red,
       power: num(pickKey(o, 'power')) || c.power,
       abilities: {
         basic: num(pickKey(ab, 'basic')) || c.abilities.basic,

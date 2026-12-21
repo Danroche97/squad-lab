@@ -308,7 +308,7 @@ function download(name, text, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-ACTIONS.exportJSON = () => { const s = structuredClone(state); s.api = { ...s.api, token: '', apiKey: '' }; download('squad-lab-backup.json', JSON.stringify(s, null, 1), 'application/json'); };
+ACTIONS.exportJSON = () => { const s = structuredClone(state); s.api = { ...s.api, token: '', apiKey: '', refresh: '' }; download('squad-lab-backup.json', JSON.stringify(s, null, 1), 'application/json'); };
 ACTIONS.exportCSV = () => download('roster.csv', toCSV(state), 'text/csv');
 
 ACTIONS.api = (el) => { state.api[el.dataset.k] = el.value.trim(); persist(); };
@@ -801,7 +801,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet
 (async () => {
   try {
     const tok = await finishLogin(state.api);
-    if (tok) { state.api.token = tok; persist(); toast('Connected. Tap Sync roster.'); tab = 'more'; }
+    if (tok) { Object.assign(state.api, tok); persist(); toast('Connected. Tap Sync roster.'); tab = 'more'; }
   } catch (e) { toast(e.message); }
   render();
   if (state.simAuto && owned().length) simStart();
