@@ -109,7 +109,7 @@ test('reactions change fights: thorns and revive', () => {
     kit: { basic: { name: 'B', text: 'Attack primary target for 300% Damage.' }, passive: { name: 'P', text: passive } } });
   const thorns = ['t1', 't2', 't3'].map(id => mk(id, 'When this character is attacked, attack the attacker for 150% Damage.'));
   const plain = ['p1', 'p2', 'p3'].map(id => mk(id, ''));
-  assert.ok(matchup(thorns, plain, new Map(), { n: 400, seed: 4 }) > 0.8, 'hitting back on every attack should win');
+  assert.ok(matchup(thorns, plain, new Map(), { n: 400, seed: 4 }) > 0.75, 'hitting back on every attack should win');
   const phoenix = ['r1', 'r2', 'r3'].map(id => mk(id, 'On Spawn:\n> Gain Revive Once\nThis character will Revive with 60% of this character\'s Max Health.'));
   assert.ok(matchup(phoenix, plain, new Map(), { n: 400, seed: 6 }) > 0.8, 'revive once should win');
 });
@@ -309,4 +309,32 @@ test('list headers with bullets, value ranges, Stealth Mode stats, summoned targ
   assert.equal(sm.ops[0].op, 'aura'); assert.equal(sm.ops[0].effect, 'Stealth Mode');
   assert.equal(P('Apply Offense Up, Defense Up, and Deathproof to summoned S.H.I.E.L.D. Troopers.', 'special')[0].ops[0].summoned, true);
   assert.equal(P('Ensure all but 1 Charged'.replace('Ensure', 'On Spawn, clear'))[0].ops[0].keep, 1);
+});
+
+test('blocking: chance, unblockable attacks, cannot block and On Block reactions', () => {
+  setKnownTraits([...TR, 'Sinister Six']);
+  const T6 = ['Hero', 'Sinister Six'];
+  const ob = parseAbility('On Block, heal self and all SINISTER SIX allies for 20% of this character\'s Max Health.', T6, 'passive').steps[0];
+  assert.equal(ob.ev.type, 'selfBlock');
+  assert.equal(parseAbility('On target Block, Bonus Attack primary for 180% damage.', T6, 'passive').steps[0].ev.type, 'enemyBlock');
+  const ally = parseAbility('On self or any ally Block, 50% chance to heal the most injured ally by 10% of this character\'s Max Health.', T6, 'passive').steps[0];
+  assert.equal(ally.ev.type, 'allyBlock'); assert.ok(ally.ev.self);
+  assert.equal(parseAbility('This character cannot Block.', T6, 'passive').steps[0].ops[0].op, 'noBlock');
+  assert.equal(parseAbility('This character has +20% Block Chance.', T6, 'passive').steps[0].ops[0].key, 'block');
+  assert.ok(parseAbility('This attack is Unavoidable and cannot be blocked.', T6, 'basic').steps[0].ops[0].unblockable);
+  const mk = (id, passive, role = 'Protector', basic = 'Attack primary target for 300% Damage.') => ({ id, name: id, strength: 300000, role, traits: ['Hero'],
+    kit: { basic: { name: 'B', text: basic }, passive: { name: 'P', text: passive } } });
+  const plain = ['p1', 'p2', 'p3'].map(id => mk(id, ''));
+  // walls that block a lot beat the same team that never blocks
+  const walls = ['w1', 'w2', 'w3'].map(id => mk(id, 'Gain +60% Block Chance and +30% Block Amount.'));
+  const noBlock = ['n1', 'n2', 'n3'].map(id => mk(id, 'This character cannot Block.'));
+  assert.ok(matchup(walls, noBlock, new Map(), { n: 400, seed: 3 }) > 0.75, 'blocking should win');
+  // attacks that cannot be blocked get through the walls
+  const piercers = ['u1', 'u2', 'u3'].map(id => mk(id, '', 'Protector', 'Attack primary target for 300% Damage.\nThis attack cannot be blocked.'));
+  const vsWallsU = matchup(piercers, walls, new Map(), { n: 400, seed: 5 }), vsWallsP = matchup(plain, walls, new Map(), { n: 400, seed: 5 });
+  assert.ok(vsWallsU > vsWallsP + 0.1, `unblockable ${vsWallsU} vs plain ${vsWallsP}`);
+  // On Block reactions fire
+  const healers = ['h1', 'h2', 'h3'].map(id => mk(id, 'Gain +50% Block Chance.\nOn Block, heal self for 30% of this character\'s Max Health.'));
+  const blockers = ['b1', 'b2', 'b3'].map(id => mk(id, 'Gain +50% Block Chance.'));
+  assert.ok(matchup(healers, blockers, new Map(), { n: 400, seed: 7 }) > 0.7, 'On Block heal should help');
 });

@@ -48,7 +48,7 @@ export const SIM = {
   assistChance: 0.5,   // chance = synergy × this, per teammate, per attack
   assistMult: 0.6,
   tmShare: 150,        // turn meter (of 1000) given to teammates × synergy on special/ult
-  crit: 0.25, critMult: 1.75, dodge: 0.12, spread: 0.6, spdJitter: 0.2, startTM: 600, defUp: 0.3, offUp: 0.25,
+  crit: 0.25, critMult: 1.75, dodge: 0.12, blockAmt: 0.5, block: { Protector: 0.2, Brawler: 0.1 }, blockBase: 0.05, spread: 0.6, spdJitter: 0.2, startTM: 600, defUp: 0.3, offUp: 0.25,
   maxActions: 400,
   summonHp: 0.3, summonAtk: 0.25, // summons: share of the summoner's health and damage
   // effects (MSF-like values) used by real kits
@@ -93,6 +93,7 @@ function mkUnit(c, side, rnd, scale = 1) {
   return { id: c.id, name: c.name, side, role: ROLE[c.role] ? c.role : 'Brawler', maxHp, hp: maxHp, atk: p * r.atk * form,
     spd: r.spd * (1 - SIM.spdJitter / 2 + SIM.spdJitter * rnd()), tm: rnd() * SIM.startTM, cdS: 0, cdU: 2, defUp: 0, offUp: 0, taunt: 0, alive: true, syn: [],
     traits: new Set(c.traits || []), kit: kitOf(c), fx: new Map(), barrier: 0, crit: SIM.crit, critMult: SIM.critMult, dodge: SIM.dodge, counterChance: 0,
+    block: SIM.block[ROLE[c.role] ? c.role : 'Brawler'] ?? SIM.blockBase, blockAmt: SIM.blockAmt,
     en: { special: 0, ultimate: 0 } };
 }
 const has = (u, e) => (u.fx.get(e) || 0) > 0;
@@ -123,6 +124,9 @@ const MATCH = {
   enemyMiss: (u, e) => e.subject.side !== u.side,
   enemyDodge: (u, e, ev) => e.subject.side !== u.side && (!ev.own || e.source === u),
   allyDodge: (u, e, ev) => e.subject.side === u.side && (e.subject !== u || ev.self),
+  selfBlock: (u, e) => e.subject === u,
+  allyBlock: (u, e, ev) => e.subject.side === u.side && (e.subject !== u || ev.self),
+  enemyBlock: (u, e, ev) => e.subject.side !== u.side && (!ev.own || e.source === u),
   anyDeath: () => true,
   enemyTurnEnd: (u, e) => e.subject.side !== u.side,
   anyTurn: () => true,
@@ -140,9 +144,9 @@ const MATCH = {
   turnEnd: () => true,
   debuffed: (u, e) => e.subject.side === u.side,
 };
-const TRAIT_EV = new Set(['allyTurnEnd', 'allyGained', 'allyDodge', 'allyAttacked', 'allyDeath', 'crit', 'allyTurn', 'enemyTurn', 'debuffed', 'allyBelow', 'allyBasic']);
+const TRAIT_EV = new Set(['allyTurnEnd', 'allyGained', 'allyDodge', 'allyBlock', 'allyAttacked', 'allyDeath', 'crit', 'allyTurn', 'enemyTurn', 'debuffed', 'allyBelow', 'allyBasic']);
 // reaction types that listen to a more general event
-const EVOF = { allyTurnEnd: 'turnEnd', selfDodge: 'dodged', enemyCrit: 'crit', enemyAttacked: 'attacked', allyGained: 'gained', allyDodge: 'dodged', anyDeath: 'death', enemyTurnEnd: 'turnEnd', anyTurn: 'allyTurn', enemyDebuffed: 'debuffed', enemyBuffed: 'gained', enemyDodge: 'dodged', enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd', enemyMiss: 'missed' };
+const EVOF = { allyTurnEnd: 'turnEnd', selfDodge: 'dodged', enemyCrit: 'crit', enemyAttacked: 'attacked', allyGained: 'gained', allyDodge: 'dodged', anyDeath: 'death', enemyTurnEnd: 'turnEnd', anyTurn: 'allyTurn', enemyDebuffed: 'debuffed', enemyBuffed: 'gained', enemyDodge: 'dodged', enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd', enemyMiss: 'missed', selfBlock: 'blocked', allyBlock: 'blocked', enemyBlock: 'blocked' };
 
 /**
  * One fight. A and B are arrays of { id, name, strength, role }.
@@ -169,6 +173,10 @@ export function fight(A, B, rnd, syn, opts = {}) {
     let dodge = t.dodge;
     for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'dodge') dodge += st.pct / 100;
     if (!sure && rnd() < dodge) { if (depth === 0) on.dodged && emit('dodged', { subject: t, source: u }); return false; }
+    // block: the hit lands but for less, and a blocked hit cannot crit
+    let block = t.block;
+    if (block && t.blockAura) for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'block') block += st.pct / 100;
+    const blocked = !mod?.unblockable && !has(t, 'Stun') && block > 0 && rnd() < block;
     let critAdd = mod?.critAdd || 0, dmgAdd = mod?.dmgAdd || 0;
     if (mod?.vs) for (const v of mod.vs) if (v.effects.some(e => has(t, e))) { critAdd += v.critAdd || 0; dmgAdd += v.dmgAdd || 0; }
     if (mod?.low) for (const v of mod.low) if (t.hp / t.maxHp < v.pct / 100) dmgAdd += v.add;
@@ -198,7 +206,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (has(t, 'Defense Down')) d *= 1 + SIM.fxDefDown;
     if (has(t, 'Vulnerable')) d *= 1 + SIM.fxVuln;
     if (has(t, 'Deflect') && !pierce) { d *= 1 - SIM.fxDeflect; take(t, 'Deflect'); }
-    const crit = !!mod?.alwaysCrit || rnd() < u.crit + critAdd; if (crit) d *= u.critMult + critDmg;
+    const crit = !blocked && (!!mod?.alwaysCrit || rnd() < u.crit + critAdd); if (crit) d *= u.critMult + critDmg;
+    if (blocked) d *= Math.max(0, 1 - t.blockAmt);
     if (t.barrier > 0) { const a = Math.min(t.barrier, d); t.barrier -= a; d -= a; if (a > 0 && depth === 0) on.barrierHit && emit('barrierHit', { subject: t, source: u }); }
     const before = t.hp / t.maxHp;
     t.hp -= d; lastDmg = d;
@@ -210,7 +219,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       else { t.hp = 0; t.alive = false; ver++; on.death && emit('death', { subject: t, source: u }); on.kill && emit('kill', { subject: u, victim: t }); }
     }
     if (t.alive) on.below && emit('below', { subject: t, source: u, from: before, to: t.hp / t.maxHp });
-    if (depth === 0) { on.attacked && emit('attacked', { subject: t, source: u }); if (crit) on.crit && emit('crit', { subject: u }); on.hit && emit('hit', { subject: u, source: t }); }
+    if (depth === 0) { if (blocked) on.blocked && emit('blocked', { subject: t, source: u }); on.attacked && emit('attacked', { subject: t, source: u }); if (crit) on.crit && emit('crit', { subject: u }); on.hit && emit('hit', { subject: u, source: t }); }
     if (canCounter && t.alive && !(noCounter.length && noCounter.some(a => a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))))) {
       if (has(t, 'Counter')) { take(t, 'Counter'); basic(t, u, false); }
       else if (t.counterChance && rnd() < t.counterChance) basic(t, u, false);
@@ -501,7 +510,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       const times = condOK(step.cond, u, primary); if (!times) continue;
       const m = st.mod || (st.mod = { critAdd: 0, dmgAdd: 0 });
       for (const o of mods) {
-        if (o.op === 'flag') { if (o.unavoidable) st.sure = true; if (o.ignoreDefUp) m.ignoreDefUp = true; continue; }
+        if (o.op === 'flag') { if (o.unavoidable) st.sure = true; if (o.ignoreDefUp) m.ignoreDefUp = true; if (o.unblockable) m.unblockable = true; continue; }
         if (o.op === 'vs') { (m.vs || (m.vs = [])).push(o); continue; }
         if (o.alwaysCrit) m.alwaysCrit = true;
         if (o.drain) m.drain = (m.drain || 0) + o.drain;
@@ -553,6 +562,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     damage: (t, p) => { t.atk *= 1 + p; }, hp: (t, p) => { t.maxHp *= 1 + p; t.hp = t.maxHp; }, speed: (t, p) => { t.spd *= 1 + p; },
     crit: (t, p) => { t.crit = Math.min(1, t.crit + p); }, critDmg: (t, p) => { t.critMult += p; }, dodge: (t, p) => { t.dodge = Math.min(0.75, t.dodge + p); },
     counter: (t, p) => { t.counterChance = Math.min(1, t.counterChance + p); },
+    block: (t, p) => { if (!t.noBlock) t.block = Math.min(0.9, t.block + p); }, blockAmt: (t, p) => { t.blockAmt = Math.min(0.9, t.blockAmt + p); },
   };
   for (const u of units) if (u.kit) for (const a of ['basic', 'special', 'ultimate', 'passive']) for (const st of u.kit[a]?.steps || []) {
     if (st.when !== 'static') continue;
@@ -560,11 +570,12 @@ export function fight(A, B, rnd, syn, opts = {}) {
     for (const o of st.ops) {
       if (o.op === 'reviveAt' && (!o.to || o.to === 'self')) { u.reviveAt = o.pct / 100; continue; }
       if (o.op === 'aura' && o.noCounter) { if (times) noCounter.push({ ...o, owner: u }); continue; }
-      if (o.op === 'aura' && !o.miss) { if (times) auras.push({ ...o, owner: u }); continue; }
+      if (o.op === 'aura' && !o.miss) { if (times) { auras.push({ ...o, owner: u }); if (o.selfOnly && o.stats?.some(x => x.key === 'block')) u.blockAura = true; } continue; }
       if (o.op === 'deny') { if (times) denies.push({ ...o, owner: u }); continue; }
       if (o.op === 'perStat') { (u.perStats || (u.perStats = [])).push(o); continue; }
       if (o.op === 'vsTrait') { (u.vsTr || (u.vsTr = [])).push({ traits: o.traits, add: o.dmgAdd * times }); continue; }
       if (o.op === 'reviveBonus') { u.reviveBonus = o; continue; }
+      if (o.op === 'noBlock') { u.noBlock = true; u.block = 0; continue; }
       if (o.op === 'aura' && o.miss) { if (times) missAuras.push({ ...o, owner: u }); continue; }
       if (o.op === 'reviveChance') { u.reviveChance = Math.min(1, (u.reviveChance || 0) + o.pct / 100 * times); continue; }
       if (o.op !== 'stat' || !STAT[o.key]) continue;

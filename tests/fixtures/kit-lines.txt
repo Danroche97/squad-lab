@@ -884,3 +884,9 @@ If Quicksilver or Vision is an ally, this attack deals double damage to all enem
 When an enemy attacks a Quicksilver or a Vision ally, attack that enemy for 125% damage.
 If an enemy has Slow, they take 300% damage instead.
 Mind Control the primary target to attack the most injured enemy.
+On Block, by this character or a HERO SPIDER-VERSE ally, clear a random negative effect on that character.
+On Block, lose 1 Charged and Heal for 10% of Max Health.
+On target Block, Bonus Attack primary and adjacent targets for 180% damage.
+On self or any ally Block, 50% chance to heal the most injured ally by 10% of this character's Max Health.
+This character cannot Block.
+This character has +20% Block Chance.
