@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 51; // bump with sw.js VERSION
+const APP_VERSION = 52; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -626,7 +626,7 @@ function viewSim() {
     <div class="btns"><button class="btn primary grow" data-act="labRun">Run 1,000 fights</button><button class="btn grow" data-act="labWatch">Watch one fight</button></div>
     ${labResult ? labText(labResult) : ''}</div>
 
-  <details class="card move"><summary><b>Evolution search</b> <span class="small muted">(the older, always-on search; optional)</span></summary>
+  <details class="card move" data-act="evoToggle" data-on="toggle" ${state.evoOpen ? 'open' : ''}><summary><b>Evolution search</b> <span class="small muted">(the older, always-on search; optional)</span></summary>
 <div>
     <div class="row between"><div><b id="sim-status">${simRunning ? 'Running' : snap ? 'Paused' : 'Not started'}</b>
       <div class="small muted" id="sim-count">${simCountText()}</div></div>
@@ -758,6 +758,7 @@ function labText(r) {
   return `<p style="margin-top:12px"><b>A wins ${pct}%</b> of 1,000 fights.</p><p class="small">${beText}</p>`;
 }
 
+ACTIONS.evoToggle = (el) => { if (state.evoOpen !== el.open) { state.evoOpen = el.open; _persist(); } };
 ACTIONS.draftStart = () => { draftStart(); render(); };
 ACTIONS.draftPause = () => { draftPause(); render(); };
 ACTIONS.draftRedo = () => { if (!confirm('Throw away the drafted teams and draft again?')) return; draftPause(); delete simStore.draftSaved; delete simStore.draftSnap; delete simStore.bracket; simStore.draftSeed = (Date.now() % 1e9) | 0; draftInited = false; simSaveNow(); draftStart(); render(); };
