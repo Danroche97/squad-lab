@@ -110,3 +110,19 @@ test('damage formula: armor, piercing shred, split piercing, Defense Up last, re
     assert.equal(one('Attack primary target for 300% Piercing.', 'On Spawn:\n> Gain Defense Up.'), 1500); // Defense Up halves piercing too
   } finally { Object.assign(SIM, keep); fitStats([]); }
 });
+
+test('draft: finds a full trait team, then the next best without overlap', async () => {
+  const { Draft } = await import('../js/sim.js');
+  const g = Array.from({ length: 7 }, (_, i) => ({ id: 'g' + i, name: 'G' + i, strength: 240000, role: 'Brawler', traits: ['Gamma'],
+    kit: { basic: { name: 'B', text: 'Attack primary target for 300% Damage + 120% Damage per GAMMA ally.' } } }));
+  const o = Array.from({ length: 13 }, (_, i) => ({ id: 'o' + i, name: 'O' + i, strength: 300000 + i * 1000, role: 'Brawler', traits: ['Other' + (i % 4)],
+    kit: { basic: { name: 'B', text: 'Attack primary target for 300% Damage.' } } }));
+  const teams = [{ id: 'auto:Gamma', name: 'Gamma', coreIds: g.map(c => c.id), altIds: [], synergy: 0.15 }];
+  const D = new Draft({ chars: [...g, ...o], teams, seed: 3 });
+  for (let i = 0; i < 2000 && !D.done; i++) D.step(500);
+  const s = D.snapshot();
+  assert.ok(s.done);
+  assert.equal(s.locked.length, 4);
+  assert.deepEqual(s.locked[0].ids.filter(id => id.startsWith('g')).length, 5, s.locked[0].names.join());
+  const all = s.locked.flatMap(L => L.ids); assert.equal(new Set(all).size, all.length);
+});

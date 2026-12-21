@@ -764,7 +764,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     on.turnEnd && emit('turnEnd', { subject: actor });
   }
   const a0 = alive(0), a1 = alive(1);
-  const end = (winner, why) => { if (L) { lg('end', why, winner, { winner }); for (const u of units) lg('final', `${nm(u)}`, u.side, { hp: u.alive ? pc(u) : 'KO', fx: u.alive ? fxStr(u) : '' }); } return { winner, actions }; };
+  const hpFrac = (side) => { const us = units.filter(u => u.side === side && !u.summoned); return us.reduce((s, u) => s + (u.alive ? u.hp / u.maxHp : 0), 0) / (us.length || 1); };
+  const end = (winner, why) => { if (L) { lg('end', why, winner, { winner }); for (const u of units) lg('final', `${nm(u)}`, u.side, { hp: u.alive ? pc(u) : 'KO', fx: u.alive ? fxStr(u) : '' }); } return { winner, actions, margin: hpFrac(0) - hpFrac(1) }; };
   if (!a1.length && a0.length) return end(0, `Team A wins after ${actions} turns`);
   if (!a0.length && a1.length) return end(1, `Team B wins after ${actions} turns`);
   // timeout (or simultaneous wipe): most remaining health fraction wins
@@ -1046,4 +1047,163 @@ export class Tournament {
     while (this.pool.length < this.poolSize) if (!this.mutate(this.pool[(this.rnd() * this.pool.length) | 0])) break;
     return true;
   }
+}
+
+/**
+ * Draft: the best 5, then the best 5 of who's left, and so on until fewer than 5 remain.
+ * Each slot is a hill climb. Every candidate lineup fights the same field of strong opponents
+ * with the same random seeds (common random numbers), so two lineups are compared fairly
+ * on few fights. Moves: swap one member for someone related to the rest, or swap 2-3 members
+ * for more of a group the team already has ("add more Gammas"). Racing: every move gets a quick
+ * look, the best dozen get more fights, the best few a full evaluation.
+ */
+export class Draft {
+  constructor({ chars, teams, field = [], starts = [], seed = 12345, saved = null, stages = [[1, 12], [4, 4], [16, 1]], margin = 0.01, maxSteps = 15 }) {
+    this.chars = chars.filter(c => c.strength > 0);
+    setKnownTraits([...chars.flatMap(c => c.traits || []), ...teams.map(t => t.name)]);
+    fitStats(this.chars);
+    this.byId = new Map(this.chars.map(c => [c.id, c]));
+    this.syn = synergyTable(teams);
+    this.groups = teams.map(t => ({ name: t.name, ids: [...new Set([...t.coreIds, ...t.altIds])].filter(id => this.byId.has(id)) })).filter(g => g.ids.length >= 3);
+    this.seed = seed; this.stages = stages; this.margin = margin; this.maxSteps = maxSteps;
+    this.locked = []; this.fights = 0; this.cache = new Map(); this.done = false;
+    if (saved?.locked) for (const L of saved.locked) if (L.ids.every(id => this.byId.has(id))) this.locked.push(L);
+    if (saved?.fights) this.fights = saved.fights;
+    this.remaining = new Set(this.chars.map(c => c.id)); for (const L of this.locked) L.ids.forEach(id => this.remaining.delete(id));
+    // the field: strong opponents from the whole roster, fixed for the whole draft so scores compare across slots
+    const fieldIds = saved?.field || this.makeField(field);
+    this.field = fieldIds.filter(ids => ids.every(id => this.byId.has(id)));
+    this.extraStarts = starts;
+    this.status = { phase: 'starting', step: 0, cur: null };
+    this.gen = this.run();
+  }
+
+  makeField(extra) {
+    const out = [], keys = new Set(), add = (ids) => { if (ids?.length !== 5) return; const k = [...ids].sort().join(); if (!keys.has(k) && ids.every(id => this.byId.has(id))) { keys.add(k); out.push(ids); } };
+    for (const ids of extra.slice(0, 4)) add(ids);
+    const str = (id) => this.byId.get(id).strength;
+    const grp = this.groups.filter(g => g.ids.length >= 5).map(g => [...g.ids].sort((a, b) => str(b) - str(a)).slice(0, 5));
+    grp.sort((a, b) => b.reduce((s, id) => s + str(id), 0) - a.reduce((s, id) => s + str(id), 0));
+    for (const ids of grp) { if (out.length >= 7) break; add(ids); }
+    add([...this.chars].sort((a, b) => b.strength - a.strength).slice(0, 5).map(c => c.id));
+    return out;
+  }
+
+  // score = win rate against the field over the first `rounds` rounds; results cached per lineup
+  *evalTo(L, rounds) {
+    const F = this.field.length; if (!F) { L.score = 0.5; return; }
+    let r = this.cache.get(L.key); if (!r) { r = []; this.cache.set(L.key, r); }
+    const A = L.ids.map(id => this.byId.get(id));
+    while (r.length < rounds * F) {
+      const i = r.length, j = i % F, round = (i / F) | 0, B = this.field[j].map(id => this.byId.get(id));
+      const rnd = rng32((this.seed + round * 104729 + j * 7919) >>> 0);
+      const side = (round + j) % 2;
+      const res = side ? fight(B, A, rnd, this.syn) : fight(A, B, rnd, this.syn);
+      const m = side ? -res.margin : res.margin;
+      r.push((res.winner === side ? 1 : 0) + 0.5 * m);
+      this.fights++;
+      if (i % F === F - 1) yield 1;
+    }
+    let s = 0, w = 0; for (let i = 0; i < rounds * F; i++) { s += r[i]; if (r[i] > 0.5) w++; }
+    L.score = s / (rounds * F); L.win = w / (rounds * F); L.rounds = rounds;
+  }
+
+  mk(ids) { return ids && ids.length === 5 && new Set(ids).size === 5 ? { ids, key: [...ids].sort().join() } : null; }
+  uniq(list, seen = new Set()) { const out = []; for (const L of list) if (L && !seen.has(L.key)) { seen.add(L.key); out.push(L); } return out; }
+
+  *race(cands, stages = this.stages) {
+    let pool = cands;
+    for (const [rounds, keep] of stages) {
+      for (const L of pool) yield* this.evalTo(L, rounds);
+      pool = [...pool].sort((a, b) => b.score - a.score).slice(0, keep);
+    }
+    return pool;
+  }
+
+  fill(ids) {
+    const have = new Set(ids), out = [...ids];
+    const cand = [...this.remaining].filter(id => !have.has(id))
+      .map(id => ({ id, s: out.reduce((a, x) => a + (this.syn.get(pairKey(x, id)) || 0), 0), p: this.byId.get(id).strength }))
+      .sort((a, b) => b.s - a.s || b.p - a.p);
+    for (const { id } of cand) { if (out.length >= 5) break; out.push(id); }
+    return out;
+  }
+
+  starts() {
+    const rem = this.remaining, str = (id) => this.byId.get(id).strength, out = [];
+    for (const g of this.groups) { const ids = g.ids.filter(id => rem.has(id)).sort((a, b) => str(b) - str(a)); if (ids.length >= 3) out.push(this.mk(this.fill(ids.slice(0, 5)))); }
+    out.push(this.mk([...rem].sort((a, b) => str(b) - str(a)).slice(0, 5)));
+    for (const ids of this.extraStarts) if (ids.every(id => rem.has(id))) out.push(this.mk(ids));
+    return this.uniq(out);
+  }
+
+  moves(cur) {
+    const rem = this.remaining, ids = cur.ids, inT = new Set(ids), str = (id) => this.byId.get(id).strength, out = [];
+    const free = [...rem].filter(id => !inT.has(id));
+    const synTo = (id, others) => others.reduce((a, x) => a + (this.syn.get(pairKey(x, id)) || 0), 0);
+    // single swaps: candidates related to the team, plus the strongest free characters
+    const related = free.filter(id => ids.some(x => this.syn.has(pairKey(x, id)))).sort((a, b) => synTo(b, ids) - synTo(a, ids) || str(b) - str(a)).slice(0, 45);
+    const strong = free.sort((a, b) => str(b) - str(a)).slice(0, 20);
+    const cand = [...new Set([...related, ...strong])];
+    for (let i = 0; i < 5; i++) for (const c of cand) { const n = [...ids]; n[i] = c; out.push(this.mk(n)); }
+    // group moves: replace the weakest outsiders with 2-3 more members of a group the team already has
+    for (const g of this.groups) {
+      const gs = new Set(g.ids), have = ids.filter(id => gs.has(id)), avail = g.ids.filter(id => rem.has(id) && !inT.has(id)).sort((a, b) => str(b) - str(a));
+      if (!have.length || !avail.length) continue;
+      const outsiders = ids.filter(id => !gs.has(id)).sort((a, b) => str(a) - str(b));
+      for (let k = 2; k <= Math.min(3, avail.length, outsiders.length); k++) {
+        const drop = new Set(outsiders.slice(0, k)); out.push(this.mk([...ids.filter(id => !drop.has(id)), ...avail.slice(0, k)]));
+        // and dropping the outsiders with the least synergy to the group instead of the weakest
+        const drop2 = new Set([...outsiders].sort((a, b) => synTo(a, have) - synTo(b, have)).slice(0, k));
+        out.push(this.mk([...ids.filter(id => !drop2.has(id)), ...avail.slice(0, k)]));
+      }
+      if (have.length + avail.length >= 5) out.push(this.mk([...have, ...avail].sort((a, b) => str(b) - str(a)).slice(0, 5)));
+    }
+    return out;
+  }
+
+  *climb(start) {
+    let cur = start; const full = this.stages[this.stages.length - 1][0];
+    yield* this.evalTo(cur, full);
+    const seen = new Set([cur.key]);
+    for (let step = 0; step < this.maxSteps; step++) {
+      this.status = { phase: 'climbing', step, cur: this.view(cur) };
+      const mv = this.uniq(this.moves(cur), seen);
+      if (!mv.length) break;
+      const [top] = yield* this.race(mv);
+      if (!top || top.score <= cur.score + this.margin) break;
+      cur = top;
+    }
+    return cur;
+  }
+
+  *run() {
+    while (this.remaining.size >= 5) {
+      this.status = { phase: 'starts', step: 0, cur: null };
+      const st = this.starts();
+      const best2 = yield* this.race(st, this.stages.slice(0, -1).map(([r, k], i, a) => [r, i === a.length - 1 ? 3 : k]));
+      let best = null;
+      for (const s of best2) { const r = yield* this.climb(s); if (!best || r.score > best.score) best = r; }
+      if (!best) break;
+      this.locked.push({ ids: best.ids, score: best.score, win: best.win });
+      best.ids.forEach(id => this.remaining.delete(id));
+      // cached results only matter within a slot: drop them to keep memory small
+      this.cache.clear();
+    }
+    this.done = true; this.status = { phase: 'done', step: 0, cur: null };
+  }
+
+  step(n = 100) {
+    const target = this.fights + n;
+    while (!this.done && this.fights < target) { if (this.gen.next().done) break; }
+  }
+
+  view(L) { return { ids: L.ids, names: L.ids.map(id => this.byId.get(id)?.name || id), score: L.score, win: L.win, power: L.ids.reduce((s, id) => s + this.byId.get(id).strength, 0) }; }
+
+  snapshot() {
+    return { fights: this.fights, done: this.done, remaining: this.remaining.size, fieldSize: this.field.length, field: this.field.map(ids => ids.map(id => this.byId.get(id)?.name || id)),
+      phase: this.status.phase, step: this.status.step, cur: this.status.cur,
+      locked: this.locked.map(L => this.view(L)) };
+  }
+  save() { return { locked: this.locked, fights: this.fights, field: this.field }; }
 }

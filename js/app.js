@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 48; // bump with sw.js VERSION
+const APP_VERSION = 49; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -114,14 +114,21 @@ function viewLineup() {
   if (!owned().length) return emptyState();
   const n = state.lineupSize || 8;
   const simSet = simStore.snap?.set || [];
-  const src = state.lineupSource || (simSet.length ? 'sim' : 'formula');
+  const draft = simStore.draftSnap?.locked || simStore.draftSaved?.locked?.map(L => ({ ...L, names: L.ids.map(id => state.chars.find(c => c.id === id)?.name || id) })) || [];
+  const src = state.lineupSource || (draft.length ? 'draft' : simSet.length ? 'sim' : 'formula');
   const head = (total) => `<div class="card"><div class="row between"><div><b>Best set of teams, each character used once</b>
       <div class="small muted">For war, raids or filling several modes at once.${total ? ' ' + total : ''}</div></div>
       <select data-act="lineupSize" style="width:auto">${[3, 4, 5, 6, 8, 10, 12, 15].map(k => `<option ${k === n ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
-    <div class="chips">${[['sim', 'From simulation'], ['formula', 'From team list']].map(([k, l]) => `<span class="chip ${src === k ? 'on' : ''}" data-act="lineupSource" data-s="${k}">${l}</span>`).join('')}</div>
-    <p class="small muted" style="margin-bottom:0">${src === 'sim'
+    <div class="chips">${[['draft', 'From draft'], ['sim', 'From simulation'], ['formula', 'From team list']].map(([k, l]) => `<span class="chip ${src === k ? 'on' : ''}" data-act="lineupSource" data-s="${k}">${l}</span>`).join('')}</div>
+    <p class="small muted" style="margin-bottom:0">${src === 'draft' ? 'Your best team, then the best team from who is left, and so on (Sim tab → Draft). Win % is against the same strong opponents for every team.' : src === 'sim'
       ? 'Your proven best teams from the simulation (60+ fights each), taken best first and skipping any that reuse a character. So #2 is the best team left after #1 takes its five, and so on. A small shift at the top can change the rest, so expect some movement early and less over time. To see the single best teams on their own, open the Sim tab: Best teams found so far.'
       : 'Built from the team list (known teams plus trait groups) using the power formula.'}</p></div>`;
+  if (src === 'draft') {
+    if (!draft.length) return head() + `<div class="card empty">No drafted teams yet. Open the <b>Sim</b> tab and press <b>Start draft</b>.</div>`;
+    return head() + draft.slice(0, n).map((L, i) => `<div class="card"><div class="row between"><div class="row" style="gap:8px"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><b>Team ${i + 1}</b></div><span class="score">${Math.round((L.win || 0) * 100)}% wins</span></div>
+      <div class="list">${L.ids.map(id => state.chars.find(c => c.id === id) || { id, name: id }).map(c => `<div class="item" data-act="char" data-id="${c.id}">${avatar(c, 'sm')}<span class="grow">${esc(c.name)}</span></div>`).join('')}</div></div>`).join('')
+      + (draft.length < n && !simStore.draftSnap?.done ? `<div class="card empty small">${draft.length} drafted so far; the draft is still running or paused.</div>` : '');
+  }
   if (src === 'sim') {
     if (!simSet.length) return head() + `<div class="card empty">No tested teams yet. Start the simulation in the <b>Sim</b> tab and come back after a few thousand fights.</div>`;
     return head(`${simStore.snap.fights.toLocaleString()} fights so far.`) + simSet.slice(0, n).map((L, i) => {
@@ -519,7 +526,7 @@ ACTIONS.copyUnread = async () => {
 // The worker fights lineups built from your roster against each other for as
 // long as the app is open. Nothing leaves the device; no server, no AI calls.
 const SIM_KEY = 'msf-optimizer:sim';
-let simWorker = null, simRunning = false, simRate = 0, simSaveTimer = null;
+let simWorker = null, simRunning = false, simRate = 0, simSaveTimer = null, draftRunning = false, draftInited = false, draftSaveTimer = null;
 let simStore = (() => { try { return JSON.parse(localStorage.getItem(SIM_KEY)) || {}; } catch { return {}; } })();
 let labResult = null;
 
@@ -538,12 +545,14 @@ function simEnsure() {
   const stale = simStore.hash !== undefined && simStore.hash !== inp.hash;
   if (stale) { simStore = {}; toast('Roster or teams changed: simulation restarted'); }
   simStore.hash = inp.hash;
-  simWorker = new Worker(new URL('./sim-worker.js', import.meta.url), { type: 'module' });
+  simWorker = new Worker(new URL('./sim-worker.js', import.meta.url), { type: 'module' }); draftInited = false; draftRunning = false;
   simWorker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'progress') { simStore.snap = m.snap; simRate = m.rate; if (tab === 'sim') updateSimLive(); }
     else if (m.type === 'saved') { simStore.saved = m.data; simSaveNow(); }
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
+    else if (m.type === 'draft') { simStore.draftSnap = m.snap; if (m.snap.done && draftRunning) { draftRunning = false; clearInterval(draftSaveTimer); if (tab === 'sim') render(); } else if (tab === 'sim') updateDraftLive(); }
+    else if (m.type === 'draftSaved') { simStore.draftSaved = m.data; simSaveNow(); }
   };
   simWorker.postMessage({ cmd: 'speed', speed: state.simSpeed || 'normal' });
   simWorker.postMessage({ cmd: 'init', chars: inp.chars, teams: inp.teams, saved: simStore.saved, seed: Date.now() % 1e9, setSize: state.lineupSize || 8 });
@@ -554,7 +563,16 @@ function simStart() {
   clearInterval(simSaveTimer); simSaveTimer = setInterval(() => simWorker?.postMessage({ cmd: 'save' }), 5000);
 }
 function simPause() { simRunning = false; simWorker?.postMessage({ cmd: 'pause' }); simWorker?.postMessage({ cmd: 'save' }); clearInterval(simSaveTimer); }
-function simReset() { simPause(); simWorker?.terminate(); simWorker = null; simStore = {}; labResult = null; simSaveNow(); }
+function draftStart() {
+  if (!owned().length) return toast('Add characters first');
+  simEnsure();
+  if (!draftInited) { const inp = simInput(); simWorker.postMessage({ cmd: 'draftInit', chars: inp.chars, teams: inp.teams, saved: simStore.draftSaved || null, seed: simStore.draftSeed || (simStore.draftSeed = (Date.now() % 1e9) | 0) }); draftInited = true; }
+  if (simRunning) { simPause(); state.simAuto = false; _persist(); toast('Evolution paused while drafting'); }
+  simWorker.postMessage({ cmd: 'draftStart' }); draftRunning = true;
+  clearInterval(draftSaveTimer); draftSaveTimer = setInterval(() => simWorker?.postMessage({ cmd: 'draftSave' }), 5000);
+}
+function draftPause() { draftRunning = false; clearInterval(draftSaveTimer); simWorker?.postMessage({ cmd: 'draftPause' }); }
+function simReset() { simPause(); draftPause(); simWorker?.terminate(); simWorker = null; simStore = {}; labResult = null; simSaveNow(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) simWorker?.postMessage({ cmd: 'save' }); });
 
 // If roster/teams change while the sim exists, restart it on the new data.
@@ -602,6 +620,12 @@ function viewSim() {
     <div id="sim-progress">${simProgress(snap)}</div>
     <div class="list" id="sim-best">${snap?.best?.length ? snap.best.map(simRow).join('') : '<p class="muted small">Appears once lineups have 60+ fights each (a few thousand fights in total).</p>'}</div></div>
 
+  <div class="card"><h2>Draft: best team, then the next best without them</h2>
+    <p class="small muted">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more. Every candidate fights the same strong opponents with the same luck, so comparisons are fair on few fights.</p>
+    <div class="row between"><div class="small muted" id="draft-count">${draftCountText()}</div>
+      ${draftRunning ? '<button class="btn" data-act="draftPause">Pause</button>' : simStore.draftSnap?.done ? '<button class="btn" data-act="draftRedo">Run again</button>' : `<button class="btn primary" data-act="draftStart">${simStore.draftSaved?.locked?.length ? 'Resume' : 'Start draft'}</button>`}</div>
+    <div id="draft-box">${draftBody()}</div></div>
+
   <div class="card"><h2>Everything being tested (live)</h2>
     <p class="small muted">The whole pool, including new mutations still being tried out, so this list moves around a lot. Scores are Elo minus the luck margin. <b>×N</b> = fights like a no-synergy team with N× its power (above 1 means synergy and composition are carrying it). Includes your best version of each team, pure "power stacks" (strongest 5, no synergy) as a control, and combinations the sim discovered by mutating winners.</p>
     <div class="list" id="sim-board">${top.length ? top.map(simRow).join('') : '<p class="muted">Press Start.</p>'}</div></div>
@@ -616,6 +640,25 @@ function viewSim() {
     <label class="f">Team B</label><select data-act="labPick" data-side="B">${labOpts.map((o, i) => `<option value="${i}" ${i === lb ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
     <div class="btns"><button class="btn primary grow" data-act="labRun">Run 1,000 fights</button><button class="btn grow" data-act="labWatch">Watch one fight</button></div>
     ${labResult ? labText(labResult) : ''}</div>`;
+}
+function draftCountText() {
+  const d = simStore.draftSnap; if (!d) return simStore.draftSaved?.locked?.length ? `${simStore.draftSaved.locked.length} teams drafted so far (paused)` : 'Not started';
+  return d.done ? `Done: ${d.locked.length} teams · ${d.fights.toLocaleString()} fights` : `Drafting team #${d.locked.length + 1} · ${d.remaining} characters left · ${d.fights.toLocaleString()} fights${draftRunning ? '' : ' (paused)'}`;
+}
+function draftTeamRow(L, i) {
+  return `<div class="item"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><span class="small muted">${fmt(L.power)} power</span><span class="score">${Math.round((L.win || 0) * 100)}% wins</span></div>
+    <div class="small ellip">${esc(L.names.join(', '))}</div></div></div>`;
+}
+function draftBody() {
+  const d = simStore.draftSnap;
+  const locked = d?.locked || [];
+  const cur = d && !d.done && d.cur ? `<p class="small" style="margin:8px 0 0">Now trying for #${locked.length + 1} (step ${d.step + 1}): ${esc(d.cur.names.join(', '))} <span class="muted">· ${Math.round((d.cur.win || 0) * 100)}% wins</span></p>` : d && !d.done && d.phase === 'starts' ? `<p class="small muted" style="margin:8px 0 0">Picking starting points for #${locked.length + 1}…</p>` : '';
+  return `${cur}${locked.length ? `<div class="list" style="margin-top:8px">${locked.map(draftTeamRow).join('')}</div>` : ''}
+    ${d?.field?.length ? `<details class="move"><summary class="small"><b>Scored against these ${d.field.length} opponents</b></summary>${d.field.map(f => `<div class="small muted">${esc(f.join(', '))}</div>`).join('')}<p class="small muted">Win % is against this fixed set, so later teams score lower: that's expected. Ties in win % are ordered by how much health they kept.</p></details>` : ''}`;
+}
+function updateDraftLive() {
+  const c = $('#draft-count'); if (c) c.textContent = draftCountText();
+  const b = $('#draft-box'); if (b) b.innerHTML = draftBody();
 }
 function simCountText() {
   const s = simStore.snap; if (!s) return 'No fights yet';
@@ -671,6 +714,9 @@ function labText(r) {
   return `<p style="margin-top:12px"><b>A wins ${pct}%</b> of 1,000 fights.</p><p class="small">${beText}</p>`;
 }
 
+ACTIONS.draftStart = () => { draftStart(); render(); };
+ACTIONS.draftPause = () => { draftPause(); render(); };
+ACTIONS.draftRedo = () => { if (!confirm('Throw away the drafted teams and draft again?')) return; draftPause(); delete simStore.draftSaved; delete simStore.draftSnap; simStore.draftSeed = (Date.now() % 1e9) | 0; draftInited = false; simSaveNow(); draftStart(); render(); };
 ACTIONS.simStart = () => { state.simAuto = true; _persist(); simStart(); render(); };
 ACTIONS.simPause = () => { state.simAuto = false; _persist(); simPause(); render(); };
 ACTIONS.simReset = () => { if (!confirm('Throw away simulation results and start over?')) return; simReset(); render(); };
@@ -751,6 +797,7 @@ ACTIONS.simHelp = () => sheet(`<h2>How the simulation works</h2>
   <p><b>Synergy is a set of mechanics, not a bonus number.</b> Teammates who share a team boost each other's damage, join each other's attacks, and give each other turn meter, but only while they are alive. So a synergy team with one fragile member falls apart, and two weak characters with synergy can still lose to two strong ones without it. The fights decide.</p>
   <p>Lineups fight each other at random. Winners gain Elo. Every 1,500 fights is a <b>generation</b>: the weakest proven lineups are dropped and replaced by mutations of the best (swap 1–2 members) and some fresh random mixes, so the sim keeps searching your roster for better combinations.</p>
   <p><b>Why the live list jumps around:</b> each fight has luck in it, and new mutations are always arriving. So the sim ranks by a <b>proven score</b>, which is Elo minus a luck margin that shrinks the more a lineup has fought. <b>Best teams found so far</b> only shows lineups with 60+ fights. The line above it shows the best score each generation, so you can see the search improving, then levelling off once it has found your strongest teams.</p>
+  <p><b>Draft</b> (separate from the evolution above) builds teams one at a time: the best 5, then the best 5 of who's left. Each is found by hill climbing with fair, same-luck comparisons against a fixed set of strong opponents, including moves that add 2–3 more members of a trait the team already has.</p>
   <p><b>Set teams → From simulation</b> takes those proven teams best first and skips any that reuse a character, giving you several teams you can field at once (war, raids).</p>
   <p class="muted small"><b>Limits:</b> characters with real moves synced fight with them; anything the sim can't read yet is skipped (see Real moves). Your real fights in the Battle log remain the ground truth to compare against.</p>`);
 
