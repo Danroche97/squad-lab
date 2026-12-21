@@ -74,21 +74,31 @@ async function get(api, path, retried) {
   if (res.status === 401 && !retried && api.refresh && await refresh(api)) return get(api, path, true);
   if (res.status === 401) throw new Error('Login expired. Tap Log in again.');
   if (res.status === 403) throw new Error(path + ' was refused (403). Check the API key, and that the m3p.f.pr.ros scope was granted.');
+  if (res.status === 472) throw Object.assign(new Error('response too large'), { tooLarge: true });
   if (!res.ok) throw new Error(path + ' → HTTP ' + res.status);
   return res.json();
 }
 
-// Follow simple paging (?page=N) while the server reports more pages.
-async function getAll(api, path) {
-  const first = await get(api, path);
-  if (Array.isArray(first) || !Array.isArray(first.data)) return first;
-  const out = [...first.data], m = first.meta || {};
-  const total = m.perPage > 0 && m.perTotal ? Math.ceil(m.perTotal / m.perPage) : 0;
-  for (let p = 2; total && p <= Math.min(total, 30); p++) {
-    const j = await get(api, path + (path.includes('?') ? '&' : '?') + 'page=' + p);
-    out.push(...(j.data || []));
+// Fetch every page of a paged list. Starts at `per` results a page and halves the
+// page size whenever Scopely answers 472 (RESPONSE_TOO_LARGE).
+async function getAll(api, path, per = 100) {
+  const sep = path.includes('?') ? '&' : '?';
+  for (; per >= 5; per = Math.floor(per / 2)) {
+    try {
+      const out = []; let first = null;
+      for (let page = 1; page <= 200; page++) {
+        const j = await get(api, `${path}${sep}perPage=${per}&page=${page}`);
+        first ??= j;
+        const rows = Array.isArray(j) ? j : (j.data || []);
+        out.push(...rows);
+        const m = j.meta || {};
+        const total = m.perTotal ?? null;
+        if (rows.length < per || (total != null && out.length >= total)) break;
+      }
+      return { ...(Array.isArray(first) ? {} : first), data: out };
+    } catch (e) { if (!e.tooLarge) throw e; }
   }
-  return { ...first, data: out };
+  throw new Error('Scopely says the roster is too large to send, even in small pages.');
 }
 
 // Matrix tier + active class level, on the app's 0–15 ISO scale.
@@ -123,12 +133,17 @@ export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}) {
 // Returns { roster } ready for importRosterJSON.
 export async function fetchRoster(api) {
   if (!api.token) throw new Error('Not connected. Tap Log in first (or paste an access token).');
-  const raw = await getAll(api, api.rosterPath || '/player/v1/roster?charInfo=full&lang=en');
+  let raw;
+  try { raw = await getAll(api, api.rosterPath || '/player/v1/roster?charInfo=full&lang=en&urls=none'); }
+  catch (e) { // still too big with names and traits: get bare stats, names come from the catalogue below
+    if (!/too large/.test(e.message)) throw e;
+    raw = await getAll(api, '/player/v1/roster?charInfo=none&urls=none&statsFormat=csv');
+  }
   let roster = mapOfficialRoster(raw);
   // If names/traits weren't included, fetch the character catalogue once.
   if (roster.length && roster.every(c => c.name === c.id && !c.traits.length)) {
     try {
-      const cat = await getAll(api, '/game/v1/characters?charInfo=full&lang=en&status=playable');
+      const cat = await getAll(api, '/game/v1/characters?charInfo=full&lang=en&status=playable&urls=none');
       const names = {}, traits = {};
       for (const ch of cat.data || []) { names[ch.id] = ch.name || ch.id; traits[ch.id] = (ch.traits || []).map(t => t.name || t.id || t); }
       roster = mapOfficialRoster(raw, names, traits);
