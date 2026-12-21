@@ -124,3 +124,4 @@ html, body { overflow-x: hidden; }
 .av.lg{width:64px;height:64px;font-size:24px;margin-right:0}
 .av.sm{width:28px;height:28px;font-size:13px;margin-right:8px}
 .move{border-top:1px solid #2a3140;padding:8px 0}.move summary{cursor:pointer}
+.update-bar{position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 8px);z-index:50;display:flex;gap:10px;align-items:center;justify-content:space-between;background:#1d2533;border:1px solid #f0b43a;border-radius:12px;padding:10px 12px;font-size:14px}

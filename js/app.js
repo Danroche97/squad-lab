@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 22; // bump with sw.js VERSION
+const APP_VERSION = 23; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -883,6 +883,29 @@ function closeSheet() { $('#sheet').hidden = true; }
 $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
 
+/* ------------------------------ updates ------------------------------ */
+// Ask GitHub (bypassing every cache) which version is live; offer a one-tap update if it's newer.
+async function checkForUpdate() {
+  try {
+    const t = await (await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' })).text();
+    const live = +(t.match(/squad-lab-v(\d+)/) || [])[1];
+    if (live > APP_VERSION) {
+      const bar = document.createElement('div');
+      bar.className = 'update-bar';
+      bar.innerHTML = `<span>Version ${live} is available (you have ${APP_VERSION}).</span><button class="btn primary">Update now</button>`;
+      bar.querySelector('button').onclick = forceUpdate;
+      document.body.appendChild(bar);
+    }
+  } catch { /* offline */ }
+}
+async function forceUpdate() {
+  try {
+    for (const r of await navigator.serviceWorker?.getRegistrations?.() || []) await r.unregister();
+    for (const k of await caches.keys()) await caches.delete(k);
+  } catch { /* ignore */ }
+  location.replace(location.pathname + '?v=' + Date.now());
+}
+
 /* ------------------------------ boot ------------------------------ */
 (async () => {
   // ask the browser not to clear this site's saved data when space runs low
@@ -894,4 +917,5 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet
   render();
   if (state.simAuto && owned().length) simStart();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  checkForUpdate();
 })();
