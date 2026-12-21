@@ -361,3 +361,29 @@ test('named random allies, enemy names, "do the following to", copy except and S
   const B = [mk('b1', 'Foe', 'Stun the target.'), mk('b2', 'Foe2', 'Attack primary target for 100% Damage.')];
   for (let i = 0; i < 20; i++) fight(A, B, rng32(i), new Map());
 });
+
+test('battlefield effects, counter/assist bonuses, lost effects, conditional revives and misses work in fights', () => {
+  setKnownTraits([...TR, 'Undying', 'Gamma']);
+  const mk = (id, kit, role = 'Brawler', traits = ['Hero']) => ({ id, name: id, strength: 300000, role, traits,
+    kit: { basic: { name: 'B', text: kit.basic || 'Attack primary target for 200% Damage.' }, special: kit.special ? { name: 'S', text: kit.special, cost: 2 } : undefined,
+      ultimate: kit.ultimate ? { name: 'U', text: kit.ultimate, cost: 3 } : undefined, passive: { name: 'P', text: kit.passive || '' } } });
+  const plain = ['p1', 'p2', 'p3'].map(id => mk(id, {}));
+  // a battlefield effect keeps hurting every enemy each turn
+  const hulk = ['h1', 'h2', 'h3'].map(id => mk(id, { ultimate: 'Attack primary target for 100% Damage.\nClear all Battlefield Effects on the enemy side and apply the Battlefield Effect, Gamma Radiation, to the enemy side.\nGamma Radiation: On enemy Turn, attack that enemy for 150% Piercing damage + apply 1 Bleed, Attacks from this Battlefield Effect are unavoidable.' }));
+  const ult = ['u1', 'u2', 'u3'].map(id => mk(id, { ultimate: 'Attack primary target for 100% Damage.' }));
+  assert.ok(matchup(hulk, ult, new Map(), { n: 300, seed: 2 }) > 0.7, 'battlefield effect should win');
+  // counterattack bonus
+  const counter = 'Gain +60% Counterattack Chance.';
+  const big = ['c1', 'c2', 'c3'].map(id => mk(id, { passive: counter + '\nWhen this character performs a Counterattack or Assist, gain +200% Damage on that Counterattack or Assist.' }));
+  const small = ['d1', 'd2', 'd3'].map(id => mk(id, { passive: counter }));
+  assert.ok(matchup(big, small, new Map(), { n: 300, seed: 3 }) > 0.65, 'counter bonus should win');
+  // conditional revive: gain Charged each turn, come back once at 5+
+  const zombie = ['z1', 'z2', 'z3'].map(id => mk(id, { passive: 'On Turn, gain +1 Charged.\nOn Death, if this character has 2 or more Charged, Revive with 60% of this character\'s Max Health, then lose 2 Charged.' }));
+  assert.ok(matchup(zombie, plain, new Map(), { n: 300, seed: 4 }) > 0.7, 'revive-if should win');
+  // lost effects and misses fire reactions without errors
+  const odd = [mk('o1', { passive: 'On Turn, gain Taunt.\nWhen this character loses Charged or Taunt, heal self for 10% of this character\'s Max Health.' }),
+    mk('o2', { passive: 'On Miss or on ally Miss, attack that target for 100% Piercing.\nWhile this character has Deflect or Minor Deflect, lower the Block Chance of all enemies by 50%.' }),
+    mk('o3', { passive: 'On enemy summon, apply Disrupted + clear 3 positive effects on the summoner.' })];
+  const summoner = [mk('s1', { special: 'Summon a Bodyguard.', passive: 'Bodyguards gain Taunt and 2 Deathproof when Summoned.' }), mk('s2', { basic: 'Attack primary target for 200% Damage.\nApply Blind to the primary target.' })];
+  for (let i = 0; i < 30; i++) fight(odd, summoner, rng32(i), new Map());
+});
