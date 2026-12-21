@@ -524,3 +524,47 @@ When an enemy gains Heal Block, apply Counter to self or 1 random ally that does
 While this character or any SPIDER-VERSE ally has Counter, they gain +15% Crit Chance.
 If this character has 2 SYMBIOTE SIX allies: BRAWLER and CONTROLLER enemies cannot spawn with Offense Up.
 If this character has 2 SYMBIOTE SIX allies: Until this character takes their first turn, lower the Crit Chance of all enemies by 100%.
+If this character is at or above 25% Health: Bonus Attack primary target for 125% Piercing + apply Bleed.
+If this character is at or above 25% Health: If this character has any negative effects, clear 1 negative effect from this character.
+If this character is at or above 25% Health: If this character does not have any negative effects, clear 1 negative effect from a random ally that has a negative effect.
+Repeat this Bonus Attack for 50%, 90%, and 100% Health.
+While this character has Charged, lower Accuracy by 100% for all enemies.
+When an enemy misses, lose 1 Charged.
+Enemies killed by this character cannot revive.
+If there is more than 1 non-summoned enemy, Mind Control 1 non-summoned enemy to attack the primary target
+The controlled character gains +20% Damage for this attack.
+On Spawn: If Jocasta is an ally, apply Repair to self and all TECH allies instead of Defense Up.
+When an ally Viv Vision drops below 50% Health, apply Deathproof to that character.
+On ally Viv Vision Ability Block, clear all negative effects on that character.
+For each enemy with Charged, gain +1 Charged, up to a maximum of 10.
+For each Charged on this character, gain +5% Damage.
+On ally Thanos Turn, if he doesn't have the Space Stone, grant him the Space Stone + Speed Up for 2 turns
+Attack primary target for 350% damage, apply Slow, and reduce Speed Bar by 15% + 10% per OUT OF TIME and Black Panther (1MM) ally.
+Copy and clear all positive effects on primary target, excluding Taunt.
+On Crit, this ability gains +100% Extra Focus.
+Whenever this character gains 1 or more positive effects, gain +10% Speed Bar + heal self for 10% of this character's Max Health.
+When this character or a MASTERS OF EVIL PROTECTOR is attacked, apply Slow to the attacker for 1 turn.
+Summon a Mirror Image for each Charged on this character, up to a maximum of 5 Mirror Images, then lose all Charged.
+On Spawn: Summon 2 Mirror Images.
+If this character has 2, or more SUPERIOR SIX allies, enemies cannot gain Immunity.
+On Death, summon 2 Mirror Images with 2 Deathproof.
+One of the Mirror Images has their Special Ability.
+On Mirror Image Death, gain Stealth.
+Generate Ability Energy for 2 random allies.
+Then, repeat the above 3 additional times.
+On Defense Up, generate Ability Energy for self.
+Repeat attack using a new primary target randomly chosen from the previous secondary targets.
+On Turn, if this character has at least 1 Infinity Stone, become Empowered.
+Copy 1 random positive effect, except Taunt and Regeneration, from each ally.
+When this character performs a Counterattack or Assist and has Regeneration, gain +100% Damage on that Counterattack or Assist.
+Attack primary and adjacent targets for 400% damage + flip 1 random positive effect to Defense Down + flip an additional 2 positive effects to negative effects.
+This attack gains +50% extra Damage and +200% extra Focus against VILLAIN targets.
+On BIFROST ally Revive, apply 2 Deflect, 2 Evade, and 2 Deathproof to that character, then Heal that character for 25% of this characters Max Health
+Enemies with Exposed: Once per turn, when any enemy with Exposed is attacked, Steal 5% Health from the most injured enemy with Exposed and redistribute to this character, fill Speed Bar for this character by 10%, and clear 1 negative effect from this character.
+On any Turn, if this character's Health is greater or equal to 75% and this character does not have Taunt, gain Taunt for 2 turns.
+When this character drops below 35% Health, gain Stealth for 2 turns; apply 2 Deathproof and 2 Regeneration to self and all ALPHA FLIGHT allies.
+When a positive effect is applied to this character, any P.E.G.A.S.U.S. ally, or a Thor (Infinity War) ally, heal all allies for 3% of this character's Max Health.
+When this character or a P.E.G.A.S.U.S. ally drops below 50% Health: If the ally that dropped below 50% Health was Rescue, apply Stealth to that character and Taunt to this character.
+If primary target has any positive effect apply 2 Deathproof to all INFINITY WATCH allies.
+While any ally has Deathproof, that ally gains +50% Drain.
+Lower enemy Crit Chance by 15% while this character does not have Ability Block.
