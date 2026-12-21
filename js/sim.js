@@ -661,6 +661,9 @@ export function breakeven(A, B, syn, { n = 300, seed = 7, iters = 12 } = {}) {
  *     better combinations from YOUR roster.
  * ---------------------------------------------------------------------- */
 // Rating minus its uncertainty: a lineup with few fights can't outrank a proven one by luck.
+// 32-bit hash of a lineup key: remembers every lineup ever tested without storing the names
+const hashKey = (k) => { let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); return h >>> 0; };
+const choose = (n, k) => { let r = 1; for (let i = 0; i < k; i++) r = r * (n - i) / (i + 1); return Math.round(r); };
 export const proven = (L) => L.rating - 350 / Math.sqrt(L.games + 1);
 
 export class Tournament {
@@ -674,7 +677,7 @@ export class Tournament {
     this.rnd = rng32(seed);
     this.poolSize = poolSize;
     this.fights = 0; this.k = 8; this.generation = 0;
-    this.pool = []; this.keys = new Set(); this.history = [];
+    this.pool = []; this.keys = new Set(); this.history = []; this.seen = new Set();
     this.seedPool();
   }
 
@@ -815,6 +818,7 @@ export class Tournament {
       const K = (g) => Math.max(3, 32 / Math.sqrt(1 + g / 10));
       a.rating += K(a.games) * (y - ea); b.rating -= K(b.games) * (y - ea);
       a.games++; b.games++; a.wins += y; b.wins += 1 - y;
+      if (a.games === 1) this.seen.add(hashKey(a.key)); if (b.games === 1) this.seen.add(hashKey(b.key));
       // online logistic: power-adjusted strength
       const lr = 0.02, x = Math.log(a.power / b.power);
       const p = 1 / (1 + Math.exp(-(this.k * x + a.b - b.b)));
@@ -868,13 +872,13 @@ export class Tournament {
     const teams = [...agg.values()].map(a => ({ teamId: a.teamId, name: this.teams.find(t => t.id === a.teamId)?.name, mult: Math.exp(a.m / a.w), games: a.games, bestRating: a.best }))
       .sort((a, b) => b.mult - a.mult);
     return { fights: this.fights, generation: this.generation, k: this.k, lineups: ranked.slice(0, top).map(view), teams,
-      set: this.bestSet(this.setSize).map(view), history: this.history.slice(),
+      set: this.bestSet(this.setSize).map(view), history: this.history.slice(), tested: this.seen.size, possible: choose(this.chars.length, 5),
       best: ranked.filter(L => L.games >= 60 && L.kind !== 'stack').slice(0, 10).map(view) };
   }
 
   save() {
     return { fights: this.fights, k: this.k, generation: this.generation,
-      history: this.history, pool: this.pool.map(({ key, ids, kind, pinned, rating, games, wins, b, born, topGens }) => ({ key, ids, kind, pinned, rating, games, wins, b, born, topGens })) };
+      history: this.history, seen: [...this.seen], pool: this.pool.map(({ key, ids, kind, pinned, rating, games, wins, b, born, topGens }) => ({ key, ids, kind, pinned, rating, games, wins, b, born, topGens })) };
   }
 
   restore(s) {
@@ -886,6 +890,7 @@ export class Tournament {
       if (L) Object.assign(L, { games: p.games, wins: p.wins, b: p.b, born: p.born || 0, topGens: p.topGens || 0, label: p.kind === 'stack' ? (s.pool.find(q => q.key === p.key && q.label)?.label || L.label) : L.label });
     }
     this.fights = s.fights || 0; this.k = s.k || 8; this.generation = s.generation || 0; this.history = s.history || [];
+    this.seen = new Set(s.seen || []); for (const L of this.pool) if (L.games > 0) this.seen.add(hashKey(L.key));
     // re-label stacks
     let i = 0; for (const L of this.pool) if (L.kind === 'stack') L.label = `Power stack #${++i}`;
     while (this.pool.length < this.poolSize) if (!this.mutate(this.pool[(this.rnd() * this.pool.length) | 0])) break;

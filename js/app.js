@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 40; // bump with sw.js VERSION
+const APP_VERSION = 41; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -612,10 +612,17 @@ function simCountText() {
   const s = simStore.snap; if (!s) return 'No fights yet';
   return `${s.fights.toLocaleString()} fights · generation ${s.generation}${simRunning && simRate ? ` · ${simRate.toLocaleString()}/s` : ''}`;
 }
+function simCoverage(s) {
+  if (!s?.possible) return '';
+  const f = Math.min(1, s.tested / s.possible), C = 2 * Math.PI * 4, pct = f * 100;
+  const shown = pct > 0 && pct < 1 ? '<1' : Math.round(pct);
+  return `<span class="small muted" style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap" title="${s.tested.toLocaleString()} of ${s.possible.toLocaleString()} possible 5-character teams tested">
+    <svg viewBox="0 0 16 16" style="width:16px;height:16px" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="var(--line)"/><circle cx="8" cy="8" r="4" fill="none" stroke="var(--accent)" stroke-width="8" stroke-dasharray="${(f * C).toFixed(3)} ${C.toFixed(3)}" transform="rotate(-90 8 8)"/></svg>${shown}% tested</span>`;
+}
 function simProgress(s) {
-  const h = s?.history || []; if (h.length < 2) return '';
+  const h = s?.history || []; if (h.length < 2) return s?.possible ? `<div>${simCoverage(s)}</div>` : '';
   const lo = Math.min(...h), hi = Math.max(...h), w = 300, ht = 40, x = (i) => (i / (h.length - 1)) * w, y = (v) => ht - 4 - ((v - lo) / (hi - lo || 1)) * (ht - 8);
-  return `<div class="small muted">Best score each generation: ${h[0]} → <b style="color:var(--text)">${h[h.length - 1]}</b>${h[h.length - 1] > h[0] ? ' (improving)' : ''}</div>
+  return `<div class="row between"><span class="small muted">Best score each generation: ${h[0]} → <b style="color:var(--text)">${h[h.length - 1]}</b>${h[h.length - 1] > h[0] ? ' (improving)' : ''}</span>${simCoverage(s)}</div>
     <svg viewBox="0 0 ${w} ${ht}" style="width:100%;height:40px" aria-label="Best score by generation"><polyline fill="none" stroke="var(--accent, #4f8cff)" stroke-width="2" points="${h.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ')}"/></svg>`;
 }
 function simRow(L, i) {
