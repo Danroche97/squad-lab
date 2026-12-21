@@ -47,7 +47,7 @@ export function slug(s) {
 }
 
 // Game caps used for "next upgrade" suggestions. Editable in Settings.
-export const DEFAULT_CAPS = { level: 100, gear: 20, yellow: 7, red: 7, ability: 8, iso: 15 };
+export const DEFAULT_CAPS = { level: 110, gear: 20, yellow: 7, red: 7, ability: 8, iso: 15 };
 
 // Relative effort ("cost") of each upgrade step. Units are arbitrary; only the
 // ratios matter. Tune them in Settings to match what YOU are short on.

@@ -32,9 +32,23 @@ To run it locally: `npm start` (or any static file server), then open http://loc
 |---|---|
 | **Try it first** | Rank tab → *Try a demo roster* (fake data). |
 | **Manual** | Roster tab → tap a character → set level, gear, stars, abilities, ISO-8 and **in-game power**. Steppers make this quick on a phone. |
+| **Screenshots** | Roster → *📷 scan screenshots* (select several at once), or *Fill from screenshot* inside a character. See below. |
 | **CSV** | More → Import. Header: `name,level,gear,yellow,red,basic,special,ultimate,passive,iso,power,traits` (traits separated by `\|`). Easy to fill in a spreadsheet. |
 | **JSON** | More → Import. Accepts this app's backup, or roster JSON from the official API or community tools. The importer finds the character list and maps common field names (`gearTier`, `activeYellow`, `activeRed`, `iso8`, …). |
 | **Official API** *(experimental)* | More → Connect account. See below. |
+
+### Scanning character screenshots
+
+Take a screenshot of a character's screen in the game (the one with ABILITIES, POWER, LEVEL and the gear tier), then pick it in Squad Lab. It reads:
+
+- **name**, matched against your known characters
+- **power**, read 6 ways with a per-digit vote; flagged *check this* when the reads disagree
+- **level**, **gear tier**, all **four ability levels**
+- **traits**, including the **role**, which the simulator uses
+
+Every scan opens a review screen before anything is saved. Stars and ISO-8 aren't shown as text on that screen, so they keep their current values.
+
+Text recognition runs **on your phone** using [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0), vendored in `vendor/tesseract/`. The image never leaves the device, and there are no server or AI calls. The first scan loads about 7 MB of recognition files, which are cached after that, so later scans work offline. Fields are cropped from where they sit on the standard phone layout, and the POWER / LEVEL / ABILITIES labels are located first so the crops adjust to other screen shapes. Best results come from full-resolution screenshots: a half-size JPEG still reads fully, while very small images can get a power digit wrong (that's what the review step is for).
 
 ### Connecting your account (official MSF API)
 
@@ -116,6 +130,8 @@ js/store.js             storage, CSV/JSON import, demo roster
 js/api.js               official API connector (OAuth PKCE)
 js/sim.js               fight simulator + self-play tournament (pure, tested)
 js/sim-worker.js        runs the tournament in the background
+js/ocr.js               on-device screenshot reader (parsing is pure + tested)
+vendor/tesseract/       Tesseract.js 5.1.1 OCR engine + English model (Apache-2.0)
 js/data.js              starter teams, caps, upgrade costs
 sw.js, manifest.webmanifest, icons/   PWA (installable, offline)
 tests/*.test.mjs        `npm test`, no dependencies (Node 20+)

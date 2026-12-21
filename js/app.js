@@ -4,6 +4,7 @@ import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fi
 import { DEFAULT_CAPS, DEFAULT_COSTS, slug } from './data.js';
 import { startLogin, finishLogin, fetchRoster } from './api.js';
 import { ROLES } from './sim.js';
+import { scanScreenshot } from './ocr.js';
 
 let state = load();
 let tab = localStorage.getItem('msf-optimizer:tab') || 'teams';
@@ -146,7 +147,8 @@ function viewRoster() {
   const w = state.weights;
   return `<div class="search"><input type="search" placeholder="Search name or trait" value="${esc(rosterQuery)}" data-act="rq" data-on="input">
     <div class="chips">${['owned', 'unowned', 'all'].map(f => `<span class="chip ${f === rosterFilter ? 'on' : ''}" data-act="rf" data-f="${f}">${f}</span>`).join('')}
-    <span class="chip" data-act="addChar">＋ add character</span></div></div>
+    <span class="chip" data-act="addChar">＋ add character</span>
+    <label class="chip">📷 scan screenshots<input type="file" accept="image/*" multiple hidden data-act="scanFiles"></label></div></div>
     <div class="card list">${list.map(c => `<div class="item" data-act="char" data-id="${c.id}">
       <div class="grow"><div class="ellip"><b>${esc(c.name)}</b></div>
       <div class="small muted ellip">${c.owned ? `L${c.level} · G${c.gear} · ${c.yellow}★ ${c.red}☆ · ISO ${c.iso}` : 'not owned'}${c.traits?.length ? ' · ' + esc(c.traits.join(', ')) : ''}</div></div>
@@ -177,6 +179,7 @@ function openChar(id) {
   const est = estimatePower(c, state.weights);
   const memberOf = state.teams.filter(t => [...t.core, ...t.alts].some(n => slug(n) === c.id)).map(t => t.name);
   sheet(`<h2>${esc(c.name)}</h2>
+    <label class="btn block" style="margin:4px 0 6px">📷 Fill from screenshot<input type="file" accept="image/*" hidden data-act="scanOne" data-id="${c.id}"></label>
     <div class="switch"><span>I own this character</span><input type="checkbox" id="e-owned" ${c.owned ? 'checked' : ''}></div>
     <div class="grid2">
       ${stepper('e-level', 'Level', c.level, 1, caps.level)}${stepper('e-gear', 'Gear tier', c.gear, 1, caps.gear)}
@@ -519,6 +522,91 @@ ACTIONS.simHelp = () => sheet(`<h2>How the simulation works</h2>
   <p><b>Synergy is a set of mechanics, not a bonus number.</b> Teammates who share a team boost each other's damage, join each other's attacks, and give each other turn meter, but only while they are alive. So a synergy team with one fragile member falls apart, and two weak characters with synergy can still lose to two strong ones without it. The fights decide.</p>
   <p>Lineups fight each other at random. Winners gain Elo, and every 1,500 fights the weakest discovered lineups are replaced by mutations of the best (swap 1–2 members), so the sim keeps searching your roster for better combinations.</p>
   <p class="muted small"><b>Limits:</b> it doesn't know real character kits (Scopely doesn't publish them as data), so it measures how power, roles and synergy interact rather than specific counters. Turn up a team's synergy slider if its kit is known to be strong. Your real fights in the Battle log remain the ground truth to compare against.</p>`);
+
+/* ------------------------------ Screenshot scan ------------------------------ */
+// Reads MSF character screens on-device (js/ocr.js). Each result opens a review
+// sheet so the user can confirm before anything is saved.
+let scanQueue = [], scanTotal = 0, scanTarget = null;
+
+ACTIONS.scanFiles = (el) => { startScan([...el.files], null); el.value = ''; };
+ACTIONS.scanOne = (el) => { const f = el.files[0]; el.value = ''; if (f) startScan([f], el.dataset.id); };
+
+function startScan(files, targetId) {
+  if (!files.length) return;
+  scanQueue = files; scanTotal = files.length; scanTarget = targetId;
+  nextScan();
+}
+async function nextScan() {
+  const file = scanQueue.shift();
+  if (!file) { closeSheet(); render(); return; }
+  const n = scanTotal - scanQueue.length;
+  sheet(`<h2>Reading screenshot${scanTotal > 1 ? ` ${n} of ${scanTotal}` : ''}</h2>
+    <p class="muted" id="scan-status">Starting…</p><p class="small muted">Runs on your phone; the image never leaves it.</p>`);
+  try {
+    const r = await scanScreenshot(file, state.chars.map(c => c.name), (s) => { const e = $('#scan-status'); if (e) e.textContent = s; });
+    reviewScan(r);
+  } catch (e) {
+    sheet(`<h2>Couldn't read that screenshot</h2><p class="muted">${esc(e.message)}</p>
+      <div class="btns"><button class="btn primary block" data-act="scanNext">${scanQueue.length ? 'Next screenshot' : 'Close'}</button></div>`);
+  }
+}
+ACTIONS.scanNext = () => nextScan();
+
+function reviewScan(r) {
+  const target = scanTarget && state.chars.find(c => c.id === scanTarget);
+  const nameSel = target ? target.name : r.name;
+  const names = state.chars.map(c => c.name).sort((a, b) => a.localeCompare(b));
+  const newName = (r.rawName || '').replace(/\b\w+/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase());
+  const reads = r.powerReads || [];
+  const agree = reads.length ? reads.filter(x => x === r.power).length / reads.length : 1;
+  const warn = { power: r.power !== undefined && agree < 0.6 };
+  const field = (id, label, v) => `<div><label class="f">${label}${v === undefined ? ' <span class="muted">· not found</span>' : warn[id] ? ' <span style="color:var(--accent)">· check this</span>' : ''}</label>
+    <input type="number" inputmode="numeric" id="s-${id}" value="${v ?? ''}" placeholder="keep current"></div>`;
+  const ab = r.abilities || {};
+  sheet(`<h2>Check what was read</h2>
+    <div class="row" style="gap:12px;align-items:flex-start">
+      <img src="${r.thumb}" alt="" style="width:42%;border-radius:8px;border:1px solid var(--line)">
+      <div class="small muted grow">Found: ${r.found.length ? esc(r.found.join(', ')) : 'nothing'}.<br>Stars and ISO-8 aren't readable from this screen. They keep their current values.</div></div>
+    <label class="f">Character${r.name && !target ? ` <span class="muted">· matched "${esc(r.rawName)}" (${Math.round(r.nameScore * 100)}%)</span>` : ''}</label>
+    <select id="s-name">
+      ${!nameSel ? `<option value="" selected>— pick character —</option>` : ''}
+      ${names.map(n => `<option ${n === nameSel ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+      <option value="__new">＋ New character…</option></select>
+    <input type="text" id="s-newname" placeholder="New character name" value="${esc(newName)}" style="margin-top:6px;display:none">
+    <div class="grid2">
+      ${field('power', 'In-game power', r.power)}${field('level', 'Level', r.level)}
+      ${field('gear', 'Gear tier', r.gear)}<div><label class="f">Role${r.role ? '' : ' <span class="muted">· not found</span>'}</label>
+        <select id="s-role"><option value="">keep current</option>${ROLES.map(x => `<option ${x === r.role ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      ${field('basic', 'Basic', ab.basic)}${field('special', 'Special', ab.special)}
+      ${field('ultimate', 'Ultimate', ab.ultimate)}${field('passive', 'Passive', ab.passive)}
+    </div>
+    <label class="f">Traits to add${r.traits ? '' : ' <span class="muted">· not found</span>'}</label>
+    <input type="text" id="s-traits" value="${esc((r.traits || []).join(', '))}">
+    <div class="btns"><button class="btn primary grow" data-act="scanSave">${scanQueue.length ? 'Save & next' : 'Save'}</button>
+      <button class="btn" data-act="scanNext">${scanQueue.length ? 'Skip' : 'Cancel'}</button></div>`);
+  const sel = $('#s-name'), nn = $('#s-newname');
+  sel.addEventListener('change', () => { nn.style.display = sel.value === '__new' ? '' : 'none'; });
+}
+
+ACTIONS.scanSave = () => {
+  const sel = $('#s-name').value;
+  const name = sel === '__new' ? $('#s-newname').value.trim() : sel;
+  if (!name) return toast('Pick which character this is');
+  const traits = $('#s-traits').value.split(',').map(s => s.trim()).filter(Boolean);
+  const c = ensureChar(state, name, traits);
+  const v = (k) => { const x = $('#s-' + k).value; return x === '' ? null : num(x); };
+  c.owned = true;
+  for (const k of ['power', 'level', 'gear']) if (v(k) !== null) c[k] = v(k);
+  for (const k of ['basic', 'special', 'ultimate', 'passive']) if (v(k) !== null) c.abilities = { ...c.abilities, [k]: v(k) };
+  const role = $('#s-role').value; if (role) c.role = role;
+  // the game's caps move over time: never let a real value exceed our caps
+  if (c.level > state.caps.level) state.caps.level = c.level;
+  if (c.gear > state.caps.gear) state.caps.gear = c.gear;
+  const maxAb = Math.max(...Object.values(c.abilities)); if (maxAb > state.caps.ability) state.caps.ability = maxAb;
+  persist(); simRosterChanged();
+  toast(`${c.name} saved`);
+  nextScan();
+};
 
 /* ------------------------------ sheet ------------------------------ */
 function sheet(html) {
