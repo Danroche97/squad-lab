@@ -295,3 +295,18 @@ test('character-specific mechanics: mind control, summons, misses, Infinity Ston
   const summoner = ['s1', 's2', 's3'].map(id => mk(id, 'Attack primary target for 200% Damage.\nSummon 2 Mirror Images'));
   const r = fight(summoner, plain('c'), rng32(5), new Map()); assert.ok(r.actions > 0);
 });
+
+test('list headers with bullets, value ranges, Stealth Mode stats, summoned targets', () => {
+  const T = ['Cabal', 'X-Men', 'Symbiote'];
+  const P = (l, k = 'passive') => { const p = parseAbility(l, T, k); assert.equal(p.unread.length, 0, l); return p.steps; };
+  assert.equal(P('Attack all enemies for 350% Piercing + flip all the following positive effects to negative effects:\n> Deflect\n> Minor Deflect\n> Speed Up', 'ultimate')[0].ops.filter(o => o.op === 'flipFx').length, 3);
+  assert.equal(P('Summon 2 Ultron Minions\nPossible Summons:\n> Ultron Incinerator\n> Ultron Accelerator', 'special').length, 2);
+  assert.deepEqual(P('On Spawn and On Turn, gain +1 Charged, up to a maximum of 50, for the following:\n> For each CABAL ally.').map(s => s.when), ['battleStart', 'turnStart']);
+  assert.deepEqual(P('Attack primary target for 200% damage.\nGain one of the following:\n> Counter\n> Offense Up\n> Speed Up', 'basic')[1].ops[0].list, ['Counter', 'Offense Up', 'Speed Up']);
+  assert.equal(P('Attack all enemies for 300%-400% damage + apply Heal Block.', 'ultimate')[0].ops[0].pct, 350);
+  assert.equal(P('Attack primary target for 180% damage + apply 1-2 random negative effects.', 'basic')[0].ops[1].n, 2);
+  const sm = P('While in Stealth Mode, Gain +20% Dodge Chance.')[0];
+  assert.equal(sm.ops[0].op, 'aura'); assert.equal(sm.ops[0].effect, 'Stealth Mode');
+  assert.equal(P('Apply Offense Up, Defense Up, and Deathproof to summoned S.H.I.E.L.D. Troopers.', 'special')[0].ops[0].summoned, true);
+  assert.equal(P('Ensure all but 1 Charged'.replace('Ensure', 'On Spawn, clear'))[0].ops[0].keep, 1);
+});

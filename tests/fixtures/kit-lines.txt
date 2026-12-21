@@ -793,3 +793,94 @@ Each target has 3 random negative effects prolonged by duration of 1
 If Blob is an ally: Attack primary and secondary targets for 250% damage instead with unlimited range.
 If Blob is an ally: Enemies with Immunity are attacked for 500% damage instead.
 If Blob is an ally: Enemies with Safeguard are attacked with Piercing instead.
+Possible Summons: Ultron Incinerator
+On ally Viv Vision Ability Block, clear all negative effects on that character.
+Clear all Battlefield Effects on the allied side.
+If this character has Eternal Saga, reduce all Deathproof.
+Maximum of 2 Bonus Attacks.
+Gain Anti-Sound Mode and clear Stealth Mode.
+Gain Stealth Mode and clear Anti-Sound Mode.
+While in Anti-Sound Mode, Lower the Armor of enemies by 20%.
+While in Stealth Mode, Gain +20% Dodge Chance.
+Attack all enemies for 350% Piercing + flip all the following positive effects to negative effects: Deflect, Minor Deflect, Speed Up, and Defense Up.
+On Spawn and On Turn, gain +1 Charged, up to a maximum of 50, for the following: For each ally with a different Class (BLASTER, BRAWLER, CONTROLLER, PROTECTOR, SUPPORT).
+On Spawn and On Turn, gain +1 Charged, up to a maximum of 50, for the following: For each CABAL ally.
+If this character has 2 or more X-MEN allies, or an Omega Red (Phoenix Force) ally, attack primary target for 320% damage.
+Pull all enemies up to 2 spaces toward the primary target.
+On Spawn: If Kestrel (Zombie) is an ally, summon an additional Undead Asgardian + apply Taunt to all Undead Asgardian allies.
+If this character or any ally has Stealth, 50% chance to transfer 2 positive effects, excluding Taunt, on primary target to self.
+Lower Crit Chance for all enemies by 10%.
+Lower the chance to assist on non-attack abilities for all enemies by 10% per WINTER GUARD ally, up to a maximum of 40%.
+If Charged attack for 340%, instead
+When an enemy becomes Empowered, Barrier self for 20% of this character's Max Health and gain Taunt.
+On Turn, craft a random Invention this character doesn't have: Rifle Upgrade: On Attack, apply +1 Vulnerable.
+On Turn, craft a random Invention this character doesn't have: Shoulder Cannon: On X-MEN ally Turn End, attack lowest Health enemy for 200% Piercing.
+On Turn, craft a random Invention this character doesn't have: Targeting Reticle: Gain +25% Crit Chance for self and all X-MEN allies.
+Called ally attacks for -50% Damage.
+While this character has Deflect or Minor Deflect, lower the Counterattack chance of all enemies by 100%.
+On Turn, apply Regeneration + 1-2 random positive effects to the 2 most injured HYDRA allies.
+If this character does not have Blind, reduce enemy Assist Chance by 50%.
+Gain +10% Damage if this character has any SKILL enemies.
+On Death of any Character, heal all SYMBIOTE allies for 5% of this character's Max Health + apply Speed Up.
+If this character has 3 or more SYMBIOTE allies, apply -30% Resistance to all enemies.
+Enemies with Barrier cannot gain Immunity.
+Gain +100% Crit Chance on any target that has a negative effect.
+Attack all enemies for 300%-400% damage + apply Heal Block.
+Gain +70%-150% Focus for this attack.
+This character cannot Block.
+On any character's turn, if this character has Deflect or Minor Deflect, flip them to Offense Up + fill Speed Bar by 20%.
+Attack primary target for 250% damage + 20% additional damage per negative on primary target.
+Gain +25% Extra Crit Chance if the primary target has any positive effects.
+Attack all enemies for 260% damage + 50% additional damage per positive effect from the primary target + Reduce Speed Bar of all enemies by 5%.
+If this character has 4 or more HEROES FOR HIRE allies, apply +1 Charged to Misty Knight and Colleen Wing on Spawn of their initial match
+If the primary target has Deathproof: Each attack deals an additional 50% damage
+Attack primary target for 180% damage + apply 1-2 random negative effects.
+50% chance to apply Blind to up to 4 additional random targets.
+If this character has 4 or more MYSTIC allies, always apply Blind for 2 turns to 4 additional random targets instead.
+On Death of any Character: If the character that died was a MYSTIC character, heal self and the most injured MYSTIC ally for 15% of this character's Max Health instead.
+On Death of any Character: If the character that died was a MYSTIC character, generate 2 Ability Energy for self.
+If no targets have Stealth, attack primary target instead for 300% damage.
+Attacks deal 50% additional damage per positive effect on the target.
+This attack deals double damage to summoned characters.
+When this character performs a Counterattack or Assist, she applies Defense Down for 1 turn + Slow for 2 turns.
+Generate 1 ability energy on each Crit
+Energy is granted to non-summoned adjacent allies.
+Gain a positive effect for 2 turns.
+Apply Defense Up, 2 Deathproof, and Taunt for 2 turns to summoned agents.
+Possible Summons: S.H.I.E.L.D. Operative + Nick Fury gains Speed Up
+On Spawn: Fill Speed Bar for self by +10% + 10% per INVADER ally.
+Each target has 3 negative effects prolonged by duration of 1 + 50% chance to apply Bleed to each target.
+On successful dodge by a SECRET WARRIOR ally, Barrier that ally for 5% of this character's Max Health.
+Damage is increased by an amount equal to this character's total Crit Chance.
+This Clone scales with Mister Sinister's stats instead of the primary target.
+On turn, Heal 15% of Max Health + 5% of Max Health per MARAUDERS or Emma Frost ally
+On Emma Frost or MARAUDERS ally's turn, if this character's Health is greater than 50%, redistribute 10% Health from this character to that ally.
+When this character performs an ISO-8 attack, Counterattack, or an Assist, the attack does no additional effects besides damage.
+On Spawn, clear all but 1 Charged on self
+If Charged this attack cannot be Blocked
+Mind Control 2 adjacent enemies to attack the primary target
+While 5 enemies have Speed Up, self and all allies gain +20% Crit Chance and +30% Crit Damage.
+Summon 1 RAVAGER ally + 60% chance to summon a second RAVAGER ally.
+Possible Summons: Ravager Boomer
+Chain to all enemies for 190% Piercing
+On Turn, choose 1 random enemy
+If they have a positive effect, copy the positive effect to self
+Clear the positive effect from the enemy.
+On Turn, if Charged, attack all non-MINION enemies for 200% damage and all MINION enemies for 300% damage
+Apply Offense Up, Defense Up, and Deathproof to summoned S.H.I.E.L.D. Troopers.
+Gain assist from all S.H.I.E.L.D. Trooper allies.
+Clear 1-2 positive effect from each target.
+On Spawn, 50% chance to: DEATH SEED allies gain Evade + Counter + Deflect.
+If Charged, then in addition, Stun the target
+If Drax is an ally, 75% chance to apply Deflect to Drax.
+Redistribute Health between self and lowest health ally evenly + heal self and that ally for 1,500.
+75% chance to clear 1-2 positive effects from primary target.
+This ability cannot target summoned allies.
+Attack primary target for 170% Piercing damage + apply 1-2 random negative effects.
+If this character is not at full energy: This attack does 50% more Damage.
+If this character is not at full energy: Apply 1-2 random negative effects for 2 turns instead.
+Redistribute your total squad health evenly.
+If Quicksilver or Vision is an ally, this attack deals double damage to all enemies.
+When an enemy attacks a Quicksilver or a Vision ally, attack that enemy for 125% damage.
+If an enemy has Slow, they take 300% damage instead.
+Mind Control the primary target to attack the most injured enemy.
