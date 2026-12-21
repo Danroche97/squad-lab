@@ -139,6 +139,21 @@ export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}, portr
   });
 }
 
+// One character's kit at its current ability levels: { basic: { name, text, start, cost }, ... }.
+export function kitAt(kit, c) {
+  if (!kit) return null;
+  const out = {};
+  for (const k of ['basic', 'special', 'ultimate', 'passive']) {
+    const a = kit[k]; if (!a || !a.levels) continue;
+    const lv = Object.keys(a.levels).map(Number).filter(x => x > 0).sort((x, y) => x - y);
+    if (!lv.length) continue;
+    const want = Math.max(1, Number(c[k]) || 1);
+    const at = a.levels[lv.filter(x => x <= want).pop() ?? lv[0]];
+    out[k] = { name: a.name || k, text: at.description || '', start: at.startEnergy, cost: at.costEnergy };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 // Returns { roster } ready for importRosterJSON.
 export async function fetchRoster(api) {
   if (!api.token) throw new Error('Not connected. Tap Log in first (or paste an access token).');
@@ -159,5 +174,15 @@ export async function fetchRoster(api) {
     } catch { /* names will fall back to ids */ }
   }
   // locked characters have no level; only owned ones go into the roster
-  return { roster: { data: roster.filter(c => c.owned) }, nameLookup: {} };
+  const mine = roster.filter(c => c.owned);
+  // ability kits (move text + energy) at each character's current ability levels
+  let kitNote = '';
+  try {
+    const cat = await getAll(api, '/game/v1/characters?abilityKits=full&traitFormat=id&itemFormat=id&lang=en&urls=none&status=playable', 25);
+    const byId = new Map((cat.data || []).map(ch => [ch.id, ch.abilityKit]));
+    let n = 0;
+    for (const c of mine) { const k = kitAt(byId.get(c.id), c); if (k) { c.kit = k; n++; } }
+    kitNote = `${n} move sets`;
+  } catch (e) { kitNote = 'moves not loaded (' + e.message + ')'; }
+  return { roster: { data: mine }, nameLookup: {}, kitNote };
 }

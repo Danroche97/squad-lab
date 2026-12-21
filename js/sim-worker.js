@@ -1,6 +1,6 @@
 // Background simulation worker. Runs only while the app is open; the app
 // saves progress so it picks up where it left off next time.
-import { Tournament, matchup, breakeven, synergyTable } from './sim.js';
+import { Tournament, matchup, breakeven, synergyTable, setKnownTraits } from './sim.js';
 
 let T = null, running = false, delay = 15, batch = 150, timer = null, last = 0, lastFights = 0, rate = 0;
 
@@ -37,6 +37,7 @@ onmessage = (e) => {
   } else if (m.cmd === 'save') {
     if (T) postMessage({ type: 'saved', data: T.save() });
   } else if (m.cmd === 'matchup') {
+    setKnownTraits([...m.A, ...m.B].flatMap(c => c.traits || []).concat(m.teams.map(t => t.name)));
     const syn = synergyTable(m.teams);
     const wr = matchup(m.A, m.B, syn, { n: m.n || 1000, seed: Date.now() % 1e9 });
     const be = breakeven(m.A, m.B, syn, { n: 300 });

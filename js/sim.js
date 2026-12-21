@@ -12,9 +12,13 @@
 // characters with lots of synergy vs two strong ones with none" gets decided
 // by the fights, not by a formula.
 //
-// WHAT THIS IS NOT: real character kits. Scopely doesn't publish them as
-// data. The sim answers "given power, roles and synergy, what wins?" — and
-// the battle log (real fights) remains the ground truth to check it against.
+// REAL KITS: characters synced from the official API carry their ability
+// text. kits.js translates it into actions (attacks, effects, heals, speed bar,
+// assists, trait conditions) and those characters fight with their real moves,
+// with energy costs from the API. Lines it can't read are skipped (and listed
+// in the app). Characters without synced kits use a generic kit for their role.
+// The battle log (real fights) remains the ground truth to check it against.
+import { parseKit, isPositive } from './kits.js';
 
 export function rng32(seed) {
   let a = seed >>> 0;
@@ -44,6 +48,9 @@ export const SIM = {
   tmShare: 150,        // turn meter (of 1000) given to teammates × synergy on special/ult
   crit: 0.25, critMult: 1.75, dodge: 0.12, spread: 0.6, spdJitter: 0.2, startTM: 600, defUp: 0.3, offUp: 0.25,
   maxActions: 400,
+  // effects (MSF-like values) used by real kits
+  fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.25, fxBleed: 0.04, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.25,
+  kitPct: 300,         // a 300% attack hits as hard as a generic basic
   form: 0.3,           // per-fight random effectiveness (σ of log-normal): stands in for AI choices,
                        // counters and kit details the sim can't see. Bigger = more upsets.
 };
@@ -63,6 +70,16 @@ export function synergyTable(teams) {
 }
 const gauss = (rnd) => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const pairKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+const FLIP_FX = { 'Offense Up': 'Offense Down', 'Defense Up': 'Defense Down', 'Speed Up': 'Slow', Regeneration: 'Bleed', Deflect: 'Vulnerable', Evade: 'Blind', Immunity: 'Disrupted' };
+
+let KNOWN = [];
+/** Trait names the kit reader should recognise in conditions ("If an X ally..."). */
+export function setKnownTraits(list) { KNOWN = [...new Set(list)].filter(Boolean); }
+function kitOf(c) {
+  if (!c.kit) return null;
+  if (c._pk === undefined) c._pk = parseKit(c.kit, KNOWN.length ? KNOWN : (c.traits || []));
+  return c._pk && c._pk.basic && c._pk.basic.steps.length ? c._pk : null;
+}
 
 function mkUnit(c, side, rnd, scale = 1) {
   const r = ROLE[c.role] || ROLE.Brawler;
@@ -70,8 +87,12 @@ function mkUnit(c, side, rnd, scale = 1) {
   const maxHp = Math.max(1, p * r.hp * SIM.hpPerPower);
   const form = Math.exp(SIM.form * gauss(rnd));
   return { id: c.id, name: c.name, side, role: ROLE[c.role] ? c.role : 'Brawler', maxHp, hp: maxHp, atk: p * r.atk * form,
-    spd: r.spd * (1 - SIM.spdJitter / 2 + SIM.spdJitter * rnd()), tm: rnd() * SIM.startTM, cdS: 0, cdU: 2, defUp: 0, offUp: 0, taunt: 0, alive: true, syn: [] };
+    spd: r.spd * (1 - SIM.spdJitter / 2 + SIM.spdJitter * rnd()), tm: rnd() * SIM.startTM, cdS: 0, cdU: 2, defUp: 0, offUp: 0, taunt: 0, alive: true, syn: [],
+    traits: new Set(c.traits || []), kit: kitOf(c), fx: new Map(), barrier: 0,
+    en: { special: 0, ultimate: 0 } };
 }
+const has = (u, e) => (u.fx.get(e) || 0) > 0;
+const take = (u, e) => { const v = u.fx.get(e) || 0; if (v <= 1) u.fx.delete(e); else u.fx.set(e, v - 1); };
 
 /**
  * One fight. A and B are arrays of { id, name, strength, role }.
@@ -84,15 +105,36 @@ export function fight(A, B, rnd, syn, opts = {}) {
   }
   const alive = (side) => units.filter(u => u.alive && u.side === side);
   const amp = (u) => { let a = 1; for (const { ally, s } of u.syn) if (ally.alive) a += SIM.ampPerAlly * s; return a; };
-  const hit = (u, t, mult) => {
-    if (!t.alive || rnd() < SIM.dodge) return;
-    let d = u.atk * mult * amp(u) * (u.offUp ? 1 + SIM.offUp : 1) * (t.defUp ? 1 - SIM.defUp : 1) * (1 - SIM.spread / 2 + SIM.spread * rnd());
-    if (rnd() < SIM.crit) d *= SIM.critMult;
+  const hit = (u, t, mult, pierce = false, canCounter = true) => {
+    if (!t.alive || !u.alive) return false;
+    if (has(u, 'Blind')) { take(u, 'Blind'); return false; }
+    if (has(t, 'Evade') && !pierce) { take(t, 'Evade'); return false; }
+    if (rnd() < SIM.dodge) return false;
+    let d = u.atk * mult * (u.kit ? 1 : amp(u)) * (u.offUp ? 1 + SIM.offUp : 1) * (t.defUp ? 1 - SIM.defUp : 1) * (1 - SIM.spread / 2 + SIM.spread * rnd());
+    if (has(u, 'Offense Up')) d *= 1 + SIM.fxOffUp;
+    if (has(u, 'Offense Down')) d *= 1 - SIM.fxOffDown;
+    if (has(t, 'Defense Up') && !pierce) d *= 1 - SIM.fxDefUp;
+    if (has(t, 'Defense Down')) d *= 1 + SIM.fxDefDown;
+    if (has(t, 'Vulnerable')) d *= 1 + SIM.fxVuln;
+    if (has(t, 'Deflect') && !pierce) { d *= 1 - SIM.fxDeflect; take(t, 'Deflect'); }
+    const crit = rnd() < SIM.crit; if (crit) d *= SIM.critMult;
+    if (t.barrier > 0) { const a = Math.min(t.barrier, d); t.barrier -= a; d -= a; }
     t.hp -= d;
-    if (t.hp <= 0) { t.hp = 0; t.alive = false; }
+    if (t.hp <= 0) {
+      if (has(t, 'Deathproof')) { take(t, 'Deathproof'); t.hp = 1; }
+      else { t.hp = 0; t.alive = false; }
+    }
+    if (canCounter && t.alive && has(t, 'Counter')) { take(t, 'Counter'); basic(t, u, false); }
+    return crit;
+  };
+  // a character's basic attack (used for counters and assists)
+  const basic = (u, t, canCounter = true) => {
+    const b = u.kit?.basic.steps.flatMap(st => st.cond ? [] : st.ops).find(o => o.op === 'attack');
+    hit(u, t, b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1, b?.pierce, canCounter);
   };
   const pickTarget = (u, foes) => {
-    const taunters = foes.filter(f => f.taunt > 0);
+    const seen = foes.filter(f => !has(f, 'Stealth') || has(f, 'Taunt')); if (seen.length) foes = seen;
+    const taunters = foes.filter(f => f.taunt > 0 || has(f, 'Taunt'));
     if (taunters.length && rnd() < 0.8) return taunters[(rnd() * taunters.length) | 0];
     if ((u.role === 'Blaster' || u.role === 'Controller') && rnd() < 0.5) return foes.reduce((a, b) => (b.hp < a.hp ? b : a));
     return foes[(rnd() * foes.length) | 0];
@@ -102,16 +144,122 @@ export function fight(A, B, rnd, syn, opts = {}) {
   };
   const shareTM = (u) => { for (const { ally, s } of u.syn) if (ally.alive) ally.tm += SIM.tmShare * s; };
 
+  const sideOf = (u) => ({ allies: alive(u.side), foes: alive(1 - u.side) });
+  const condOK = (c, u, primary) => {
+    if (!c) return 1;
+    const { allies, foes } = sideOf(u);
+    switch (c.k) {
+      case 'self': return u.traits.has(c.trait) ? 1 : 0;
+      case 'target': return primary?.traits.has(c.trait) ? 1 : 0;
+      case 'targetHas': return primary && has(primary, c.effect) ? 1 : 0;
+      case 'ally': return allies.filter(a => a !== u && a.traits.has(c.trait)).length >= (c.min || 1) ? 1 : 0;
+      case 'forEach': {
+        const pool = c.who === 'enemy' ? foes : allies.filter(a => a !== u);
+        return Math.min(4, c.trait ? pool.filter(a => a.traits.has(c.trait)).length : pool.length);
+      }
+      default: return 0;
+    }
+  };
+  const resolve = (code, u, primary) => {
+    const { allies, foes } = sideOf(u);
+    const others = foes.filter(f => f !== primary);
+    switch (code) {
+      case 'self': return [u];
+      case 'allies': return allies;
+      case 'otherAllies': return allies.filter(a => a !== u);
+      case 'injuredAlly': return allies.length ? [allies.reduce((a, b) => (b.hp / b.maxHp < a.hp / a.maxHp ? b : a))] : [];
+      case 'enemies': return foes;
+      case 'randomEnemy': return foes.length ? [foes[(rnd() * foes.length) | 0]] : [];
+      case 'adjacent': return others.slice(0, 2);
+      case 'primaryAdj': return primary ? [primary, ...others.slice(0, 2)] : others.slice(0, 2);
+      default: return primary && primary.alive ? [primary] : [];
+    }
+  };
+  const addFx = (t, e, k) => {
+    if (!t.alive) return;
+    if (!isPositive(e) && has(t, 'Immunity')) { take(t, 'Immunity'); return; }
+    if (isPositive(e) && has(t, 'Disrupted')) return;
+    t.fx.set(e, Math.min(e === 'Bleed' ? 10 : 5, (t.fx.get(e) || 0) + k));
+  };
+  const runOps = (u, ops, primary, st) => {
+    for (const o of ops) {
+      switch (o.op) {
+        case 'attack': for (const t of resolve(o.to, u, primary)) for (let h = 0; h < (o.hits || 1); h++) if (hit(u, t, o.pct / SIM.kitPct, o.pierce)) st.crit = true; break;
+        case 'apply': for (const t of resolve(o.to, u, primary)) addFx(t, o.effect, o.count || 1); break;
+        case 'heal': for (const t of resolve(o.to, u, primary)) if (t.alive && !has(t, 'Heal Block')) t.hp = Math.min(t.maxHp, t.hp + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
+        case 'barrier': for (const t of resolve(o.to, u, primary)) if (t.alive) t.barrier = Math.min(t.maxHp, t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
+        case 'tm': for (const t of resolve(o.to, u, primary)) t.tm = Math.max(0, Math.min(1000, t.tm + o.pct * 10)); break;
+        case 'flip': for (const t of resolve(o.to, u, primary)) {
+          let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isPositive(e)) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; }
+        } break;
+        case 'clear': for (const t of resolve(o.to, u, primary)) {
+          let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (isPositive(e) === (o.kind === 'pos')) { t.fx.delete(e); k--; } }
+          if (o.kind === 'pos') t.barrier = 0;
+        } break;
+        case 'assist': {
+          const { allies } = sideOf(u);
+          const cand = allies.filter(a => a !== u && (!o.trait || a.traits.has(o.trait)));
+          for (let i = 0; i < o.n && cand.length && primary?.alive; i++) basic(cand.splice((rnd() * cand.length) | 0, 1)[0], primary);
+        } break;
+        case 'revive': {
+          const dead = units.filter(x => x.side === u.side && !x.alive);
+          if (dead.length) { const d = dead[(rnd() * dead.length) | 0]; d.alive = true; d.hp = d.maxHp * o.pct / 100; d.fx.clear(); d.tm = 0; }
+        } break;
+      }
+    }
+  };
+  const runSteps = (u, ab, when, primary) => {
+    const st = { crit: false };
+    for (const step of ab.steps) {
+      if (step.when !== when) continue;
+      if (step.cond?.k === 'crit') { if (st.crit) runOps(u, step.ops, primary, st); continue; }
+      const times = condOK(step.cond, u, primary);
+      for (let i = 0; i < times; i++) runOps(u, step.ops, primary, st);
+    }
+  };
+  const kitTurn = (u) => {
+    const { foes } = sideOf(u);
+    if (!foes.length) return;
+    const K = u.kit;
+    if (K.passive) runSteps(u, K.passive, 'turnStart', null);
+    if (!u.alive) return;
+    const primary = pickTarget(u, alive(1 - u.side));
+    let ab = 'basic';
+    if (!has(u, 'Ability Block') && !has(u, 'Silence')) {
+      if (K.ultimate && u.en.ultimate >= K.ultimate.cost) ab = 'ultimate';
+      else if (K.special && u.en.special >= K.special.cost) ab = 'special';
+    }
+    runSteps(u, K[ab], 'use', primary);
+    if (ab !== 'basic') u.en[ab] = 0;
+    for (const k of ['special', 'ultimate']) if (k !== ab) u.en[k]++;
+    tickDown(u);
+  };
+  // effects that last N turns tick down at the end of the owner's turn
+  const TIMED = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Vulnerable', 'Immunity', 'Silence', 'Exposed', 'Trauma'];
+  const tickDown = (u) => { if (u.fx.size) for (const e of TIMED) if (u.fx.has(e)) take(u, e); };
+  // battle start: starting energy and "on spawn" passives
+  for (const u of units) if (u.kit) {
+    u.en.special = u.kit.special?.start ?? 0; u.en.ultimate = u.kit.ultimate?.start ?? 0;
+    if (u.kit.passive) runSteps(u, u.kit.passive, 'battleStart', null);
+  }
+
   let actions = 0;
   while (actions < SIM.maxActions) {
     const a0 = alive(0), a1 = alive(1);
     if (!a0.length || !a1.length) break;
     // speed bar: advance to the next unit reaching 1000 turn meter
     let actor = null, dt = Infinity;
-    for (const u of units) if (u.alive) { const t = Math.max(0, 1000 - u.tm) / u.spd; if (t < dt) { dt = t; actor = u; } }
-    for (const u of units) if (u.alive) u.tm += u.spd * dt;
+    const spd = (u) => u.spd * (has(u, 'Speed Up') ? 1 + SIM.fxSpeed : 1) * (has(u, 'Slow') ? 1 - SIM.fxSpeed : 1);
+    for (const u of units) if (u.alive) { const t = Math.max(0, 1000 - u.tm) / spd(u); if (t < dt) { dt = t; actor = u; } }
+    for (const u of units) if (u.alive) u.tm += spd(u) * dt;
     actor.tm = 0;
     actions++;
+    // start of turn: bleed and regeneration tick, stun skips the turn
+    const bl = actor.fx.get('Bleed') || 0;
+    if (bl) { actor.hp -= actor.maxHp * SIM.fxBleed * bl; take(actor, 'Bleed'); if (actor.hp <= 0) { actor.hp = 0; actor.alive = false; continue; } }
+    if (has(actor, 'Regeneration') && !has(actor, 'Heal Block')) { actor.hp = Math.min(actor.maxHp, actor.hp + actor.maxHp * SIM.fxRegen); take(actor, 'Regeneration'); }
+    if (has(actor, 'Stun')) { take(actor, 'Stun'); continue; }
+    if (actor.kit) { kitTurn(actor); continue; }
     if (actor.cdS) actor.cdS--; if (actor.cdU) actor.cdU--;
     if (actor.defUp) actor.defUp--; if (actor.offUp) actor.offUp--; if (actor.taunt) actor.taunt--;
     const allies = actor.side ? a1 : a0, foes = actor.side ? a0 : a1;
@@ -137,6 +285,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       hit(actor, t, 1.0);
       assists(actor, t);
     }
+    tickDown(actor);
   }
   const a0 = alive(0), a1 = alive(1);
   if (!a1.length && a0.length) return { winner: 0, actions };
@@ -186,6 +335,7 @@ export class Tournament {
   constructor({ chars, teams, seed = Date.now() % 1e9, poolSize = 64, setSize = 8 }) {
     this.setSize = setSize;
     this.chars = chars.filter(c => c.strength > 0);
+    setKnownTraits([...chars.flatMap(c => c.traits || []), ...teams.map(t => t.name)]);
     this.byId = new Map(this.chars.map(c => [c.id, c]));
     this.teams = teams;
     this.syn = synergyTable(teams);

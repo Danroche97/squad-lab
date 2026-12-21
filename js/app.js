@@ -4,6 +4,7 @@ import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fi
 import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
 import { startLogin, finishLogin, fetchRoster, redirectUri } from './api.js';
 import { ROLES } from './sim.js';
+import { parseKit } from './kits.js';
 import { scanScreenshot } from './ocr.js';
 import { expandTraits, findTraitIssues, renameTrait, dropTrait } from './traits.js';
 
@@ -15,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 18; // bump with sw.js VERSION
+const APP_VERSION = 19; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -232,7 +233,8 @@ function openChar(id) {
     ${c.owned ? `<h3>Value of next upgrades</h3><div class="list">${(recommendUpgrades(state, { topTeams: 40, limit: 1000 }).filter(r => r.id === c.id).slice(0, 8).map(r =>
       `<div class="item" data-act="applyUp" data-id="${c.id}" data-k="${r.key}"><span class="grow">${esc(r.label)} <span class="small muted">· tap when done</span></span><span class="pill">${r.value.toFixed(1)}</span></div>`).join('')) || '<p class="small muted">Not in any of your top teams.</p>'}</div>` : ''}
     <div class="btns"><button class="btn primary grow" data-act="saveChar" data-id="${c.id}">Save</button>
-      <button class="btn danger" data-act="delChar" data-id="${c.id}">Delete</button></div>`);
+      <button class="btn danger" data-act="delChar" data-id="${c.id}">Delete</button></div>
+    ${movesHTML(c)}`);
 }
 ACTIONS.saveChar = (el) => {
   const c = state.chars.find(x => x.id === el.dataset.id);
@@ -346,9 +348,9 @@ ACTIONS.login = async () => { try { await startLogin(state.api); } catch (e) { t
 ACTIONS.sync = async () => {
   try {
     toast('Syncing…');
-    const { roster, nameLookup } = await fetchRoster(state.api);
+    const { roster, nameLookup, kitNote } = await fetchRoster(state.api);
     const r = importRosterJSON(state, roster, nameLookup);
-    persist(); simRosterChanged(); render(); toast(`Synced ${r.n} characters`);
+    persist(); simRosterChanged(); render(); toast(`Synced ${r.n} characters${kitNote ? ' · ' + kitNote : ''}`);
   } catch (e) { toast('Sync failed: ' + e.message); }
 };
 
@@ -414,6 +416,43 @@ ACTIONS.cap = (el) => { state.caps[el.dataset.k] = num(el.value); persist(); };
 ACTIONS.cost = (el) => { state.costs[el.dataset.k] = { ...state.costs[el.dataset.k], [el.dataset.p]: num(el.value) }; persist(); };
 ACTIONS.reset = () => { if (!confirm('Erase roster, teams and settings on this device? (Connect account settings are kept.)')) return; const api = state.api; state = freshState(); state.api = api; persist(); render(); };
 
+/* ------------------------------ Moves ------------------------------ */
+const ABIL = { basic: 'Basic', special: 'Special', ultimate: 'Ultimate', passive: 'Passive' };
+function kitTraits() { return [...new Set([...state.chars.flatMap(c => expandTraits(c.traits || [], state.traitRules).all), ...allTeams(state).map(t => t.name)])]; }
+const opText = (o) => ({
+  attack: () => `hit ${o.to} ${o.pct}%${o.pierce ? ' piercing' : ''}${o.hits > 1 ? ' ×' + o.hits : ''}`,
+  apply: () => `${o.count > 1 ? o.count + ' ' : ''}${o.effect} → ${o.to}`, heal: () => `heal ${o.to} ${o.pct}%`, barrier: () => `barrier ${o.to} ${o.pct}%`,
+  tm: () => `speed bar ${o.to} ${o.pct > 0 ? '+' : ''}${o.pct}%`, flip: () => `flip ${o.n === 99 ? 'all' : o.n} positive on ${o.to}`,
+  clear: () => `clear ${o.n === 99 ? 'all' : o.n} ${o.kind === 'pos' ? 'positive' : 'negative'} on ${o.to}`,
+  assist: () => `call ${o.trait ? o.trait + ' ' : ''}assist`, revive: () => `revive ${o.pct}%`,
+}[o.op] || (() => o.op))();
+const condText = (c) => !c ? '' : ({ crit: 'on crit: ', self: `if self is ${c.trait}: `, target: `if target is ${c.trait}: `, targetHas: `if target has ${c.effect}: `,
+  ally: `if ${c.min > 1 ? c.min + '+ ' : ''}${c.trait} ally: `, forEach: `per ${c.trait || 'other'} ${c.who}: ` }[c.k] || '');
+function movesHTML(c) {
+  if (!c.kit) return `<h3>Moves</h3><p class="small muted">Not loaded. Moves come from <b>Sync roster</b> (More → Connect account). Until then this character fights with a generic ${esc(c.role || 'Brawler')} kit in the simulator.</p>`;
+  const k = parseKit(c.kit, kitTraits());
+  return `<h3>Moves <span class="tag">${Math.round(k.coverage * 100)}% understood</span></h3>` + ['basic', 'special', 'ultimate', 'passive'].filter(a => k[a]).map(a => {
+    const A = k[a], raw = c.kit[a];
+    return `<details class="move"><summary><b>${ABIL[a]}</b> · ${esc(raw.name)}${a !== 'basic' && a !== 'passive' && raw.cost != null ? ` <span class="muted small">(${raw.cost} energy)</span>` : ''}</summary>
+      <p class="small" style="white-space:pre-line">${esc(raw.text)}</p>
+      ${A.steps.length ? `<p class="small"><b>Sim does:</b><br>${A.steps.map(st => `${st.when === 'battleStart' ? 'battle start: ' : st.when === 'turnStart' && a === 'passive' ? '' : ''}${esc(condText(st.cond))}${st.ops.map(o => esc(opText(o))).join(', ')}`).join('<br>')}</p>` : ''}
+      ${A.unread.length ? `<p class="small muted"><b>Not understood (skipped):</b><br>${A.unread.map(esc).join('<br>')}</p>` : ''}
+      ${A.skipped.length ? `<p class="small muted">Game-mode only (skipped): ${A.skipped.length} line${A.skipped.length > 1 ? 's' : ''}</p>` : ''}</details>`;
+  }).join('');
+}
+function kitStats() {
+  const withKit = owned().filter(c => c.kit); if (!withKit.length) return null;
+  const T = kitTraits(); let read = 0, total = 0; const unread = [];
+  for (const c of withKit) { const k = parseKit(c.kit, T); for (const a of ['basic', 'special', 'ultimate', 'passive']) if (k[a]) { read += k[a].steps.length; total += k[a].steps.length + k[a].unread.length; k[a].unread.forEach(l => unread.push(`${c.name} (${a}): ${l}`)); } }
+  return { n: withKit.length, of: owned().length, coverage: total ? read / total : 0, unread };
+}
+ACTIONS.copyUnread = async () => {
+  const st = kitStats(); if (!st) return;
+  const text = st.unread.slice(0, 150).join('\n');
+  try { await navigator.clipboard.writeText(text); toast(`Copied ${Math.min(150, st.unread.length)} lines`); }
+  catch { sheet(`<h2>Lines not understood</h2><textarea style="height:50dvh">${esc(text)}</textarea>`); }
+};
+
 /* ------------------------------ Simulation ------------------------------ */
 // The worker fights lineups built from your roster against each other for as
 // long as the app is open. Nothing leaves the device; no server, no AI calls.
@@ -423,9 +462,10 @@ let simStore = (() => { try { return JSON.parse(localStorage.getItem(SIM_KEY)) |
 let labResult = null;
 
 function simInput() {
-  const chars = owned().map(c => ({ id: c.id, name: c.name, strength: strength(c, state.weights), role: c.role || 'Brawler' }));
+  const chars = owned().map(c => ({ id: c.id, name: c.name, strength: strength(c, state.weights), role: c.role || 'Brawler',
+    traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null }));
   const teams = allTeams(state).map(t => ({ id: t.id, name: t.name, coreIds: t.coreIds, altIds: t.altIds, synergy: t.synergy ?? 0.3 }));
-  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength / 1000), c.role]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
+  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength / 1000), c.role, c.kit ? Object.values(c.kit).map(a => a.text.length).join('.') : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
   let h = 0; for (let i = 0; i < hash.length; i++) h = (h * 31 + hash.charCodeAt(i)) | 0;
   return { chars, teams, hash: h };
 }
@@ -487,6 +527,10 @@ function viewSim() {
       <span class="chip" data-act="simReset">reset</span><span class="chip" data-act="simHelp">how it works</span></div>
     <p class="small muted">Your lineups fight each other nonstop while the app is open and on screen. Phones pause it when you switch away; progress is saved and resumes. "eco" is easiest on battery.</p></div>
 
+  ${(() => { const st = kitStats(); return `<div class="card"><h2>Real moves</h2>${st
+    ? `<p class="small muted">${st.n} of ${st.of} characters fight with their real moves; the simulator understands <b>${Math.round(st.coverage * 100)}%</b> of their ability lines (the rest are skipped). Tap a character in Roster to see exactly what it does with each move.</p>
+       ${st.unread.length ? `<div class="btns"><button class="btn" data-act="copyUnread">Copy lines it didn't understand</button></div>` : ''}`
+    : `<p class="small muted">No moves loaded yet: characters fight with generic role kits. Tap <b>Sync roster</b> (More → Connect account) to load everyone's real moves.</p>`}</div>`; })()}
   <div class="card"><h2>Lineups that win</h2>
     <p class="small muted">Ranked by Elo from simulated fights. <b>×N</b> = fights like a no-synergy team with N× its power (above 1 means synergy and composition are carrying it). Includes your best version of each team, pure "power stacks" (strongest 5, no synergy) as a control, and combinations the sim discovered by mutating winners.</p>
     <div class="list" id="sim-board">${top.length ? top.map(simRow).join('') : '<p class="muted">Press Start.</p>'}</div></div>
