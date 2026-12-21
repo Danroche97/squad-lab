@@ -146,10 +146,19 @@ function viewRoster() {
   const list = state.chars.filter(c => (rosterFilter === 'all' || (rosterFilter === 'owned' ? c.owned : !c.owned)) &&
     (!q || c.name.toLowerCase().includes(q) || expandTraits(c.traits, state.traitRules).all.some(t => t.toLowerCase().includes(q))));
   const w = state.weights;
+  // sort: name A→Z or power high→low by default; tapping the active option flips it
+  const sort = state.rosterSort || { by: 'name', dir: 1 };
+  const pw = new Map(list.map(c => [c.id, strength(c, w)]));
+  list.sort((a, b) => sort.by === 'power'
+    ? (pw.get(b.id) - pw.get(a.id)) * sort.dir || a.name.localeCompare(b.name)
+    : a.name.localeCompare(b.name) * sort.dir);
+  const arrow = (by) => (sort.by !== by ? '' : by === 'power' ? (sort.dir === 1 ? ' ↓' : ' ↑') : (sort.dir === 1 ? ' A–Z' : ' Z–A'));
   return `<div class="search"><input type="search" placeholder="Search name or trait" value="${esc(rosterQuery)}" data-act="rq" data-on="input">
     <div class="chips">${['owned', 'unowned', 'all'].map(f => `<span class="chip ${f === rosterFilter ? 'on' : ''}" data-act="rf" data-f="${f}">${f}</span>`).join('')}
     <span class="chip" data-act="addChar">＋ add character</span>
-    <label class="chip">📷 scan screenshots<input type="file" accept="image/*" multiple hidden data-act="scanFiles"></label></div></div>
+    <label class="chip">📷 scan screenshots<input type="file" accept="image/*" multiple hidden data-act="scanFiles"></label></div>
+    <div class="chips"><span class="small muted" style="align-self:center">Sort</span>
+      ${['name', 'power'].map(by => `<span class="chip ${sort.by === by ? 'on' : ''}" data-act="rsort" data-by="${by}">${by === 'name' ? 'Name' : 'Power'}${arrow(by)}</span>`).join('')}</div></div>
     <div class="card list">${list.map(c => `<div class="item" data-act="char" data-id="${c.id}">
       <div class="grow"><div class="ellip"><b>${esc(c.name)}</b></div>
       <div class="small muted ellip">${c.owned ? `L${c.level} · G${c.gear} · ${c.yellow}★ ${c.red}☆ · ISO ${c.iso}` : 'not owned'}${c.traits?.length ? ' · ' + esc(c.traits.join(', ')) : ''}</div></div>
@@ -157,6 +166,11 @@ function viewRoster() {
 }
 ACTIONS.rq = (el) => { rosterQuery = el.value; const pos = el.selectionStart; render(); const n = $('.search input'); n.focus(); n.setSelectionRange(pos, pos); };
 ACTIONS.rf = (el) => { rosterFilter = el.dataset.f; render(); };
+ACTIONS.rsort = (el) => {
+  const cur = state.rosterSort || { by: 'name', dir: 1 };
+  state.rosterSort = cur.by === el.dataset.by ? { by: cur.by, dir: -cur.dir } : { by: el.dataset.by, dir: 1 };
+  persist(); render();
+};
 ACTIONS.char = (el, e) => { e?.stopPropagation(); openChar(el.dataset.id); };
 ACTIONS.addChar = () => sheet(`<h2>Add character</h2>
   <label class="f">Name</label><input type="text" id="nc-name">
