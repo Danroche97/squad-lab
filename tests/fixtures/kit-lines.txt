@@ -890,3 +890,56 @@ On target Block, Bonus Attack primary and adjacent targets for 180% damage.
 On self or any ally Block, 50% chance to heal the most injured ally by 10% of this character's Max Health.
 This character cannot Block.
 This character has +20% Block Chance.
+On Turn, apply Assist Now + Speed Up to 1 random Gamora ally.
+Do the following to the primary and adjacent targets: Flip a random positive effect to Slow, Flip another random positive effect to Heal Block, Flip all other positive effects to negative effects.
+When this character or a HIVE-MIND ally drops below 50% Max Health, if that character has Taunt, do the following to that character, Clear Taunt + apply Safeguard and 2 Deathproof, Fill this character's Speed Bar by 30%.
+Apply Offense Up to 3 random X-MEN allies or self.
+Whenever this character drops below 50% Health: Apply Offense Up to 1 random Wolverine ally.
+Attack all enemies for 400% Piercing and do the following to all enemies: Clear all positive effects, Apply +2 Slow, up to a maximum of 3, Apply +1 Vulnerable, up to a maximum of 5.
+When this character drops below 30% Health for the first time, do the following to this character, Clear 3 negative effects and gain +3 Evade, Heal and Barrier for 30% of this character's Max Health, Fill Speed Bar by 30%.
+When this character or any CABAL ally drops below 50% Max Health for the first time, do the following to that character, Flip all Disrupted, apply Stealth and Defense Up, and Barrier for 10% of this character's Max Health.
+Apply Defense Up to a random Vision ally + 50% chance to apply Defense Up to 1 random ally.
+Attack all enemies for 300% Piercing + this attack gains +50% Crit Chance against any enemy with Bleed.
+If Cyclops, Phoenix, or Dark Phoenix is an enemy, Bonus Attack all enemies for 170% damage.
+Deal 5% of this character's Max Health, as damage, to all enemies.
+If Magneto is ally, each target has Bleed prolonged by a duration of 1.
+When Pyro is attacked, fill Speed Bar by 5%.
+Bonus Attack 1-2 times for 145% damage + copy 1 positive effect, except Taunt, and apply it to self.
+If Magneto or Madelyne Pryor is an ally, copy 3 positive effects, except Taunt.
+Apply Offense Up to 4 random allies or self.
+On Attacked, fill this character's and all Summoned UNDERWORLD allies' Speed Bars by 20%.
+This attack gains +5% damage per Dupe ally.
+When an enemy attacks Multiple Man, summon 1 Dupe.
+Copy 2 positive effects, excluding Safeguard, Taunt, and Regeneration, from adjacent allies.
+Increase the duration of all positive effects, excluding Regeneration, for self and all RAVAGER allies by +1, to a maximum of 3.
+On non-summoned enemy death, gain +30% Speed Bar.
+Apply Offense Up to 2-3 random allies or self.
+50% chance to gain assist from a random HAND or UNDERWORLD ally.
+All HAND and UNDERWORLD allies gain 5% chance to Revive with 10% of Max Health
+All other allies gain 5% chance to Revive with 10% of Max Health.
+Apply Defense Up to 3 random KREE allies
+Whenever this character or an ally gains energy, heal them for 500 Health + 5% of this character's Max Health.
+Apply Stealth to all allies except self + apply Evade to 3 allies.
+If there are no non-summoned allies, apply Stealth for 2 turns to the most injured ally.
+Apply Offense Up to 4 random allies or self
+Apply Speed Up to 2 random allies or self.
+Prolong 3 random negative effects on each target.
+Attack primary and adjacent targets for 260% damage + 20% additional damage per Bleed + 30% Drain.
+Stun cannot be applied to this character.
+Apply all of the following negative effects to the primary target: Slow, Defense Down, Offense Down, Ability Block, Heal Block, and Disrupted.
+Gain all of the following positive effects: Speed Up, Taunt, Defense Up, Offense Up, Evade, Deathproof, and Immunity.
+Attack primary target for 220% damage + Drain for 20% of base damage.
+On turn, 15% chance to gain Stealth for the next 1 turn(s).
+Clear 3 negative effects from self + heal 5% of Max Health per negative effect removed.
+Copy 2 positive effects, except Stealth, from the primary target.
+Gain +2 Offense Up, up to a maximum of 3, for self and 1 random HYDRA or Red Skull ally.
+If this character is below 50% Health, gain Barrier for 15% of this character's Max Health.
+Prolong the duration of all negative effects for all enemies by 1.
+On first Turn, Heal self and all allies for 20% of this character's Max Health.
+When this character drops below 50% Health, clear 2 negative effects from self; gain Taunt, Defense Up, and 2 Deathproof; heal all MERCS FOR MONEY allies for 10% of this character's Max Health; and apply Deathproof to all MERCS FOR MONEY allies.
+On enemy Turn End, attack the most injured enemy for 150% damage.
+When this character or a THUNDERBOLT or S.H.I.E.L.D. ally drops below 75%, 50%, or 25% Health, if this character has Charged: If this character has 4 or more THUNDERBOLT allies, reduce the duration of Heal Block by 2 on that character.
+When this character or a THUNDERBOLT or S.H.I.E.L.D. ally drops below 75%, 50%, or 25% Health, if this character has Charged: Heal that character for 25% of this character's Max Health and lose 1 Charged.
+On this character's, any NIGHTREAVER, or NIGHTSTALKER ally's Turn End, attack the most injured enemy with Exposed for 120% Piercing + reduce the duration of all positive effects by 1 on that target.
+Attack all enemies for 50% damage + 75% damage against any target with Safeguard.
+When an enemy with any negative effect is attacked, apply Bleed to 1 random enemy.

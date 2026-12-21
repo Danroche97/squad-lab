@@ -108,16 +108,16 @@ const MATCH = {
   hit: (u, e, ev) => e.subject === u || (ev.ally && e.subject.side === u.side && anyTr(e.subject, ev.traits)),
   cleansed: (u, e) => e.subject === u,
   enemyCrit: (u, e) => e.subject.side !== u.side,
-  enemyAttacked: (u, e, ev) => e.subject.side !== u.side && (!ev.effect || has(e.subject, ev.effect)),
+  enemyAttacked: (u, e, ev) => e.subject.side !== u.side && (!ev.effect || has(e.subject, ev.effect)) && (!ev.anyNeg || [...e.subject.fx.keys()].some(x => !isPositive(x))),
   allyGained: (u, e, ev) => e.subject.side === u.side && (e.subject !== u || ev.self) && (ev.any ? isPositive(e.effect) : e.effect === ev.effect),
-  allyBelow: (u, e, ev) => e.subject.side === u.side && (e.subject !== u || ev.self) && e.from > ev.pct / 100 && e.to <= ev.pct / 100,
+  allyBelow: (u, e, ev) => e.subject.side === u.side && (e.subject !== u || ev.self) && (ev.pcts || [ev.pct]).some(p => e.from > p / 100 && e.to <= p / 100),
   allyTurnEnd: (u, e) => e.subject.side === u.side,
   barrierHit: (u, e) => e.subject.side === u.side,
   selfDodge: (u, e) => e.subject === u,
   revived: (u, e, ev) => ev.ally ? e.subject.side === u.side && e.subject !== u && anyTr(e.subject, ev.traits) : e.subject === u,
   energized: (u, e, ev) => e.subject.side === u.side && (e.subject === u ? !!ev.self : !ev.only && anyTr(e.subject, ev.traits)),
   enemyBelow: (u, e, ev) => (e.subject.side !== u.side || (ev.self && e.subject === u)) && e.from > ev.pct / 100 && e.to <= ev.pct / 100,
-  enemyDeath: (u, e) => e.subject.side !== u.side,
+  enemyDeath: (u, e, ev) => e.subject.side !== u.side && (!ev.nonSummoned || !e.subject.summoned),
   ownTurnEnd: (u, e) => e.subject === u,
   gained: (u, e, ev) => e.subject === u && (ev.any ? isPositive(e.effect) : e.effect === ev.effect) && (!ev.atMax || (u.fx.get(ev.effect) || 0) >= 5),
   bleedHit: (u, e) => e.subject.side !== u.side,
@@ -300,6 +300,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'noAllies': return allies.length <= 1 ? 1 : 0;
       case 'allyNameHp': return allies.some(a => a !== u && nameIs(a, c.name) && (c.dir === 'above' ? a.hp / a.maxHp >= c.pct / 100 : a.hp / a.maxHp < c.pct / 100)) ? 1 : 0;
       case 'subjectName': return ev?.subject && nameIs(ev.subject, c.name) ? 1 : 0;
+      case 'enemyName': return foes.some(f => c.names.some(nm => nameIs(f, nm))) ? 1 : 0;
       case 'targetBarrier': return primary && primary.barrier > 0 ? 1 : 0;
       case 'subjectBarrier': return ev?.subject && ev.subject.barrier > 0 ? 1 : 0;
       case 'noAllyHas': return allies.some(a => a !== u && has(a, c.effect)) ? 0 : 1;
@@ -327,7 +328,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   };
   const resolve = (code, u, primary, trs, ev, o) => {
     if (code === 'randomAlly') {
-      const pool = sideOf(u).allies.filter(a => a !== u && anyTr(a, trs)); if (o?.orSelf) pool.push(u);
+      const pool = sideOf(u).allies.filter(a => a !== u && anyTr(a, trs) && (!o?.names || o.names.some(nm => nameIs(a, nm)))); if (o?.orSelf) pool.push(u);
       const out = []; for (let i = 0; i < (o?.pick || 1) && pool.length; i++) out.push(pool.splice((rnd() * pool.length) | 0, 1)[0]);
       return out;
     }
@@ -384,6 +385,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'allFxSelfTarget': return posN(u) + negN(u) + posN(primary) + negN(primary);
       case 'targetFx': return primary?.fx.get(p.effect) || 0;
       case 'selfFx': return u.fx.get(p.effect) || 0;
+      case 'allyNamed': return allies.filter(a => a !== u && p.names.some(nm => nameIs(a, nm))).length;
       case 'allyTraits': return allies.filter(a => a !== u && (!p.traits.length || anyTr(a, p.traits))).length;
       case 'enemyTraits': return foes.filter(a => !p.traits.length || anyTr(a, p.traits)).length;
       default: return 0;
@@ -436,7 +438,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
             if (f === u && (o.to === 'self' || !o.copy)) continue;
             let k = o.n;
             for (const e of [...f.fx.keys()]) {
-              if (k <= 0) break; if (isPositive(e) !== (o.kind === 'pos')) continue; if (o.effects && !o.effects.includes(e)) continue;
+              if (k <= 0) break; if (isPositive(e) !== (o.kind === 'pos')) continue; if (o.effects && !o.effects.includes(e)) continue; if (o.except && o.except.includes(e)) continue;
               got.push([e, f.fx.get(e)]); if (!o.copy) f.fx.delete(e); k--;
             }
           }
@@ -577,7 +579,10 @@ export function fight(A, B, rnd, syn, opts = {}) {
       if (o.op === 'reviveBonus') { u.reviveBonus = o; continue; }
       if (o.op === 'noBlock') { u.noBlock = true; u.block = 0; continue; }
       if (o.op === 'aura' && o.miss) { if (times) missAuras.push({ ...o, owner: u }); continue; }
-      if (o.op === 'reviveChance') { u.reviveChance = Math.min(1, (u.reviveChance || 0) + o.pct / 100 * times); continue; }
+      if (o.op === 'reviveChance') {
+        for (const t of o.to ? resolve(o.to, u, null, o.traits, null, o) : [u]) { if (o.to && t === u) continue; t.reviveChance = Math.min(1, (t.reviveChance || 0) + o.pct / 100 * times); if (o.at && !t.reviveAt) t.reviveAt = o.at / 100; }
+        continue;
+      }
       if (o.op !== 'stat' || !STAT[o.key]) continue;
       const mult = o.per ? Math.min(4, alive(u.side).filter(x => x !== u && anyTr(x, o.per)).length) : 1;
       for (const t of resolve(o.to, u, null, o.traits, null, o)) if (o.to === 'self' || o.to === 'allies' || t !== u) STAT[o.key](t, (o.pct / 100) * mult * times);

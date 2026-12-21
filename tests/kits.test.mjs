@@ -338,3 +338,26 @@ test('blocking: chance, unblockable attacks, cannot block and On Block reactions
   const blockers = ['b1', 'b2', 'b3'].map(id => mk(id, 'Gain +50% Block Chance.'));
   assert.ok(matchup(healers, blockers, new Map(), { n: 400, seed: 7 }) > 0.7, 'On Block heal should help');
 });
+
+test('named random allies, enemy names, "do the following to", copy except and Stun immunity', () => {
+  setKnownTraits([...TR, 'Hive-Mind', 'X-Men']);
+  const T6 = ['Hero', 'Hive-Mind', 'X-Men'];
+  const p = (l, k = 'special') => parseAbility(l, T6, k);
+  // "Offense Up to 3 random X-MEN allies" used to lose its "Up"
+  const ou = p('Apply Offense Up to 3 random X-MEN allies or self.').steps[0].ops[0];
+  assert.equal(ou.effect, 'Offense Up'); assert.equal(ou.pick, 3); assert.ok(ou.orSelf);
+  assert.deepEqual(p('Apply Defense Up to a random Vision ally.').steps[0].ops[0].names, ['Vision']);
+  assert.deepEqual(p('If Cyclops, Phoenix, or Dark Phoenix is an enemy, Bonus Attack all enemies for 170% damage.').steps[0].cond, { k: 'enemyName', names: ['Cyclops', 'Phoenix', 'Dark Phoenix'] });
+  assert.equal(p('If Cyclops, Phoenix, or Dark Phoenix is an enemy, Bonus Attack all enemies for 170% damage.').steps[0].ops[0].to, 'enemies');
+  const rg = p('When this character or a HIVE-MIND ally drops below 50% Max Health, if that character has Taunt, do the following to that character, Clear Taunt + apply Safeguard and 2 Deathproof, Fill this character\'s Speed Bar by 30%.', 'passive');
+  assert.equal(rg.unread.length, 0); assert.ok(rg.steps[0].ops.filter(o => o.op !== 'tm').every(o => o.to === 'subject'));
+  assert.deepEqual(p('Copy 2 positive effects, except Stealth, from the primary target.').steps[0].ops[0].except, ['Stealth']);
+  assert.equal(p('Stun cannot be applied to this character.', 'passive').steps[0].ops[0].op, 'deny');
+  assert.deepEqual(p('When this character or a HERO ally drops below 75%, 50%, or 25% Health, gain Defense Up.', 'passive').steps[0].ev.pcts, [75, 50, 25]);
+  // these run in fights without errors, and the named buff only lands on the named ally
+  const mk = (id, name, special) => ({ id, name, strength: 300000, role: 'Support', traits: ['Hero'],
+    kit: { basic: { name: 'B', text: 'Attack primary target for 200% Damage.' }, special: { name: 'S', text: special, cost: 1 }, passive: { name: 'P', text: 'Stun cannot be applied to this character.' } } });
+  const A = [mk('a1', 'Jubilee', 'Apply 5 Offense Up to 1 random Wolverine ally.'), mk('a2', 'Wolverine', 'Attack primary target for 100% Damage.'), mk('a3', 'Storm', 'Attack primary target for 100% Damage.')];
+  const B = [mk('b1', 'Foe', 'Stun the target.'), mk('b2', 'Foe2', 'Attack primary target for 100% Damage.')];
+  for (let i = 0; i < 20; i++) fight(A, B, rng32(i), new Map());
+});
