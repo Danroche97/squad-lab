@@ -15,7 +15,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 16; // bump with sw.js VERSION
+const APP_VERSION = 17; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -101,7 +101,7 @@ function openTeam(id) {
       <tr><td><b>Score</b></td><td><b>${fmt(r.score)}</b></td></tr>
     </table>
     <h3>Lineup</h3>
-    <div class="list">${r.members.map(m => `<div class="item" data-act="char" data-id="${m.id}"><span class="grow">${esc(m.name)} ${m.core ? '' : '<span class="tag">alt</span>'}</span><span class="stat">${fmt(m.strength)}</span></div>`).join('')}</div>
+    <div class="list">${r.members.map(m => `<div class="item" data-act="char" data-id="${m.id}">${avatar(state.chars.find(x => x.id === m.id) || m, 'sm')}<span class="grow">${esc(m.name)} ${m.core ? '' : '<span class="tag">alt</span>'}</span><span class="stat">${fmt(m.strength)}</span></div>`).join('')}</div>
     ${r.missingCore.length ? `<h3>Missing core</h3><div class="chips">${r.missingCore.map(i => `<span class="chip miss" data-act="char" data-id="${i}">${esc(byId.get(i)?.name)}</span>`).join('')}</div>` : ''}
     ${recs.length ? `<h3>Best upgrades for this team</h3><div class="list">${recs.map(recRow).join('')}</div>` : ''}
     ${t.auto ? '<p class="small muted">Auto-built from a shared trait. Add it as a proper team under More → Teams to set synergy.</p>' :
@@ -142,6 +142,10 @@ function viewUpgrades() {
 }
 
 /* ------------------------------ Roster ------------------------------ */
+// Portrait from the official API (synced characters), else the first letter.
+const avatar = (c, size = '') => c.portrait
+  ? `<img class="av ${size}" src="${esc(c.portrait)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'av ${size}',textContent:'${esc((c.name || '?')[0])}'}))">`
+  : `<span class="av ${size}">${esc((c.name || '?')[0])}</span>`;
 function viewRoster() {
   const q = rosterQuery.toLowerCase();
   const list = state.chars.filter(c => (rosterFilter === 'all' || (rosterFilter === 'owned' ? c.owned : !c.owned)) &&
@@ -161,7 +165,7 @@ function viewRoster() {
     <div class="chips"><span class="small muted" style="align-self:center">Sort</span>
       ${['name', 'power'].map(by => `<span class="chip ${sort.by === by ? 'on' : ''}" data-act="rsort" data-by="${by}">${by === 'name' ? 'Name' : 'Power'}${arrow(by)}</span>`).join('')}</div></div>
     <div class="card list">${list.map(c => `<div class="item" data-act="char" data-id="${c.id}">
-      <div class="grow"><div class="ellip"><b>${esc(c.name)}</b></div>
+      ${avatar(c)}<div class="grow"><div class="ellip"><b>${esc(c.name)}</b></div>
       <div class="small muted ellip">${c.owned ? `L${c.level} · G${c.gear} · ${c.yellow}★ ${c.red}☆ · ISO ${c.iso}` : 'not owned'}${c.traits?.length ? ' · ' + esc(c.traits.join(', ')) : ''}</div></div>
       ${c.owned ? `<span class="pill ${num(c.power) > 0 ? '' : 'dim'}" title="${num(c.power) > 0 ? 'in-game power' : 'estimated'}">${fmt(strength(c, w))}</span>` : ''}</div>`).join('') || '<p class="muted">No matches.</p>'}</div>`;
 }
@@ -194,7 +198,7 @@ function openChar(id) {
   const caps = { ...DEFAULT_CAPS, ...state.caps };
   const est = estimatePower(c, state.weights);
   const memberOf = state.teams.filter(t => [...t.core, ...t.alts].some(n => slug(n) === c.id)).map(t => t.name);
-  sheet(`<h2>${esc(c.name)}</h2>
+  sheet(`<div class="row" style="gap:12px;align-items:center">${avatar(c, 'lg')}<h2>${esc(c.name)}</h2></div>
     <label class="btn block" style="margin:4px 0 6px">📷 Fill from screenshot<input type="file" accept="image/*" hidden data-act="scanOne" data-id="${c.id}"></label>
     <div class="switch"><span>I own this character</span><input type="checkbox" id="e-owned" ${c.owned ? 'checked' : ''}></div>
     <div class="grid2">

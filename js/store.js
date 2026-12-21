@@ -209,6 +209,7 @@ export function importRosterJSON(state, json, nameLookup = {}) {
       const tn = typeof t === 'string' ? t : (t.name || t.id);
       if (tn && !c.traits.includes(tn)) c.traits.push(prettyName(tn));
     }
+    if (typeof o.portrait === 'string' && /^https:\/\//.test(o.portrait)) c.portrait = o.portrait;
     const role = pickKey(o, 'role');
     if (typeof role === 'string') { const R = ['Brawler', 'Blaster', 'Protector', 'Support', 'Controller'].find(x => x.toLowerCase() === role.toLowerCase()); if (R) c.role = R; }
     const lvl = num(pickKey(o, 'level'));

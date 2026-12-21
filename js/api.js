@@ -112,8 +112,16 @@ const ROLES = ['Brawler', 'Blaster', 'Protector', 'Support', 'Controller'];
 
 // Turn /player/v1/roster?charInfo=full (schema CharacterInstance, see
 // developer.marvelstrikeforce.com/beta/msf-api.json) into the app's plain fields.
-export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}) {
+// urls=part shortens links: the first character stands for a prefix in meta.urlBases.
+export function expandUrl(u, bases = {}) {
+  if (typeof u !== 'string' || !u) return '';
+  const full = bases[u[0]] ? bases[u[0]] + u.slice(1) : u;
+  return /^https:\/\//.test(full) ? full : '';
+}
+
+export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}, portraitLookup = {}) {
   const list = Array.isArray(json) ? json : (json?.data || []);
+  const bases = json?.meta?.urlBases || {};
   return list.filter(o => o && o.id && !o.mission).map(o => {
     const info = o.info || {};
     const tname = t => typeof t === 'string' ? (traitLookup[t] || t) : (t?.name || t?.id);
@@ -124,6 +132,7 @@ export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}) {
       activeYellow: o.activeYellow, activeRed: Math.min(7, o.activeRed ?? 0), // 8+ are diamonds
       basic: o.basic, special: o.special, ultimate: o.ultimate, passive: o.passive,
       power: o.power, iso8: isoFromApi(o.iso8),
+      portrait: expandUrl(info.portrait, bases) || portraitLookup[o.id] || '',
     };
     const role = traits.find(t => ROLES.includes(t)); if (role) out.role = role;
     return out;
@@ -134,7 +143,7 @@ export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}) {
 export async function fetchRoster(api) {
   if (!api.token) throw new Error('Not connected. Tap Log in first (or paste an access token).');
   let raw;
-  try { raw = await getAll(api, api.rosterPath || '/player/v1/roster?charInfo=full&lang=en&urls=none'); }
+  try { raw = await getAll(api, api.rosterPath || '/player/v1/roster?charInfo=full&lang=en&urls=part'); }
   catch (e) { // still too big with names and traits: get bare stats, names come from the catalogue below
     if (!/too large/.test(e.message)) throw e;
     raw = await getAll(api, '/player/v1/roster?charInfo=none&urls=none&statsFormat=csv');
@@ -143,10 +152,10 @@ export async function fetchRoster(api) {
   // If names/traits weren't included, fetch the character catalogue once.
   if (roster.length && roster.every(c => c.name === c.id && !c.traits.length)) {
     try {
-      const cat = await getAll(api, '/game/v1/characters?charInfo=full&lang=en&status=playable&urls=none');
-      const names = {}, traits = {};
-      for (const ch of cat.data || []) { names[ch.id] = ch.name || ch.id; traits[ch.id] = (ch.traits || []).map(t => t.name || t.id || t); }
-      roster = mapOfficialRoster(raw, names, traits);
+      const cat = await getAll(api, '/game/v1/characters?charInfo=full&lang=en&status=playable&urls=part');
+      const names = {}, traits = {}, pics = {}, cb = cat.meta?.urlBases || {};
+      for (const ch of cat.data || []) { names[ch.id] = ch.name || ch.id; traits[ch.id] = (ch.traits || []).map(t => t.name || t.id || t); pics[ch.id] = expandUrl(ch.portrait, cb); }
+      roster = mapOfficialRoster(raw, names, traits, pics);
     } catch { /* names will fall back to ids */ }
   }
   // locked characters have no level; only owned ones go into the roster

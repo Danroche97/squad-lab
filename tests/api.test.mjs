@@ -30,3 +30,13 @@ test('mapped roster imports cleanly', () => {
   assert.equal(c.abilities.passive, 5); assert.equal(c.iso, 8); assert.equal(c.role, 'Brawler');
   assert.ok(c.traits.includes('Gamma'));
 });
+
+test('portrait links are expanded from urls=part', async () => {
+  const { expandUrl } = await import('../js/api.js');
+  const j = { data: [{ id: 'Brawn', level: 90, gearTier: 17, activeYellow: 7, power: 1, info: { name: 'Brawn', portrait: 'XPortrait_Brawn.png', traits: [] } }],
+    meta: { urlBases: { X: 'https://cdn.example/portraits/' } } };
+  assert.equal(mapOfficialRoster(j)[0].portrait, 'https://cdn.example/portraits/Portrait_Brawn.png');
+  assert.equal(expandUrl('javascript:alert(1)'), '');
+  const st = freshState(); importRosterJSON(st, { data: mapOfficialRoster(j) });
+  assert.equal(st.chars.find(c => c.name === 'Brawn').portrait, 'https://cdn.example/portraits/Portrait_Brawn.png');
+});
