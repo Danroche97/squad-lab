@@ -125,4 +125,7 @@ test('draft: finds a full trait team, then the next best without overlap', async
   assert.equal(s.locked.length, 4);
   assert.deepEqual(s.locked[0].ids.filter(id => id.startsWith('g')).length, 5, s.locked[0].names.join());
   const all = s.locked.flatMap(L => L.ids); assert.equal(new Set(all).size, all.length);
+  // every tier is searched against its own peers, so the last team still wins some fights there
+  assert.ok(s.locked.at(-1).win > 0.2, 'last tier still has something to beat');
+  assert.ok(s.locked[0].topWin >= s.locked.at(-1).topWin);
 });

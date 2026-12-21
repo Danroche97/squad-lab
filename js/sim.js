@@ -1070,9 +1070,11 @@ export class Draft {
     if (saved?.locked) for (const L of saved.locked) if (L.ids.every(id => this.byId.has(id))) this.locked.push(L);
     if (saved?.fights) this.fights = saved.fights;
     this.remaining = new Set(this.chars.map(c => c.id)); for (const L of this.locked) L.ids.forEach(id => this.remaining.delete(id));
-    // the field: strong opponents from the whole roster, fixed for the whole draft so scores compare across slots
+    // two fields: the top teams of the whole roster (fixed, so tiers compare), and per slot the best teams that can
+    // still be built from who's left ("peers"): each slot is searched and scored against its own tier
     const fieldIds = saved?.field || this.makeField(field);
-    this.field = fieldIds.filter(ids => ids.every(id => this.byId.has(id)));
+    this.topField = fieldIds.filter(ids => ids.every(id => this.byId.has(id)));
+    this.field = this.topField;
     this.extraStarts = starts;
     this.status = { phase: 'starting', step: 0, cur: null };
     this.gen = this.run();
@@ -1087,6 +1089,33 @@ export class Draft {
     for (const ids of grp) { if (out.length >= 7) break; add(ids); }
     add([...this.chars].sort((a, b) => b.strength - a.strength).slice(0, 5).map(c => c.id));
     return out;
+  }
+
+  // peers: strongest group teams and power stacks from the remaining characters, plus proven sim teams still possible
+  makePeerField() {
+    const rem = this.remaining, str = (id) => this.byId.get(id).strength, out = [], keys = new Set();
+    const add = (ids) => { if (ids?.length !== 5 || new Set(ids).size !== 5) return; const k = [...ids].sort().join(); if (!keys.has(k)) { keys.add(k); out.push(ids); } };
+    for (const ids of this.extraStarts) { if (out.length >= 2) break; if (ids.every(id => rem.has(id))) add(ids); }
+    const byPow = [...rem].sort((a, b) => str(b) - str(a));
+    add(byPow.slice(0, 5)); add(byPow.slice(5, 10));
+    const grp = this.groups.map(g => g.ids.filter(id => rem.has(id)).sort((a, b) => str(b) - str(a)).slice(0, 5)).filter(ids => ids.length >= 3).map(ids => this.fill(ids))
+      .sort((a, b) => b.reduce((s, id) => s + str(id), 0) - a.reduce((s, id) => s + str(id), 0));
+    for (const ids of grp) { if (out.length >= 8) break; add(ids); }
+    return out.length ? out : this.topField;
+  }
+
+  // a final, uncached check of a lineup against any field
+  *evalVs(ids, field, rounds) {
+    const A = ids.map(id => this.byId.get(id)); let w = 0, n = 0;
+    for (let round = 0; round < rounds; round++) {
+      for (let j = 0; j < field.length; j++) {
+        const B = field[j].map(id => this.byId.get(id)), rnd = rng32((this.seed + 977 + round * 104729 + j * 7919) >>> 0), side = (round + j) % 2;
+        const res = side ? fight(B, A, rnd, this.syn) : fight(A, B, rnd, this.syn);
+        w += res.winner === side ? 1 : 0; n++; this.fights++;
+      }
+      yield 1;
+    }
+    return n ? w / n : 0;
   }
 
   // score = win rate against the field over the first `rounds` rounds; results cached per lineup
@@ -1179,13 +1208,15 @@ export class Draft {
 
   *run() {
     while (this.remaining.size >= 5) {
+      this.field = this.makePeerField(); this.cache.clear();
       this.status = { phase: 'starts', step: 0, cur: null };
       const st = this.starts();
       const best2 = yield* this.race(st, this.stages.slice(0, -1).map(([r, k], i, a) => [r, i === a.length - 1 ? 3 : k]));
       let best = null;
       for (const s of best2) { const r = yield* this.climb(s); if (!best || r.score > best.score) best = r; }
       if (!best) break;
-      this.locked.push({ ids: best.ids, score: best.score, win: best.win });
+      const topWin = yield* this.evalVs(best.ids, this.topField, 6);
+      this.locked.push({ ids: best.ids, score: best.score, win: best.win, topWin, peers: this.field.length });
       best.ids.forEach(id => this.remaining.delete(id));
       // cached results only matter within a slot: drop them to keep memory small
       this.cache.clear();
@@ -1198,12 +1229,13 @@ export class Draft {
     while (!this.done && this.fights < target) { if (this.gen.next().done) break; }
   }
 
-  view(L) { return { ids: L.ids, names: L.ids.map(id => this.byId.get(id)?.name || id), score: L.score, win: L.win, power: L.ids.reduce((s, id) => s + this.byId.get(id).strength, 0) }; }
+  view(L) { return { ids: L.ids, names: L.ids.map(id => this.byId.get(id)?.name || id), score: L.score, win: L.win, topWin: L.topWin, power: L.ids.reduce((s, id) => s + this.byId.get(id).strength, 0) }; }
 
   snapshot() {
-    return { fights: this.fights, done: this.done, remaining: this.remaining.size, fieldSize: this.field.length, field: this.field.map(ids => ids.map(id => this.byId.get(id)?.name || id)),
+    const names = (f) => f.map(ids => ids.map(id => this.byId.get(id)?.name || id));
+    return { fights: this.fights, done: this.done, remaining: this.remaining.size, fieldSize: this.field.length, field: names(this.field), topField: names(this.topField),
       phase: this.status.phase, step: this.status.step, cur: this.status.cur,
       locked: this.locked.map(L => this.view(L)) };
   }
-  save() { return { locked: this.locked, fights: this.fights, field: this.field }; }
+  save() { return { locked: this.locked, fights: this.fights, field: this.topField, v: 2 }; }
 }
