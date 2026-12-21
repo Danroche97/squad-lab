@@ -129,3 +129,15 @@ test('draft: finds a full trait team, then the next best without overlap', async
   assert.ok(s.locked.at(-1).win > 0.2, 'last tier still has something to beat');
   assert.ok(s.locked[0].topWin >= s.locked.at(-1).topWin);
 });
+
+test('bracket: top seeds get byes, every match is 100 fights, one champion', async () => {
+  const { runBracket } = await import('../js/sim.js');
+  const chars = Array.from({ length: 30 }, (_, i) => ({ id: 'c' + i, name: 'C' + i, strength: 400000 - i * 9000, role: 'Brawler', traits: [] }));
+  const lineups = Array.from({ length: 6 }, (_, k) => chars.slice(k * 5, k * 5 + 5).map(c => c.id));
+  const B = runBracket({ chars, teams: [], lineups, seed: 2 });
+  assert.equal(B.size, 8); assert.equal(B.rounds.length, 3);
+  const byes = B.rounds[0].filter(m => m.bye).map(m => m.w).sort();
+  assert.deepEqual(byes, [1, 2]);
+  for (const r of B.rounds) for (const m of r) if (!m.bye) { assert.equal(m.wa + m.wb, 100); assert.ok([m.a, m.b].includes(m.w)); }
+  assert.equal(B.rounds.at(-1).length, 1); assert.equal(B.champion, B.rounds.at(-1)[0].w);
+});

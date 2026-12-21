@@ -9,14 +9,15 @@ import { scanScreenshot } from './ocr.js';
 import { expandTraits, findTraitIssues, renameTrait, dropTrait } from './traits.js';
 
 let state = load();
-let tab = localStorage.getItem('msf-optimizer:tab') || 'teams';
+let tab = localStorage.getItem('msf-optimizer:tab') || 'sim';
+if (tab === 'teams' || tab === 'lineup') tab = 'sim'; // those tabs were removed
 let rosterQuery = '', rosterFilter = 'owned';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 50; // bump with sw.js VERSION
+const APP_VERSION = 51; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -25,7 +26,7 @@ function toast(msg) {
 }
 
 /* ------------------------------ navigation ------------------------------ */
-const TITLES = { teams: 'Team rankings', lineup: 'Set teams', sim: 'Simulation', upgrades: 'Upgrades', roster: 'Roster', more: 'More' };
+const TITLES = { teams: 'Team rankings', lineup: 'Set teams', sim: 'Draft', upgrades: 'Upgrades', roster: 'Roster', more: 'More' };
 function go(t) { tab = t; localStorage.setItem('msf-optimizer:tab', t); render(); window.scrollTo(0, 0); }
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
 
@@ -552,8 +553,9 @@ function simEnsure() {
     if (m.type === 'progress') { simStore.snap = m.snap; simRate = m.rate; if (tab === 'sim') updateSimLive(); }
     else if (m.type === 'saved') { simStore.saved = m.data; simSaveNow(); }
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
-    else if (m.type === 'draft') { simStore.draftSnap = m.snap; if (m.snap.done && draftRunning) { draftRunning = false; clearInterval(draftSaveTimer); if (tab === 'sim') render(); } else if (tab === 'sim') updateDraftLive(); }
+    else if (m.type === 'draft') { simStore.draftSnap = m.snap; if (m.snap.done && draftRunning) { draftRunning = false; clearInterval(draftSaveTimer); delete simStore.bracket; bracketRun(true); if (tab === 'sim') render(); } else if (tab === 'sim') updateDraftLive(); }
     else if (m.type === 'draftSaved') { simStore.draftSaved = m.data; simSaveNow(); }
+    else if (m.type === 'bracket') { bracketPending = false; simStore.bracket = m.data; simSaveNow(); const c = $('#bracket-card'); if (c && tab === 'sim') { c.innerHTML = bracketCard(); bind(c); } }
   };
   simWorker.postMessage({ cmd: 'speed', speed: state.simSpeed || 'normal' });
   simWorker.postMessage({ cmd: 'init', chars: inp.chars, teams: inp.teams, saved: simStore.saved, seed: Date.now() % 1e9, setSize: state.lineupSize || 8 });
@@ -600,13 +602,14 @@ function viewSim() {
   const top = lineups.slice(0, 15);
   const labOpts = labOptions();
   const la = state.labA ?? 0, lb = state.labB ?? Math.min(1, labOpts.length - 1);
-  return `<div class="card">
-    <div class="row between"><div><b id="sim-status">${simRunning ? 'Running' : snap ? 'Paused' : 'Not started'}</b>
-      <div class="small muted" id="sim-count">${simCountText()}</div></div>
-      ${simRunning ? '<button class="btn" data-act="simPause">Pause</button>' : `<button class="btn primary" data-act="simStart">${snap ? 'Resume' : 'Start'}</button>`}</div>
-    <div class="chips">${['eco', 'normal', 'max'].map(sp => `<span class="chip ${sp === speed ? 'on' : ''}" data-act="simSpeed" data-s="${sp}">${sp}</span>`).join('')}
-      <span class="chip" data-act="simReset">reset</span><span class="chip" data-act="simHelp">how it works</span></div>
-    <p class="small muted">Your lineups fight each other nonstop while the app is open and on screen. Phones pause it when you switch away; progress is saved and resumes. "eco" is easiest on battery.</p></div>
+  return `  <div class="card"><h2>Draft: your best team, then the next best without them</h2>
+    <p class="small muted">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more against that tier's other possible teams. Power shown is the in-game power of the five added up.</p>
+    <div class="chips">${['eco', 'normal', 'max'].map(sp => `<span class="chip ${sp === speed ? 'on' : ''}" data-act="simSpeed" data-s="${sp}">${sp}</span>`).join('')}</div>
+    <div class="row between"><div class="small muted" id="draft-count">${draftCountText()}</div>
+      ${draftRunning ? '<button class="btn" data-act="draftPause">Pause</button>' : simStore.draftSnap?.done ? '<button class="btn" data-act="draftRedo">Run again</button>' : `<button class="btn primary" data-act="draftStart">${simStore.draftSaved?.locked?.length ? 'Resume' : 'Start draft'}</button>`}</div>
+    <div id="draft-box">${draftBody()}</div></div>
+
+  <div class="card" id="bracket-card">${bracketCard()}</div>
 
   ${(() => { const st = kitStats(); return `<div class="card"><h2>Real moves</h2>${st
     ? `<p class="small muted">${st.n} of ${st.of} characters fight with their real moves; the simulator understands <b>${Math.round(st.coverage * 100)}%</b> of their ability lines (the rest are skipped). Tap a character in Roster to see exactly what it does with each move.</p>
@@ -616,54 +619,89 @@ function viewSim() {
        ${st.unread.length ? `<div class="btns"><button class="btn" data-act="copyUnread">Copy lines it didn't understand</button></div>` : ''}`
     : `<p class="small muted">No moves loaded yet: characters fight with generic role kits. Tap <b>Sync roster</b> (More → Connect account) to load everyone's real moves.</p>`}
     ${state.lastSync ? `<p class="small muted">Last sync ${new Date(state.lastSync.at).toLocaleString()}: ${state.lastSync.n} characters${state.lastSync.kitNote ? ' · ' + esc(state.lastSync.kitNote) : ''}</p>` : ''}</div>`; })()}
-  <div class="card"><h2>Best teams found so far</h2>
-    <p class="small muted">The proven winners: only lineups with 60+ fights, ranked by a score that subtracts the luck margin, so a team can't get here on a hot streak. This list changes slowly. "Top 10 for N gens" counts how many generations it has held a top-10 spot.</p>
-    <div id="sim-progress">${simProgress(snap)}</div>
-    <div class="list" id="sim-best">${snap?.best?.length ? snap.best.map(simRow).join('') : '<p class="muted small">Appears once lineups have 60+ fights each (a few thousand fights in total).</p>'}</div></div>
-
-  <div class="card"><h2>Draft: best team, then the next best without them</h2>
-    <p class="small muted">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more. Every candidate fights the same opponents from its own tier with the same luck, so comparisons are fair on few fights, all the way down your roster.</p>
-    <div class="row between"><div class="small muted" id="draft-count">${draftCountText()}</div>
-      ${draftRunning ? '<button class="btn" data-act="draftPause">Pause</button>' : simStore.draftSnap?.done ? '<button class="btn" data-act="draftRedo">Run again</button>' : `<button class="btn primary" data-act="draftStart">${simStore.draftSaved?.locked?.length ? 'Resume' : 'Start draft'}</button>`}</div>
-    <div id="draft-box">${draftBody()}</div></div>
-
-  <div class="card"><h2>Everything being tested (live)</h2>
-    <p class="small muted">The whole pool, including new mutations still being tried out, so this list moves around a lot. Scores are Elo minus the luck margin. <b>×N</b> = fights like a no-synergy team with N× its power (above 1 means synergy and composition are carrying it). Includes your best version of each team, pure "power stacks" (strongest 5, no synergy) as a control, and combinations the sim discovered by mutating winners.</p>
-    <div class="list" id="sim-board">${top.length ? top.map(simRow).join('') : '<p class="muted">Press Start.</p>'}</div></div>
-
-  <div class="card"><h2>What synergy is worth</h2>
-    <p class="small muted">Backed out of the results with raw power factored away. ×N = lineups built around this team fight like a synergy-free team with N× their power (the "power stacks" are the ×1.00 baseline).</p>
-    <table class="w" id="sim-teams">${simTeamsRows(snap)}</table></div>
-
   <div class="card"><h2>Matchup lab</h2>
     <p class="small muted">Pit any two lineups against each other 1,000 times, and find how much power one would need to break even with the other.</p>
     <label class="f">Team A</label><select data-act="labPick" data-side="A">${labOpts.map((o, i) => `<option value="${i}" ${i === la ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
     <label class="f">Team B</label><select data-act="labPick" data-side="B">${labOpts.map((o, i) => `<option value="${i}" ${i === lb ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
     <div class="btns"><button class="btn primary grow" data-act="labRun">Run 1,000 fights</button><button class="btn grow" data-act="labWatch">Watch one fight</button></div>
-    ${labResult ? labText(labResult) : ''}</div>`;
+    ${labResult ? labText(labResult) : ''}</div>
+
+  <details class="card move"><summary><b>Evolution search</b> <span class="small muted">(the older, always-on search; optional)</span></summary>
+<div>
+    <div class="row between"><div><b id="sim-status">${simRunning ? 'Running' : snap ? 'Paused' : 'Not started'}</b>
+      <div class="small muted" id="sim-count">${simCountText()}</div></div>
+      ${simRunning ? '<button class="btn" data-act="simPause">Pause</button>' : `<button class="btn primary" data-act="simStart">${snap ? 'Resume' : 'Start'}</button>`}</div>
+    <div class="chips">${['eco', 'normal', 'max'].map(sp => `<span class="chip ${sp === speed ? 'on' : ''}" data-act="simSpeed" data-s="${sp}">${sp}</span>`).join('')}
+      <span class="chip" data-act="simReset">reset</span><span class="chip" data-act="simHelp">how it works</span></div>
+    <p class="small muted">Your lineups fight each other nonstop while the app is open and on screen. Phones pause it when you switch away; progress is saved and resumes. "eco" is easiest on battery.</p></div>
+
+  <div style="margin-top:12px"><h2>Best teams found so far</h2>
+    <p class="small muted">The proven winners: only lineups with 60+ fights, ranked by a score that subtracts the luck margin, so a team can't get here on a hot streak. This list changes slowly. "Top 10 for N gens" counts how many generations it has held a top-10 spot.</p>
+    <div id="sim-progress">${simProgress(snap)}</div>
+    <div class="list" id="sim-best">${snap?.best?.length ? snap.best.map(simRow).join('') : '<p class="muted small">Appears once lineups have 60+ fights each (a few thousand fights in total).</p>'}</div></div>
+
+  <div style="margin-top:12px"><h2>Everything being tested (live)</h2>
+    <p class="small muted">The whole pool, including new mutations still being tried out, so this list moves around a lot. Scores are Elo minus the luck margin. <b>×N</b> = fights like a no-synergy team with N× its power (above 1 means synergy and composition are carrying it). Includes your best version of each team, pure "power stacks" (strongest 5, no synergy) as a control, and combinations the sim discovered by mutating winners.</p>
+    <div class="list" id="sim-board">${top.length ? top.map(simRow).join('') : '<p class="muted">Press Start.</p>'}</div></div>
+
+  <div style="margin-top:12px"><h2>What synergy is worth</h2>
+    <p class="small muted">Backed out of the results with raw power factored away. ×N = lineups built around this team fight like a synergy-free team with N× their power (the "power stacks" are the ×1.00 baseline).</p>
+    <table class="w" id="sim-teams">${simTeamsRows(snap)}</table></div></details>`;
 }
 function draftCountText() {
   const d = simStore.draftSnap; if (!d) return simStore.draftSaved?.locked?.length ? `${simStore.draftSaved.locked.length} teams drafted so far (paused)` : 'Not started';
   return d.done ? `Done: ${d.locked.length} teams · ${d.fights.toLocaleString()} fights` : `Drafting team #${d.locked.length + 1} · ${d.remaining} characters left · ${d.fights.toLocaleString()} fights${draftRunning ? '' : ' (paused)'}`;
 }
+// advertised (in-game) power of a lineup, added up
+const gamePower = (ids) => ids.reduce((s, id) => { const c = state.chars.find(x => x.id === id); return s + (c?.power || (c ? strength(c, state.weights) : 0)); }, 0);
 function draftTeamRow(L, i) {
-  return `<div class="item"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><span class="small muted">${fmt(L.power)} power</span><span class="score">${Math.round((L.win || 0) * 100)}%</span></div>
-    <div class="small ellip">${esc(L.names.join(', '))}</div>
-    ${L.topWin != null ? `<div class="small muted">${Math.round(L.win * 100)}% vs its tier · ${Math.round(L.topWin * 100)}% vs your top teams</div>` : ''}</div></div>`;
+  const chars = L.ids.map(id => state.chars.find(c => c.id === id) || { id, name: id });
+  return `<div class="item" style="align-items:flex-start"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><b>Team ${i + 1}</b><span class="score">${fmt(gamePower(L.ids))}</span></div>
+    <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${chars.map(c => `<span class="chip" data-act="char" data-id="${esc(c.id)}" style="display:inline-flex;align-items:center;gap:4px">${avatar(c, 'sm')}${esc(c.name)}</span>`).join('')}</div></div></div>`;
 }
 function draftBody() {
   const d = simStore.draftSnap;
   const locked = d?.locked || [];
-  const cur = d && !d.done && d.cur ? `<p class="small" style="margin:8px 0 0">Now trying for #${locked.length + 1} (step ${d.step + 1}): ${esc(d.cur.names.join(', '))} <span class="muted">· ${Math.round((d.cur.win || 0) * 100)}% wins</span></p>` : d && !d.done && d.phase === 'starts' ? `<p class="small muted" style="margin:8px 0 0">Picking starting points for #${locked.length + 1}…</p>` : '';
-  return `${cur}${locked.length ? `<div class="list" style="margin-top:8px">${locked.map(draftTeamRow).join('')}</div>` : ''}
-    ${d?.field?.length ? `<details class="move"><summary class="small"><b>Who they're scored against</b></summary>
-      <p class="small" style="margin:6px 0 2px"><b>This tier</b> (the best teams that can still be built from the ${d.remaining} characters left; used to search):</p>${d.field.map(f => `<div class="small muted">${esc(f.join(', '))}</div>`).join('')}
-      ${d.topField?.length ? `<p class="small" style="margin:8px 0 2px"><b>Your top teams</b> (the same for every slot, so tiers can be compared):</p>${d.topField.map(f => `<div class="small muted">${esc(f.join(', '))}</div>`).join('')}` : ''}
-      <p class="small muted">Each team is found by beating its own tier, so every slot gets a real search, not just the first few. The second number shows how it does against your best teams.</p></details>` : ''}`;
+  const cur = d && !d.done && d.cur ? `<p class="small" style="margin:8px 0 0">Now trying for #${locked.length + 1} (step ${d.step + 1}): ${esc(d.cur.names.join(', '))} <span class="muted">· ${fmt(gamePower(d.cur.ids))}</span></p>` : d && !d.done && d.phase === 'starts' ? `<p class="small muted" style="margin:8px 0 0">Picking starting points for #${locked.length + 1}…</p>` : '';
+  return `${cur}${locked.length ? `<div class="list" style="margin-top:8px">${locked.map(draftTeamRow).join('')}</div>` : ''}`;
 }
+/* ---- bracket: drafted teams, top seeds get byes, 100 fights a match, a tie goes to one grudge match ---- */
+let bracketPending = false;
+function bracketRun(fresh) {
+  const L = simStore.draftSnap?.locked || simStore.draftSaved?.locked; if (!L || L.length < 2) return;
+  simEnsure(); const inp = simInput();
+  if (fresh || !simStore.bracketSeed) simStore.bracketSeed = (Date.now() % 1e9) | 0;
+  bracketPending = true;
+  simWorker.postMessage({ cmd: 'bracket', chars: inp.chars, teams: inp.teams, lineups: L.map(x => x.ids), n: 100, seed: simStore.bracketSeed });
+}
+function bracketCard() {
+  const d = simStore.draftSnap, B = simStore.bracket;
+  if (!d?.done) return `<h2>Bracket</h2><p class="small muted">When the draft is finished, its teams play a knockout bracket: seeded by draft order, top seeds get byes, each match is 100 fights, and a 50–50 tie goes to one grudge match.</p>`;
+  if (!B || bracketPending) return `<h2>Bracket</h2><p class="small muted">${bracketPending ? 'Playing the bracket…' : ''}</p>${bracketPending ? '' : '<div class="btns"><button class="btn primary" data-act="bracketRun">Play the bracket</button></div>'}`;
+  const pw = (seed) => fmt(gamePower(B.lineups[seed - 1]));
+  const names = (seed) => B.lineups[seed - 1].map(id => state.chars.find(c => c.id === id)?.name || id).join(', ');
+  const side = (seed, pct, win) => seed == null ? `<div class="bk-t muted">bye</div>`
+    : `<div class="bk-t ${win ? 'win' : 'lose'}"><div class="row between"><b>#${seed}</b>${pct != null ? `<span class="bk-p">${pct}%</span>` : ''}</div><div class="bk-n">${esc(names(seed))}</div><div class="bk-n muted">${pw(seed)}</div></div>`;
+  const names2 = ['Final', 'Semifinals', 'Quarterfinals'];
+  const label = (i) => names2[B.rounds.length - 1 - i] || `Round ${i + 1}`;
+  const cols = B.rounds.map((r, i) => {
+    const ms = r.filter(m => !(i === 0 && m.bye));
+    return `<div class="bk-col"><div class="bk-h">${label(i)}</div>${ms.map(m => m.bye
+      ? `<div class="bk-m">${side(m.w, null, true)}<div class="bk-g muted">bye</div></div>`
+      : `<div class="bk-m">${side(m.a, Math.round(m.wa / m.n * 100), m.w === m.a)}${side(m.b, Math.round(m.wb / m.n * 100), m.w === m.b)}${m.grudge ? `<div class="bk-g">50–50: #${m.w} won the grudge match</div>` : ''}</div>`).join('')}</div>`;
+  }).join('');
+  const champ = B.champion;
+  return `<h2>Bracket</h2>
+    <p class="small muted">${B.teams} teams, seeded by draft order. ${B.size - B.teams ? `The top ${B.size - B.teams} seed${B.size - B.teams > 1 ? 's get' : ' gets'} a first-round bye. ` : ''}Each match is 100 fights (sides alternate); % is fights won. Scroll sideways.</p>
+    <div class="bk">${cols}<div class="bk-col"><div class="bk-h">Champion</div><div class="bk-m">${side(champ, null, true)}</div></div></div>
+    <p class="small">${champ === 1 ? 'The #1 draft pick won the bracket, so the draft and the knockout agree.' : `Upset: #${champ} won, not the #1 draft pick. Worth a "Play again" to see if it holds.`}</p>
+    <div class="btns"><button class="btn" data-act="bracketAgain">Play again (fresh luck)</button></div>`;
+}
+ACTIONS.bracketRun = () => { bracketRun(false); render(); };
+ACTIONS.bracketAgain = () => { bracketRun(true); render(); };
 function updateDraftLive() {
   const c = $('#draft-count'); if (c) c.textContent = draftCountText();
-  const b = $('#draft-box'); if (b) b.innerHTML = draftBody();
+  const b = $('#draft-box'); if (b) { b.innerHTML = draftBody(); bind(b); }
 }
 function simCountText() {
   const s = simStore.snap; if (!s) return 'No fights yet';
@@ -704,6 +742,7 @@ function updateSimLive() {
 }
 function labOptions() {
   const opts = [];
+  (simStore.draftSnap?.locked || simStore.draftSaved?.locked || []).forEach((L, i) => opts.push({ label: `Draft team ${i + 1} (${fmt(gamePower(L.ids))})`, ids: L.ids }));
   for (const L of (simStore.snap?.lineups || []).slice(0, 15)) opts.push({ label: `Sim: ${L.label} (${Math.round(L.rating)})`, ids: L.ids });
   for (const r of rankTeams(state)) opts.push({ label: `Team: ${r.team.name} (${r.members.length}/5)`, ids: r.members.map(m => m.id) });
   const sorted = owned().sort((a, b) => strength(b, state.weights) - strength(a, state.weights));
@@ -721,7 +760,7 @@ function labText(r) {
 
 ACTIONS.draftStart = () => { draftStart(); render(); };
 ACTIONS.draftPause = () => { draftPause(); render(); };
-ACTIONS.draftRedo = () => { if (!confirm('Throw away the drafted teams and draft again?')) return; draftPause(); delete simStore.draftSaved; delete simStore.draftSnap; simStore.draftSeed = (Date.now() % 1e9) | 0; draftInited = false; simSaveNow(); draftStart(); render(); };
+ACTIONS.draftRedo = () => { if (!confirm('Throw away the drafted teams and draft again?')) return; draftPause(); delete simStore.draftSaved; delete simStore.draftSnap; delete simStore.bracket; simStore.draftSeed = (Date.now() % 1e9) | 0; draftInited = false; simSaveNow(); draftStart(); render(); };
 ACTIONS.simStart = () => { state.simAuto = true; _persist(); simStart(); render(); };
 ACTIONS.simPause = () => { state.simAuto = false; _persist(); simPause(); render(); };
 ACTIONS.simReset = () => { if (!confirm('Throw away simulation results and start over?')) return; simReset(); render(); };

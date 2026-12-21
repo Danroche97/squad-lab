@@ -1239,3 +1239,35 @@ export class Draft {
   }
   save() { return { locked: this.locked, fights: this.fights, field: this.topField, v: 2 }; }
 }
+
+/**
+ * Single-elimination bracket for drafted teams (seed 1 = first drafted). Top seeds get byes up to the next
+ * power of two. Each match is `n` fights (sides alternate); a tie goes to one grudge match.
+ */
+export function runBracket({ chars, teams, lineups, n = 100, seed = 7 }) {
+  setKnownTraits([...chars.flatMap(c => c.traits || []), ...teams.map(t => t.name)]);
+  fitStats(chars);
+  const byId = new Map(chars.map(c => [c.id, c])), syn = synergyTable(teams);
+  const N = lineups.length; if (N < 2) return { rounds: [], champion: N ? 1 : null };
+  let P = 1; while (P < N) P *= 2;
+  let order = [1]; while (order.length < P) { const m = order.length * 2; order = order.flatMap(s => [s, m + 1 - s]); }
+  const team = (s) => lineups[s - 1].map(id => byId.get(id)).filter(Boolean);
+  let alive = order.map(s => (s <= N ? s : null)), mi = 0;
+  const rounds = [];
+  while (alive.length > 1) {
+    const round = [], next = [];
+    for (let i = 0; i < alive.length; i += 2) {
+      const a = alive[i], b = alive[i + 1];
+      if (a == null || b == null) { round.push({ a, b, bye: true, w: a ?? b }); next.push(a ?? b); continue; }
+      const rnd = rng32((seed + 7919 * ++mi) >>> 0), A = team(a), B = team(b);
+      let wa = 0;
+      for (let k = 0; k < n; k++) { const r = k % 2 ? fight(B, A, rnd, syn) : fight(A, B, rnd, syn); if (r.winner === k % 2) wa++; }
+      let w = wa * 2 > n ? a : wa * 2 < n ? b : null, grudge = false;
+      if (w == null) { grudge = true; const r = fight(A, B, rnd, syn); w = r.winner === 0 ? a : b; }
+      round.push({ a, b, wa, wb: n - wa, n, grudge, w });
+      next.push(w);
+    }
+    rounds.push(round); alive = next;
+  }
+  return { rounds, champion: alive[0], size: P, teams: N };
+}

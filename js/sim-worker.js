@@ -1,6 +1,6 @@
 // Background simulation worker. Runs only while the app is open; the app
 // saves progress so it picks up where it left off next time.
-import { Tournament, Draft, matchup, breakeven, synergyTable, setKnownTraits, fitStats, proven } from './sim.js';
+import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, fitStats, proven } from './sim.js';
 
 let D = null, drun = false, dtimer = null, dlast = 0;
 let T = null, running = false, delay = 15, batch = 150, timer = null, last = 0, lastFights = 0, rate = 0;
@@ -57,6 +57,8 @@ onmessage = (e) => {
     drun = false; clearTimeout(dtimer); if (D) { postMessage({ type: 'draft', snap: D.snapshot() }); postMessage({ type: 'draftSaved', data: D.save() }); }
   } else if (m.cmd === 'draftSave') {
     if (D) postMessage({ type: 'draftSaved', data: D.save() });
+  } else if (m.cmd === 'bracket') {
+    postMessage({ type: 'bracket', data: { ...runBracket({ chars: m.chars, teams: m.teams, lineups: m.lineups, n: m.n || 100, seed: m.seed }), lineups: m.lineups, seed: m.seed } });
   } else if (m.cmd === 'matchup') {
     setKnownTraits([...m.A, ...m.B].flatMap(c => c.traits || []).concat(m.teams.map(t => t.name)));
     fitStats(m.all || [...m.A, ...m.B]);
