@@ -46,3 +46,40 @@ Gain 3 Ability Energy.
 Rebound chain to 2-3 adjacent targets for 180% damage + apply Slow for 2 turns.
 Flip all negative effects to positive effects on self.
 Gain +20% Armor and Resistance per Defense Up on this character.
+Attack primary target for 250% damage + 50% damage per YOUNG AVENGER or HERO BRAWLER ally.
+Bonus attack the primary target for 75% per negative effect on the target
+Attack all enemies for 60% Piercing + 5% of each target's Max Health.
+Attack primary and adjacent targets for 400% Piercing + 10% of this character's Max Health as damage.
+Attack all enemies for 420% damage + 25% damage per positive effect on self
+Attack primary target for 210% damage and adjacent targets for 160% damage + flip 1 positive effect to a negative effect on each target.
+Attack primary target for 450% Piercing + flip all Evade, Deflect, and Minor Deflect + apply Defense Down and 50% chance to apply Stun.
+Attack primary target for 300% damage + copy and clear 2 positive effects, excluding Stealth and Taunt, from the primary target to self.
+Copy and clear 2 negative effects from all MASTERS OF EVIL allies to self.
+Transfer 1 positive effect, excluding Taunt, from primary target to self and all SKILL MILITARY allies.
+Spread 2 random positive effects on self to all allies.
+Copy all negative effects on this character to the primary target + 50% chance to apply a random negative effect.
+Apply Slow + Heal Block to all TECH and BIO enemies.
+Apply +1 Deflect, up to a maximum of 3, to self and all DARKHOLD and NIGHTSTALKER allies.
+Apply +1 Defense Up, up to a maximum of 3, and 2 Deflect to self and all COSMIC allies.
+Gain Taunt and +2 Charged, up to a maximum of 3.
+Then gain +1 Counter, up to maximum of 4.
+Gain +35% Damage against targets with Defense Up or Regeneration.
+Gain +50% Crit Chance against targets with Defense Down or Defense Up.
+This attack gains +40% Damage per Charged.
+This attack gains +10% Crit Chance for each ILLUMINATI or INHUMAN ally.
+this attack always Crits.
+This attack ignores Defense Up, is Unavoidable, and cannot be blocked.
+Flip Defense Up and Regeneration on each target.
+Flip all positive effects to Bleed on each enemy.
+Flip 1 negative effect to a positive effect on self.
+Lose Vitality.
+Enemies killed by this attack cannot be revived.
+deal 5% of the target's Max Health.
+When attacked, gain +1 Charged, up to a maximum of 5.
+When an enemy drops below 25% Health, attack that enemy for 200% damage
+On enemy Death, reduce Speed Bar for all enemies by 10%.
+On Defense Up, gain Deflect and Regeneration.
+If Jubilee is an ally, gain Offense Up.
+If this character has a Jean Grey ally, clear all Vulnerable on self and all X-MEN allies.
+While Charged, attack all enemies for 280% damage.
+Lose all Charged.

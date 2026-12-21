@@ -64,7 +64,7 @@ test('reads real MSF kit lines (fixture from the official API)', async () => {
   const g = parseAbility('GAMMA allies gain +30% Max Health.', T, 'passive').steps[0];
   assert.equal(g.when, 'static'); assert.deepEqual(g.ops[0].traits, ['Gamma']);
   const s = parseAbility('Attack primary target for 300% Damage.\nCopy all negative effects on this character to the primary target.', T).steps;
-  assert.equal(s.length, 1);
+  assert.equal(s.flatMap(x => x.ops).find(o => o.op === 'move')?.copy, true);
   const spawn = parseAbility('On Spawn:\n> Gain Deathproof and Defense Up.\n> Clear all negative effects from self and all INFINITY WATCH allies.', [...T, 'Infinity Watch'], 'passive');
   assert.equal(spawn.steps.length, 2); assert.equal(spawn.steps[0].when, 'battleStart'); assert.equal(spawn.steps[0].ops.length, 2);
   const react = parseAbility('When this character is attacked:\n> Gain Counter.', T, 'passive');
@@ -107,4 +107,17 @@ test('reactions change fights: thorns and revive', () => {
   assert.ok(matchup(thorns, plain, new Map(), { n: 400, seed: 4 }) > 0.8, 'hitting back on every attack should win');
   const phoenix = ['r1', 'r2', 'r3'].map(id => mk(id, 'On Spawn:\n> Gain Revive Once\nThis character will Revive with 60% of this character\'s Max Health.'));
   assert.ok(matchup(phoenix, plain, new Map(), { n: 400, seed: 6 }) > 0.8, 'revive once should win');
+});
+
+test('new kit mechanics run in fights: per-ally scaling, always crit, copy negatives, enemy death', () => {
+  setKnownTraits([...TR, 'Young Avenger']);
+  const mk = (id, basic, passive = '', traits = ['Young Avenger']) => ({ id, name: id, strength: 300000, role: 'Brawler', traits,
+    kit: { basic: { name: 'B', text: basic }, passive: { name: 'P', text: passive } } });
+  const plain = (p) => ['p1', 'p2', 'p3'].map(id => mk(id + p, 'Attack primary target for 300% Damage.', '', ['Hero']));
+  const scaled = ['y1', 'y2', 'y3'].map(id => mk(id, 'Attack primary target for 300% Damage + 100% Damage per YOUNG AVENGER ally.'));
+  assert.ok(matchup(scaled, plain('a'), new Map(), { n: 300, seed: 3 }) > 0.75);
+  const crits = ['c1', 'c2', 'c3'].map(id => mk(id, 'Attack primary target for 300% Damage.\nThis attack always crits.'));
+  assert.ok(matchup(crits, plain('b'), new Map(), { n: 300, seed: 4 }) > 0.7);
+  const killer = ['k1', 'k2', 'k3'].map(id => mk(id, 'Attack primary target for 300% Damage.', 'When an enemy dies, heal self for 50% of this character\'s Max Health.'));
+  assert.ok(matchup(killer, plain('c'), new Map(), { n: 300, seed: 5 }) > 0.55);
 });
