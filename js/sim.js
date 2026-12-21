@@ -115,7 +115,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (!t.alive || !u.alive) return false;
     if (has(u, 'Blind')) { take(u, 'Blind'); return false; }
     if (!sure && has(t, 'Evade')) { take(t, 'Evade'); return false; }
-    if (!sure && rnd() < t.dodge) return false;
+    if (!sure && rnd() < t.dodge) { if (depth === 0) emit('dodged', { subject: t, source: u }); return false; }
     let critAdd = mod?.critAdd || 0, dmgAdd = mod?.dmgAdd || 0;
     if (mod?.vs) for (const v of mod.vs) if (v.effects.some(e => has(t, e))) { critAdd += v.critAdd || 0; dmgAdd += v.dmgAdd || 0; }
     const flat = mod?.hp ? (mod.hp.of === 'self' ? u.maxHp : t.maxHp) * mod.hp.pct / 100 : 0;
@@ -175,6 +175,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     enemyDeath: (u, e) => e.subject.side !== u.side,
     ownTurnEnd: (u, e) => e.subject === u,
     gained: (u, e, ev) => e.subject === u && e.effect === ev.effect,
+    enemyDodge: (u, e) => e.subject.side !== u.side,
+    enemyBuffed: (u, e) => e.subject.side !== u.side,
     allyBasic: (u, e, ev) => (e.subject !== u || ev.self) && e.subject.side === u.side,
     enemyUlt: (u, e) => e.subject.side !== u.side,
     counterAssist: (u, e) => e.subject === u,
@@ -189,7 +191,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   };
   const TRAIT_EV = new Set(['allyAttacked', 'allyDeath', 'crit', 'allyTurn', 'enemyTurn', 'debuffed', 'allyBelow', 'allyBasic']);
   // reaction types that listen to a more general event
-  const EVOF = { enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd' };
+  const EVOF = { enemyBuffed: 'gained', enemyDodge: 'dodged', enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd' };
   function emit(type, e) {
     if (depth > 1 || !reactors.length || reactions > 300) return;
     for (const { u, steps } of reactors) {
@@ -199,7 +201,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         if ((EVOF[et] || et) !== type || !MATCH[et] || !MATCH[et](u, e, st.ev)) continue;
         if (TRAIT_EV.has(et) && st.ev.traits?.length && e.subject !== u && !anyTr(e.subject, st.ev.traits)) continue;
         const foes = alive(1 - u.side); if (!foes.length) return;
-        const primary = (et === 'enemyBelow' || et === 'enemyDeath') && e.subject.alive ? e.subject : e.source && e.source.side !== u.side && e.source.alive ? e.source : e.victim ? foes[(rnd() * foes.length) | 0] : pickTarget(u, foes);
+        const primary = (et === 'enemyBelow' || et === 'enemyDeath' || et === 'enemyDodge' || et === 'enemyBuffed') && e.subject.alive ? e.subject : e.source && e.source.side !== u.side && e.source.alive ? e.source : e.victim ? foes[(rnd() * foes.length) | 0] : pickTarget(u, foes);
         const times = condOK(st.cond, u, primary, e);
         if (!times) continue;
         depth++; reactions++;
@@ -228,7 +230,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'targetHp': return primary && (c.dir === 'above' ? primary.hp / primary.maxHp > c.pct / 100 : primary.hp / primary.maxHp < c.pct / 100) ? 1 : 0;
       case 'selfHp': return (c.dir === 'above' ? u.hp / u.maxHp > c.pct / 100 : u.hp / u.maxHp < c.pct / 100) ? 1 : 0;
       case 'selfLacks': return c.effects.some(e => has(u, e)) ? 0 : 1;
-      case 'allyName': return allies.some(a => a !== u && a.name.toLowerCase().includes(c.name.toLowerCase())) ? 1 : 0;
+      case 'allyName': return allies.some(a => a !== u && (c.names || [c.name]).some(nm => a.name.toLowerCase().includes(nm.toLowerCase()))) ? 1 : 0;
       case 'ally': return allies.filter(a => a !== u && anyTr(a, c.traits)).length >= (c.min || 1) ? 1 : 0;
       case 'forEach': {
         const pool = c.who === 'enemy' ? foes : allies.filter(a => a !== u);
@@ -243,7 +245,10 @@ export function fight(A, B, rnd, syn, opts = {}) {
       const out = []; for (let i = 0; i < (o?.pick || 1) && pool.length; i++) out.push(pool.splice((rnd() * pool.length) | 0, 1)[0]);
       return out;
     }
-    if (code === 'source') return ev?.source?.alive ? [ev.source] : primary?.alive ? [primary] : [];
+    if (code === 'source') { // "that enemy" / "the attacker": whichever enemy the event involved
+      const foe = [ev?.source, ev?.subject].find(x => x && x.side !== u.side && x.alive);
+      return foe ? [foe] : primary?.alive ? [primary] : [];
+    }
     if (code === 'subject') return ev?.subject?.alive ? [ev.subject] : [];
     const list = resolve0(code, u, primary);
     return trs && trs.length ? list.filter(x => x === u || x === primary || anyTr(x, trs)) : list;
@@ -262,6 +267,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'randomEnemy': return foes.length ? [foes[(rnd() * foes.length) | 0]] : [];
       case 'adjacent': return others.slice(0, 2);
       case 'others': return others;
+      case 'lowTmAlly': { const o2 = allies.filter(a => a !== u); return o2.length ? [o2.reduce((a, b) => (b.tm < a.tm ? b : a))] : []; }
       case 'injuredEnemy': return foes.length ? [foes.reduce((a, b) => (b.hp / b.maxHp < a.hp / a.maxHp ? b : a))] : [];
       case 'primaryAdj': return primary ? [primary, ...others.slice(0, 2)] : others.slice(0, 2);
       default: return primary && primary.alive ? [primary] : [];
@@ -326,13 +332,19 @@ export function fight(A, B, rnd, syn, opts = {}) {
             if (f === u && (o.to === 'self' || !o.copy)) continue;
             let k = o.n;
             for (const e of [...f.fx.keys()]) {
-              if (k <= 0) break; if (isPositive(e) !== (o.kind === 'pos')) continue;
+              if (k <= 0) break; if (isPositive(e) !== (o.kind === 'pos')) continue; if (o.effects && !o.effects.includes(e)) continue;
               got.push([e, f.fx.get(e)]); if (!o.copy) f.fx.delete(e); k--;
             }
           }
           if (got.length) for (const t of R()) for (const [e, c] of got) addFx(t, e, c);
         } break;
         case 'randFx': { const L = o.list || (o.kind === 'pos' ? RAND_POS : RAND_NEG); for (const t of R()) { const pool = [...L]; for (let i = 0; i < (o.n || 1) && pool.length; i++) addFx(t, pool.splice((rnd() * pool.length) | 0, 1)[0], 1); } } break;
+        case 'steal': { // take a share of each target's Max Health and hand it to the receivers
+          let got = 0;
+          for (const t of R()) { hit(u, t, 0, true, false, true, { hp: { pct: o.pct, of: 'target' } }); got += lastDmg; }
+          const to = resolve(o.dest?.to || 'self', u, primary, o.dest?.traits, ev, o.dest).filter(x => x.alive && !has(x, 'Heal Block'));
+          for (const x of to) x.hp = Math.min(x.maxHp, x.hp + got * (o.mult || 1) / to.length);
+        } break;
         case 'clearBarrier': for (const t of R()) t.barrier = 0; break;
         case 'assist': {
           const { allies } = sideOf(u);
@@ -352,6 +364,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     // attack modifiers ("This attack always crits", "+50% damage per X ally", "vs Bleed +25% crit") apply to the whole ability
     for (const step of ab.steps) {
       if (step.when !== when || step.cond?.k === 'crit') continue;
+      if (step.ops.some(o => o.instead)) continue;
       const mods = step.ops.filter(o => o.op === 'abil' || o.op === 'vs' || o.op === 'flag');
       if (!mods.length) continue;
       const times = condOK(step.cond, u, primary); if (!times) continue;
@@ -364,8 +377,12 @@ export function fight(A, B, rnd, syn, opts = {}) {
         m.critAdd += (o.critAdd || 0) * k; m.dmgAdd += (o.dmgAdd || 0) * k;
       }
     }
-    for (const step of ab.steps) {
-      if (step.when !== when) continue;
+    // "instead" alternatives whose condition holds replace the normal ops of the same kind
+    const over = new Set();
+    for (const step of ab.steps) if (step.when === when && step.ops.some(o => o.instead) && condOK(step.cond, u, primary)) for (const o of step.ops) over.add(o.op);
+    for (const step0 of ab.steps) {
+      if (step0.when !== when) continue;
+      const step = over.size ? { ...step0, ops: step0.ops.filter(o => o.instead ? true : !over.has(o.op)) } : step0;
       if (step.cond?.k === 'crit') { if (st.crit) runOps(u, step.ops, primary, st); continue; }
       const times = condOK(step.cond, u, primary);
       for (let i = 0; i < times; i++) runOps(u, step.ops, primary, st);

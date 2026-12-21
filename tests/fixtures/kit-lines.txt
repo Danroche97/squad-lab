@@ -298,3 +298,65 @@ On Enemy Turn, in WAR, if that enemy has Silence or is a summoned MINION: If thi
 Attack primary target for 200% damage, apply Blind, and reduce Speed Bar by 25%.
 On Turn: If any negative effects were removed, Heal for 15% of this character's Max Health per negative effect removed.
 On Death: 5% chance to Revive at 30% of this character's Max Health.
+On Death: If this character has a Jeff the Land Shark, Old Man Logan, Deathpool, or Domino ally, 100% chance to Revive at 100% of this character's Max Health.
+If any target is TECH, attack that target for 400% damage instead.
+If the primary target is TECH, apply Ability Block for 2 turns instead.
+If any negative effects are removed, heal self for 5% per negative effect removed.
+If enemy is a MINION, attack that enemy for 600% damage instead.
+Steal 15% Health from primary and adjacent targets and redistribute to self and all MYSTIC and HERO allies.
+If at maximum Charged: Attack primary target for 20,000% Piercing instead.
+If at maximum Charged: Clear Charged.
+If at maximum Charged: This attack is Unavoidable and cannot be blocked.
+If at maximum Charged: Characters killed by this attack cannot be revived.
+On Turn, summon a Doombot and if this character has: 2 or more summoned ACOLYTE OF DOOM allies, gain Defense Up for 2 turns.
+On Turn, summon a Doombot and if this character has: 3 or more summoned ACOLYTE OF DOOM allies, gain Speed Up for 2 turns.
+Summon a missing SINISTER SIX ally from the following list: Shocker, Vulture, Rhino, Mysterio, Green Goblin
+Prolong the duration of all negative effects by 1 on each target.
+On Block, heal self and all SINISTER SIX allies for 20% of this character's Max Health.
+Apply 2 random negative effects to primary target.
+On Turn: Fill the Speed Bar of the ally with the least Speed Bar by 15%.
+When a positive effect is applied to an enemy: Heal for 5% of this character's Max Health.
+When a positive effect is applied to an enemy: Gain +1 Deflect, up to a maximum of 5.
+On Turn End, if this character has 5 or more Charged and does not have a summoned Wong ally: Summon Wong.
+The Summoned Wong ally gains +300% Focus.
+Transfer 1 Deathproof from primary target to self.
+Heal self and all DARK HUNTER allies by 5% of this character's Max Health.
+Mind Control 2 adjacent enemies to attack the primary target
+The controlled enemies gain +30% Damage for this attack.
+Barrier self and all DARK HUNTER allies by 25% of this character's Max Health + Barrier adjacent non-DARK HUNTER allies by 15% of this character's Max Health.
+Steal 10% Health from all enemies and redistribute 150% Health stolen to all DARK HUNTER allies
+While 5 enemies have Speed Up, self and all allies gain +20% Crit Chance and +30% Crit Damage.
+Gain +50% Crit Chance for this attack.
+Apply -10% Crit Damage to all enemies.
+This character cannot be revived.
+If Health is full at the start of a match and if this character is not a Clone, all allies gain Revive Once with 40% of their character's Max Health.
+Lower the Assist Chance for all COSMIC BRAWLER enemies by 100%.
+Gain Taunt + 1-2 Counter + Defense Up.
++15% increase to Drain.
+If the primary target is a HERO CONTROLLER, apply 2 Bleed for 2 turns instead.
+Steal 3% Health from all enemies and redistribute to all allies
+Repeat this attack 4 additional times.
+Each attack redistributes a maximum of 30% of this character's Max Health.
+On ally Thanos Turn, if he doesn't have the Reality Stone, Time Stone, or Soul Stone, grant him them + Apply Regeneration for 2 turns, 2 Deathproof, and Immunity for 2 turns
+If this character does not have Blind, reduce enemy Assist Chance by 50%.
+Gain +10% Damage if this character has any SKILL enemies.
+With 2 SUPERIOR SIX allies, gain an additional +2 Charged.
+On any Turn End, if this character has 5 or more Charged, attack the most injured enemy for 300% damage, then lose 5 Charged.
+If this character has 4 or more SHADOWLAND or VIGILANTE allies, gain +85% chance to Revive on Death.
+On Miss or on ally Miss, if this character has 3 BRIMSTONE, DARK HUNTER, or SUPERNATURAL allies, attack that target for 220% Piercing.
+On enemy Dodge, attack that enemy for 220% Piercing.
+If Charged, attack primary target for 280% damage + clear 2 positive effects instead.
+Mind Control the enemy or ally character with the most Damage to attack the primary target + 75% chance to control a second character
+Controlled characters gain +25% Damage for this attack
+If primary target is killed, apply Blind to the non-summoned enemy with the most Speed Bar
+Gain +10,000 Extra Focus for this action.
+Apply -10% Speed to all enemies.
+While Charged gain, +400% Armor and +500% Resistance.
+Mind Control the enemy with the highest Damage to attack the primary target
+The controlled character gains +50% Damage for this attack.
+If this character does not have Trauma, copy and clear all negative effects, except Stun, from all ASTRAL and X-MEN allies to self.
+Mind Control all enemies adjacent to the primary target to attack the primary target.
+Non-MYTHIC enemies cannot have their Speed increased except by positive effects and Rage.
+When an enemy attacks this character or a SHADOW CONCLAVE ally, attack that enemy for 100% Piercing.
+Fill Speed Bar for self and all allies by 30% + 10% for each enemy that has any positive effects.
+For each positive effect on an enemy, Bonus Attack that enemy for 75% Piercing.
