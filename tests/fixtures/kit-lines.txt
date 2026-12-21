@@ -678,3 +678,17 @@ When an ally drops below 50% Health: If that ally was Phantom Rider, gain Defens
 CHAMPION and STARJAMMER allies gain +100% Counterattack chance.
 On Dodge, fill Speed Bar by 3%.
 If no other ally has Taunt, gain Taunt.
+This can only trigger once per match.
+On Spawn: This can only trigger once per WAR.
+Attack all enemies for 350% Piercing + flip all the following positive effects to negative effects: Deflect, Minor Deflect, Speed Up, and Defense Up.
+Each attack has a 50% chance to generate 1 Ability Energy for self or a random ally.
+50% chance to call an assist from the A-FORCE or DARING WARRIOR ally with the highest Damage.
+When forced to attack an ally this attack does not clear positive effects, apply negative effects, or prolong duration of negative effects.
+On each target with Vulnerable reduce Immunity by 2 + reduce Offense Up by 1.
+If Dracula is an ally, lower the Damage and Resistance of all enemies with Bleed by 50%.
+When this character performs an ISO-8 attack, Counterattack, or Assist: Flip 2 negative effects into positive effects on self and all CABAL allies.
+When this character performs an ISO-8 attack, Counterattack, or Assist: Gain Stealth for 2 turns.
+Call 1 VILLAIN ally that has the highest Damage, that does not have Assist Now, to attack the primary target
+That ally gains +25% Damage for this attack.
+For every 5 Charged, gain +5% Crit Chance, +5% Crit Damage, and +5% Block Chance for self and all VILLAIN allies.
+Redistribute 25% of this character's Max Health from self to all allies

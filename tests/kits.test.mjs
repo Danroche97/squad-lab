@@ -241,3 +241,16 @@ test('named-ally health checks, turn-and-ally triggers, inline otherwise and "+ 
   assert.equal(P('When this character drops below 30% Health for the first time, do the following to this character: Heal and Barrier for 30% of this character\'s Max Health.')[0].ops.length, 2);
   assert.equal(P('If this character has Offense Up, all attacks ignore Defense Up.')[0].ops[0].effect, 'Offense Up');
 });
+
+test('random-choice options, Binary, health sharing and per-Charged auras', () => {
+  const T = ['Cabal', 'Villain', 'Bifrost', 'A-Force'];
+  const P = (l, k = 'special') => { const p = parseAbility(l, T, k); assert.equal(p.unread.length, 0, l); return p.steps; };
+  const r = P('After every use of this ability after the first time during a match, randomly choose one of the following effects:\n- Gain Deathproof.\n- Apply 2 Counter to adjacent allies.');
+  assert.equal(r.length, 2); assert.ok(Math.abs(r[0].ops[0].chance - 1 / 3) < 1e-9);
+  assert.deepEqual(P('If not in Binary, gain +1 Charged, up to a maximum of 5', 'basic')[0].cond, { k: 'selfLacks', effects: ['Binary'] });
+  assert.equal(P('When this character performs an ISO-8 attack, Counterattack, or Assist: Gain Stealth for 2 turns.', 'basic')[0].ev.type, 'counterAssist');
+  assert.equal(P('Each attack has a 50% chance to generate 1 Ability Energy for self or a random ally.', 'basic')[0].ops[0].orSelf, true);
+  assert.equal(P('Redistribute 25% of this character\'s Max Health from self to all allies')[0].ops[0].op, 'share');
+  assert.equal(P('For every 5 Charged, gain +5% Crit Chance, +5% Crit Damage, and +5% Block Chance for self and all VILLAIN allies.', 'passive')[0].ops[0].perOwner.div, 5);
+  assert.equal(P('When this character drops below 30% Health for the first time, do the following to this character:\n- Heal and Barrier for 30% of this character\'s Max Health.', 'passive')[0].ops.length, 2);
+});

@@ -132,12 +132,14 @@ export function fight(A, B, rnd, syn, opts = {}) {
         if (a.enemyHas && !alive(1 - u.side).some(f => has(f, a.enemyHas))) continue;
         if (!auraHp(a)) continue;
         if (a.ignoreDefUp) ignDU = true;
-        for (const st of a.stats) { const p = st.pct / 100; if (st.key === 'crit') critAdd += p; else if (st.key === 'critDmg') critDmg += p; else if (st.key === 'damage') dmgAdd += p; else if (st.stat === 'drain') drainF += p; }
-      } else if (a.owner.side !== u.side && (!a.ownerHas || has(a.owner, a.ownerHas)) && (!a.ownerLacks || !has(a.owner, a.ownerLacks))) critAdd -= a.critSub;
+        const k = a.perOwner ? Math.floor((a.owner.fx.get(a.perOwner.effect) || 0) / a.perOwner.div) : 1; if (!k) continue;
+        for (const st of a.stats) { const p = st.pct / 100 * k; if (st.key === 'crit') critAdd += p; else if (st.key === 'critDmg') critDmg += p; else if (st.key === 'damage') dmgAdd += p; else if (st.stat === 'drain') drainF += p; }
+      } else if (a.dmgSub) { if (a.owner.side !== u.side && (!a.whenHas || has(u, a.whenHas))) dmgAdd -= a.dmgSub; }
+      else if (a.owner.side !== u.side && (!a.ownerHas || has(a.owner, a.ownerHas)) && (!a.ownerLacks || !has(a.owner, a.ownerLacks))) critAdd -= a.critSub;
     }
     if (u.perStats) for (const ps of u.perStats) { const k = perN(ps.per, u, t) * ps.pct / 100; if (ps.key === 'damage') dmgAdd += k; else if (ps.key === 'crit chance') critAdd += k; else drainF += k; }
     const flat = mod?.hp ? (mod.hp.of === 'self' ? u.maxHp : t.maxHp) * mod.hp.pct / 100 : 0;
-    let d = (u.atk * mult * (u.kit ? 1 : amp(u)) + flat) * (1 + dmgAdd) * (u.offUp ? 1 + SIM.offUp : 1) * (t.defUp ? 1 - SIM.defUp : 1) * (1 - SIM.spread / 2 + SIM.spread * rnd());
+    let d = (u.atk * mult * (u.kit ? 1 : amp(u)) + flat) * Math.max(0.1, 1 + dmgAdd) * (u.offUp ? 1 + SIM.offUp : 1) * (t.defUp ? 1 - SIM.defUp : 1) * (1 - SIM.spread / 2 + SIM.spread * rnd());
     if (has(u, 'Offense Up')) d *= 1 + SIM.fxOffUp;
     if (has(u, 'Offense Down')) d *= 1 - SIM.fxOffDown;
     if (has(t, 'Defense Up') && !pierce && !mod?.ignoreDefUp && !ignDU) d *= 1 - SIM.fxDefUp;
@@ -199,7 +201,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     allyTurnEnd: (u, e) => e.subject.side === u.side,
     selfDodge: (u, e) => e.subject === u,
     revived: (u, e, ev) => ev.ally ? e.subject.side === u.side && e.subject !== u && anyTr(e.subject, ev.traits) : e.subject === u,
-    energized: (u, e, ev) => e.subject.side === u.side && (e.subject === u ? !!ev.self : anyTr(e.subject, ev.traits)),
+    energized: (u, e, ev) => e.subject.side === u.side && (e.subject === u ? !!ev.self : !ev.only && anyTr(e.subject, ev.traits)),
     enemyBelow: (u, e, ev) => (e.subject.side !== u.side || (ev.self && e.subject === u)) && e.from > ev.pct / 100 && e.to <= ev.pct / 100,
     enemyDeath: (u, e) => e.subject.side !== u.side,
     ownTurnEnd: (u, e) => e.subject === u,
@@ -376,6 +378,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
         case 'barrier': for (const t of R()) if (t.alive) t.barrier = Math.min(t.maxHp, t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
         case 'tm': { const p = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0); for (const t of R()) t.tm = Math.max(0, Math.min(1000, t.tm + p * 10)); } break;
         case 'energy': { const k = o.n * (o.per ? perN(o.per, u, primary) : 1); for (const t of R()) if (t.kit) { t.en.special += k; t.en.ultimate += k; emit('energized', { subject: t }); } } break;
+        case 'share': { const give = Math.min(u.hp - 1, u.maxHp * o.pct / 100); const to = R().filter(t => t !== u && t.alive && !has(t, 'Heal Block'));
+          if (give > 0 && to.length) { u.hp -= give; for (const t of to) t.hp = Math.min(t.maxHp, t.hp + give / to.length); } } break;
+        case 'even': { const g = [...new Set([u, ...R()])].filter(t => t.alive); const avg = g.reduce((a, t) => a + t.hp / t.maxHp, 0) / g.length; for (const t of g) t.hp = Math.max(1, t.maxHp * avg); } break;
         case 'opposite': if (primary) { const got = [...primary.fx.keys()].filter(e => !isPositive(e) && UNFLIP_FX[e]); for (const t of R()) for (const e of got) addFx(t, UNFLIP_FX[e], 1); } break;
         case 'flip': for (const t of R()) {
           let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isPositive(e)) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; }
