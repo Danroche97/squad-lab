@@ -15,6 +15,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
+const APP_VERSION = 15; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -289,7 +290,7 @@ function viewMore() {
     <table class="w">${Object.keys(DEFAULT_COSTS).map(k => `<tr><td>${k}</td><td><input type="number" step="0.1" style="width:70px" data-act="cost" data-k="${k}" data-p="base" value="${state.costs[k].base}">
       <input type="number" step="0.05" style="width:70px" data-act="cost" data-k="${k}" data-p="perStep" value="${state.costs[k].perStep}"></td></tr>`).join('')}</table>
     <div class="btns"><button class="btn" data-act="demo">Load demo roster</button><button class="btn danger" data-act="reset">Reset everything</button></div></div>
-  <p class="small muted" style="text-align:center">Unofficial fan tool. Not affiliated with Scopely or Marvel. Data stays on your device.</p>`;
+  <p class="small muted" style="text-align:center">Unofficial fan tool. Not affiliated with Scopely or Marvel. Data stays on your device.<br>Version ${APP_VERSION}</p>`;
 }
 
 ACTIONS.importText = () => doImport($('#imp').value);
@@ -816,5 +817,5 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet
   } catch (e) { toast(e.message); }
   render();
   if (state.simAuto && owned().length) simStart();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 })();
