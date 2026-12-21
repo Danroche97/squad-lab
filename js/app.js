@@ -1,0 +1,382 @@
+import { load, save, freshState, ensureChar, syncTeamTraits, importCSV, importRosterJSON, toCSV, demoRoster, CSV_HEADER } from './store.js';
+import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fitSynergy, strength, estimatePower,
+  evaluateTeam, allTeams, FEATURES, FEATURE_LABELS, DEFAULT_WEIGHTS, UPGRADE_LABELS, num } from './model.js';
+import { DEFAULT_CAPS, DEFAULT_COSTS, slug } from './data.js';
+import { startLogin, finishLogin, fetchRoster } from './api.js';
+
+let state = load();
+let tab = localStorage.getItem('msf-optimizer:tab') || 'teams';
+let rosterQuery = '', rosterFilter = 'owned';
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
+const owned = () => state.chars.filter(c => c.owned);
+const persist = () => save(state);
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2600);
+}
+
+/* ------------------------------ navigation ------------------------------ */
+const TITLES = { teams: 'Team rankings', lineup: 'Set teams', upgrades: 'Upgrades', roster: 'Roster', more: 'More' };
+function go(t) { tab = t; localStorage.setItem('msf-optimizer:tab', t); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
+
+function render() {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#title').textContent = TITLES[tab];
+  const o = owned();
+  $('#subtitle').textContent = o.length ? `${o.length} characters` : '';
+  const v = $('#view');
+  v.innerHTML = ({ teams: viewTeams, lineup: viewLineup, upgrades: viewUpgrades, roster: viewRoster, more: viewMore }[tab])();
+  bind(v);
+}
+
+// Event delegation via data-act attributes
+const ACTIONS = {};
+function bind(root) {
+  root.querySelectorAll('[data-act]').forEach(el => {
+    const ev = el.dataset.on || (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' ? 'change' : 'click');
+    el.addEventListener(ev, (e) => ACTIONS[el.dataset.act]?.(el, e));
+  });
+}
+
+function emptyState() {
+  return `<div class="card empty">
+    <h2>No roster yet</h2>
+    <p>Add your characters to see which teams are strongest and where to spend resources.</p>
+    <div class="btns" style="justify-content:center">
+      <button class="btn primary" data-act="goto" data-to="more">Import / connect</button>
+      <button class="btn" data-act="goto" data-to="roster">Enter manually</button>
+      <button class="btn" data-act="demo">Try a demo roster</button>
+    </div></div>`;
+}
+ACTIONS.goto = (el) => go(el.dataset.to);
+ACTIONS.demo = () => { demoRoster(state); persist(); toast('Demo roster loaded. Reset it under More.'); render(); };
+
+/* ------------------------------ Teams ------------------------------ */
+function teamCard(r, i, top) {
+  const pct = Math.max(3, (r.score / top) * 100);
+  const chips = r.members.map(m => `<span class="chip ${m.core ? 'core' : 'alt'}">${esc(m.name)} · ${fmt(m.strength)}</span>`).join('') +
+    r.missingCore.map(id => `<span class="chip miss">✕ ${esc(state.chars.find(c => c.id === id)?.name || id)}</span>`).join('');
+  return `<div class="card team" data-act="team" data-id="${esc(r.team.id)}">
+    <div class="row"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div>
+      <div class="grow"><div class="row between"><b class="ellip">${esc(r.team.name)}${r.team.auto ? '<span class="tag">trait</span>' : ''}</b>
+        <span class="score">${fmt(r.score)}</span></div>
+        <div class="small muted">${r.coreCount}/5 core · synergy ×${r.synMul.toFixed(2)}${r.learned !== 1 ? ` · battle-tested ×${r.learned.toFixed(2)}` : ''}</div></div></div>
+    <div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="chips">${chips}</div></div>`;
+}
+
+function viewTeams() {
+  if (!owned().length) return emptyState();
+  const ranked = rankTeams(state);
+  if (!ranked.length) return `<div class="card empty">You need at least 3 owned members of a team. Add more characters in Roster.</div>`;
+  const top = ranked[0].score;
+  return `<p class="small muted" style="margin:0 2px 10px">Score = team strength (power, with a weakest-link penalty) × synergy bonus for how many core members you field. Tap a team for the breakdown.</p>` +
+    ranked.map((r, i) => teamCard(r, i, top)).join('');
+}
+
+ACTIONS.team = (el) => openTeam(el.dataset.id);
+
+function openTeam(id) {
+  const t = allTeams(state).find(x => x.id === id);
+  if (!t) return;
+  const byId = new Map(state.chars.map(c => [c.id, c]));
+  const r = evaluateTeam(t, byId, { weights: state.weights });
+  const recs = recommendUpgrades(state, { topTeams: 40, limit: 400 }).filter(x => x.teams.includes(t.name)).slice(0, 6);
+  const full = t.synergy ?? 0.3;
+  sheet(`<h2>${esc(t.name)}</h2>
+    <table class="w">
+      <tr><td>Team strength (0.75·sum + 0.25·5·weakest)</td><td>${fmt(r.base)}</td></tr>
+      <tr><td>Synergy ×${r.synMul.toFixed(2)} (${r.coreCount}/5 core of max ×${(1 + full).toFixed(2)})</td><td>+${fmt(r.base * (r.synMul - 1))}</td></tr>
+      ${r.tier !== 1 ? `<tr><td>Tier multiplier</td><td>×${r.tier}</td></tr>` : ''}
+      ${r.learned !== 1 ? `<tr><td>Battle-log multiplier</td><td>×${r.learned.toFixed(2)}</td></tr>` : ''}
+      <tr><td><b>Score</b></td><td><b>${fmt(r.score)}</b></td></tr>
+    </table>
+    <h3>Lineup</h3>
+    <div class="list">${r.members.map(m => `<div class="item" data-act="char" data-id="${m.id}"><span class="grow">${esc(m.name)} ${m.core ? '' : '<span class="tag">alt</span>'}</span><span class="stat">${fmt(m.strength)}</span></div>`).join('')}</div>
+    ${r.missingCore.length ? `<h3>Missing core</h3><div class="chips">${r.missingCore.map(i => `<span class="chip miss" data-act="char" data-id="${i}">${esc(byId.get(i)?.name)}</span>`).join('')}</div>` : ''}
+    ${recs.length ? `<h3>Best upgrades for this team</h3><div class="list">${recs.map(recRow).join('')}</div>` : ''}
+    ${t.auto ? '<p class="small muted">Auto-built from a shared trait. Add it as a proper team under More → Teams to set synergy.</p>' :
+      `<div class="btns"><button class="btn block" data-act="editTeam" data-id="${esc(t.id)}">Edit team, synergy & tier</button></div>`}`);
+}
+
+/* ------------------------------ Lineup ------------------------------ */
+function viewLineup() {
+  if (!owned().length) return emptyState();
+  const n = state.lineupSize || 8;
+  const L = bestLineup(state, n);
+  const total = L.reduce((s, r) => s + r.score, 0);
+  const top = L[0]?.score || 1;
+  return `<div class="card"><div class="row between"><div><b>Best set of teams with no shared characters</b>
+      <div class="small muted">For war, raids or filling several modes at once. Total ${fmt(total)}</div></div>
+      <select data-act="lineupSize" style="width:auto">${[3, 4, 5, 6, 8, 10, 12, 15].map(k => `<option ${k === n ? 'selected' : ''}>${k}</option>`).join('')}</select></div></div>` +
+    (L.length ? L.map((r, i) => teamCard(r, i, top)).join('') : '<div class="card empty">Not enough characters for a 4+ member team.</div>');
+}
+ACTIONS.lineupSize = (el) => { state.lineupSize = +el.value; persist(); render(); };
+
+/* ------------------------------ Upgrades ------------------------------ */
+function recRow(r) {
+  return `<div class="item" data-act="char" data-id="${r.id}">
+    <div class="grow"><div class="ellip"><b>${esc(r.name)}</b> · ${esc(r.label)}</div>
+      <div class="small muted ellip">${r.teams.length ? 'Helps ' + esc(r.teams.join(', ')) : ''}${r.powerGain ? ' · +' + fmt(r.powerGain) + ' power' : ''}</div></div>
+    <span class="pill">${r.value.toFixed(1)}</span></div>`;
+}
+function viewUpgrades() {
+  if (!owned().length) return emptyState();
+  const recs = recommendUpgrades(state, { topTeams: 10, limit: 40 });
+  const unlocks = recs.filter(r => r.key === 'unlock');
+  const ups = recs.filter(r => r.key !== 'unlock');
+  return `<div class="card"><p class="small muted" style="margin:0">Every possible next upgrade on characters in your top 10 teams, scored by
+    <b>team-score gained per unit of effort</b>. Characters who play on several good teams rise to the top. Costs are tunable under More → Settings.
+    ${state.calibration?.ok ? '' : '<br><b>Tip:</b> enter in-game power for 10+ characters and run More → Calibrate so the upgrade values match the real formula.'}</p></div>
+    <div class="card"><h2>Next upgrades</h2><div class="list">${ups.map(recRow).join('') || '<p class="muted">Nothing to suggest — everyone is maxed?</p>'}</div></div>
+    ${unlocks.length ? `<div class="card"><h2>Worth farming / unlocking</h2><div class="list">${unlocks.map(recRow).join('')}</div></div>` : ''}`;
+}
+
+/* ------------------------------ Roster ------------------------------ */
+function viewRoster() {
+  const q = rosterQuery.toLowerCase();
+  const list = state.chars.filter(c => (rosterFilter === 'all' || (rosterFilter === 'owned' ? c.owned : !c.owned)) &&
+    (!q || c.name.toLowerCase().includes(q) || (c.traits || []).some(t => t.toLowerCase().includes(q))));
+  const w = state.weights;
+  return `<div class="search"><input type="search" placeholder="Search name or trait" value="${esc(rosterQuery)}" data-act="rq" data-on="input">
+    <div class="chips">${['owned', 'unowned', 'all'].map(f => `<span class="chip ${f === rosterFilter ? 'on' : ''}" data-act="rf" data-f="${f}">${f}</span>`).join('')}
+    <span class="chip" data-act="addChar">＋ add character</span></div></div>
+    <div class="card list">${list.map(c => `<div class="item" data-act="char" data-id="${c.id}">
+      <div class="grow"><div class="ellip"><b>${esc(c.name)}</b></div>
+      <div class="small muted ellip">${c.owned ? `L${c.level} · G${c.gear} · ${c.yellow}★ ${c.red}☆ · ISO ${c.iso}` : 'not owned'}${c.traits?.length ? ' · ' + esc(c.traits.join(', ')) : ''}</div></div>
+      ${c.owned ? `<span class="pill ${num(c.power) > 0 ? '' : 'dim'}" title="${num(c.power) > 0 ? 'in-game power' : 'estimated'}">${fmt(strength(c, w))}</span>` : ''}</div>`).join('') || '<p class="muted">No matches.</p>'}</div>`;
+}
+ACTIONS.rq = (el) => { rosterQuery = el.value; const pos = el.selectionStart; render(); const n = $('.search input'); n.focus(); n.setSelectionRange(pos, pos); };
+ACTIONS.rf = (el) => { rosterFilter = el.dataset.f; render(); };
+ACTIONS.char = (el, e) => { e?.stopPropagation(); openChar(el.dataset.id); };
+ACTIONS.addChar = () => sheet(`<h2>Add character</h2>
+  <label class="f">Name</label><input type="text" id="nc-name">
+  <label class="f">Traits / teams (comma separated)</label><input type="text" id="nc-tr" placeholder="e.g. Cosmic, Guardian">
+  <div class="btns"><button class="btn primary block" data-act="addCharSave">Add</button></div>`);
+ACTIONS.addCharSave = () => {
+  const name = $('#nc-name').value.trim(); if (!name) return;
+  const c = ensureChar(state, name, $('#nc-tr').value.split(',').map(s => s.trim()).filter(Boolean));
+  c.owned = true; persist(); openChar(c.id);
+};
+
+function stepper(id, label, val, min, max) {
+  return `<div><label class="f">${label}</label><div class="stepper"><button type="button" data-act="step" data-for="${id}" data-d="-1">−</button>
+    <input type="number" inputmode="numeric" id="${id}" value="${val}" min="${min}" max="${max}"><button type="button" data-act="step" data-for="${id}" data-d="1">+</button></div></div>`;
+}
+ACTIONS.step = (el) => { const i = $('#' + el.dataset.for); const v = num(i.value) + num(el.dataset.d); i.value = Math.max(num(i.min), Math.min(num(i.max), v)); };
+
+function openChar(id) {
+  const c = state.chars.find(x => x.id === id); if (!c) return;
+  const caps = { ...DEFAULT_CAPS, ...state.caps };
+  const est = estimatePower(c, state.weights);
+  const memberOf = state.teams.filter(t => [...t.core, ...t.alts].some(n => slug(n) === c.id)).map(t => t.name);
+  sheet(`<h2>${esc(c.name)}</h2>
+    <div class="switch"><span>I own this character</span><input type="checkbox" id="e-owned" ${c.owned ? 'checked' : ''}></div>
+    <div class="grid2">
+      ${stepper('e-level', 'Level', c.level, 1, caps.level)}${stepper('e-gear', 'Gear tier', c.gear, 1, caps.gear)}
+      ${stepper('e-yellow', 'Yellow stars', c.yellow, 0, caps.yellow)}${stepper('e-red', 'Red stars', c.red, 0, caps.red)}
+      ${stepper('e-basic', 'Basic', c.abilities.basic, 0, caps.ability)}${stepper('e-special', 'Special', c.abilities.special, 0, caps.ability)}
+      ${stepper('e-ultimate', 'Ultimate', c.abilities.ultimate, 0, caps.ability)}${stepper('e-passive', 'Passive', c.abilities.passive, 0, caps.ability)}
+      ${stepper('e-iso', 'ISO-8 steps', c.iso, 0, caps.iso)}
+      <div><label class="f">In-game power</label><input type="number" inputmode="numeric" id="e-power" value="${num(c.power) || ''}" placeholder="est. ${fmt(est)}"></div>
+    </div>
+    <p class="small muted">Entering the power shown in-game is the single most useful thing you can do: it makes rankings exact and lets Calibrate learn the formula.</p>
+    <label class="f">Traits (comma separated)</label><input type="text" id="e-traits" value="${esc((c.traits || []).join(', '))}">
+    ${memberOf.length ? `<p class="small muted">Listed in teams: ${esc(memberOf.join(', '))}</p>` : ''}
+    ${c.owned ? `<h3>Value of next upgrades</h3><div class="list">${(recommendUpgrades(state, { topTeams: 40, limit: 1000 }).filter(r => r.id === c.id).slice(0, 8).map(r =>
+      `<div class="item" data-act="applyUp" data-id="${c.id}" data-k="${r.key}"><span class="grow">${esc(r.label)} <span class="small muted">· tap when done</span></span><span class="pill">${r.value.toFixed(1)}</span></div>`).join('')) || '<p class="small muted">Not in any of your top teams.</p>'}</div>` : ''}
+    <div class="btns"><button class="btn primary grow" data-act="saveChar" data-id="${c.id}">Save</button>
+      <button class="btn danger" data-act="delChar" data-id="${c.id}">Delete</button></div>`);
+}
+ACTIONS.saveChar = (el) => {
+  const c = state.chars.find(x => x.id === el.dataset.id);
+  const v = (k) => num($('#e-' + k).value);
+  Object.assign(c, { owned: $('#e-owned').checked, level: v('level'), gear: v('gear'), yellow: v('yellow'), red: v('red'), iso: v('iso'), power: v('power'),
+    abilities: { basic: v('basic'), special: v('special'), ultimate: v('ultimate'), passive: v('passive') },
+    traits: $('#e-traits').value.split(',').map(s => s.trim()).filter(Boolean) });
+  persist(); closeSheet(); render(); toast('Saved');
+};
+ACTIONS.applyUp = (el) => {
+  const c = state.chars.find(x => x.id === el.dataset.id);
+  const opt = upgradeOptions(c, { ...DEFAULT_CAPS, ...state.caps }).find(o => o.key === el.dataset.k);
+  if (!opt) return;
+  const before = estimatePower(c, state.weights);
+  opt.apply(c);
+  if (num(c.power) > 0) c.power = Math.round(c.power + estimatePower(c, state.weights) - before);
+  persist(); toast(`${c.name}: ${UPGRADE_LABELS[opt.key]} recorded`); openChar(c.id); render();
+};
+ACTIONS.delChar = (el) => {
+  if (!confirm('Delete this character from the app?')) return;
+  state.chars = state.chars.filter(c => c.id !== el.dataset.id); persist(); closeSheet(); render();
+};
+
+/* ------------------------------ More ------------------------------ */
+function viewMore() {
+  const cal = state.calibration;
+  const fit = state.fit;
+  const teams = allTeams(state);
+  const tName = (id) => teams.find(t => t.id === id)?.name || id;
+  return `
+  <div class="card"><h2>Import & export</h2>
+    <p class="small muted">Paste an app backup (JSON), a roster JSON from the official API or a community tool, or CSV with header:<br><code>${CSV_HEADER}</code></p>
+    <textarea id="imp" placeholder="Paste JSON or CSV here"></textarea>
+    <div class="btns"><button class="btn primary" data-act="importText">Import pasted</button>
+      <label class="btn">Import file<input type="file" accept=".json,.csv,.txt" hidden data-act="importFile"></label>
+      <button class="btn" data-act="exportJSON">Backup (JSON)</button><button class="btn" data-act="exportCSV">Roster CSV</button></div></div>
+
+  <div class="card"><h2>Connect account <span class="tag">experimental</span></h2>
+    <p class="small muted">Uses the official MSF API. You need a developer API key and OAuth client id from Scopely's developer portal, with this page (<code>${esc(location.origin + location.pathname)}</code>) registered as the redirect URI. See README.</p>
+    ${['base:API base URL', 'authUrl:OAuth authorize URL', 'tokenUrl:OAuth token URL', 'clientId:Client id', 'apiKey:API key', 'scope:Scopes', 'token:Access token (or paste one)']
+      .map(s => { const [k, l] = s.split(':'); return `<label class="f">${l}</label><input type="${k === 'apiKey' || k === 'token' ? 'password' : 'text'}" data-act="api" data-k="${k}" value="${esc(state.api[k] || '')}" autocomplete="off">`; }).join('')}
+    <div class="btns"><button class="btn" data-act="login">Log in</button><button class="btn primary" data-act="sync">Sync roster</button></div></div>
+
+  <div class="card"><h2>Calibrate power formula</h2>
+    <p class="small muted">Fits the power formula to the in-game power you entered (${owned().filter(c => num(c.power) > 0).length} characters have it; need ${FEATURES.length + 2}+, ideally 20+ with varied builds). The result tells you how much power each upgrade really adds and makes upgrade advice accurate.</p>
+    ${cal?.ok ? `<p>Fit on ${cal.n} characters · R² <b>${cal.r2.toFixed(3)}</b> · typical error ${fmt(cal.rmse)}</p>` : cal ? `<p class="muted">Last attempt: ${cal.reason || `only ${cal.n} usable characters`}.</p>` : ''}
+    <table class="w">${FEATURES.map(k => `<tr><td>${FEATURE_LABELS[k]}</td><td>${fmt(state.weights[k])}</td></tr>`).join('')}</table>
+    <div class="btns"><button class="btn primary" data-act="calibrate">Calibrate now</button><button class="btn" data-act="resetWeights">Reset to defaults</button></div></div>
+
+  <div class="card"><h2>Battle log: measure synergy</h2>
+    <p class="small muted">Log real fights (arena, war, crucible). The app fits win chance vs power ratio and backs out how much each team over- or under-performs its power — the true value of its synergy, from your games. Needs a few fights per team; 10+ is better.</p>
+    <label class="f">Team</label><select id="b-team">${teams.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select>
+    <div class="grid2"><div><label class="f">My team power</label><input type="number" inputmode="numeric" id="b-my"></div>
+      <div><label class="f">Opponent power</label><input type="number" inputmode="numeric" id="b-opp"></div></div>
+    <div class="btns"><button class="btn primary" data-act="logBattle" data-w="1">Won</button><button class="btn" data-act="logBattle" data-w="0">Lost</button></div>
+    <p class="small muted">${state.battles.length} fights logged.</p>
+    ${fit?.ok ? `<h3>Fitted synergy (relative to your average team)</h3><table class="w">${fit.teams.sort((a, b) => b.mult - a.mult).map(t =>
+      `<tr><td>${esc(tName(t.teamId))} <span class="muted">(${t.n} fights)</span></td><td>fights like ×${t.mult.toFixed(2)} power</td></tr>`).join('')}</table>
+      <div class="switch"><span>Use these in team scores</span><input type="checkbox" data-act="useLearned" ${state.useLearned ? 'checked' : ''}></div>` : ''}
+    <div class="btns"><button class="btn" data-act="fit">Fit synergy</button><button class="btn" data-act="showLog">View / edit log</button></div></div>
+
+  <div class="card"><h2>Teams</h2><p class="small muted">Starting team list is editable — the game changes, and you know the current meta best.</p>
+    <div class="list">${state.teams.map(t => `<div class="item" data-act="editTeam" data-id="${esc(t.id)}"><span class="grow">${esc(t.name)}</span><span class="stat">syn ${t.synergy ?? 0.3} · tier ${t.tier ?? 1}</span></div>`).join('')}</div>
+    <div class="btns"><button class="btn" data-act="editTeam" data-id="">＋ New team</button></div></div>
+
+  <div class="card"><h2>Settings</h2>
+    <h3>Caps</h3><div class="grid2">${Object.keys(DEFAULT_CAPS).map(k => `<div><label class="f">${k}</label><input type="number" data-act="cap" data-k="${k}" value="${state.caps[k]}"></div>`).join('')}</div>
+    <h3>Upgrade effort (base + per current step)</h3>
+    <table class="w">${Object.keys(DEFAULT_COSTS).map(k => `<tr><td>${k}</td><td><input type="number" step="0.1" style="width:70px" data-act="cost" data-k="${k}" data-p="base" value="${state.costs[k].base}">
+      <input type="number" step="0.05" style="width:70px" data-act="cost" data-k="${k}" data-p="perStep" value="${state.costs[k].perStep}"></td></tr>`).join('')}</table>
+    <div class="btns"><button class="btn" data-act="demo">Load demo roster</button><button class="btn danger" data-act="reset">Reset everything</button></div></div>
+  <p class="small muted" style="text-align:center">Unofficial fan tool. Not affiliated with Scopely or Marvel. Data stays on your device.</p>`;
+}
+
+ACTIONS.importText = () => doImport($('#imp').value);
+ACTIONS.importFile = async (el) => { const f = el.files[0]; if (f) doImport(await f.text()); };
+function doImport(text) {
+  text = text.trim(); if (!text) return toast('Nothing to import');
+  try {
+    if (text[0] === '{' || text[0] === '[') {
+      const r = importRosterJSON(state, JSON.parse(text));
+      if (!r.n) return toast("Couldn't find characters in that JSON");
+      toast(r.kind === 'backup' ? 'Backup restored' : `Imported ${r.n} characters`);
+    } else {
+      const n = importCSV(state, text); toast(`Imported ${n} characters`);
+    }
+    persist(); render();
+  } catch (e) { toast('Import failed: ' + e.message); }
+}
+function download(name, text, type) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+ACTIONS.exportJSON = () => { const s = structuredClone(state); s.api = { ...s.api, token: '', apiKey: '' }; download('squad-lab-backup.json', JSON.stringify(s, null, 1), 'application/json'); };
+ACTIONS.exportCSV = () => download('roster.csv', toCSV(state), 'text/csv');
+
+ACTIONS.api = (el) => { state.api[el.dataset.k] = el.value.trim(); persist(); };
+ACTIONS.login = async () => { try { await startLogin(state.api); } catch (e) { toast(e.message); } };
+ACTIONS.sync = async () => {
+  try {
+    toast('Syncing…');
+    const { roster, nameLookup } = await fetchRoster(state.api);
+    const r = importRosterJSON(state, roster, nameLookup);
+    persist(); render(); toast(`Synced ${r.n} characters`);
+  } catch (e) { toast('Sync failed: ' + e.message); }
+};
+
+ACTIONS.calibrate = () => {
+  const r = calibrate(state.chars);
+  state.calibration = r;
+  if (r.ok) state.weights = r.weights;
+  persist(); render(); toast(r.ok ? `Calibrated (R² ${r.r2.toFixed(3)})` : `Need ${r.need || 9}+ characters with in-game power`);
+};
+ACTIONS.resetWeights = () => { state.weights = { ...DEFAULT_WEIGHTS }; state.calibration = null; persist(); render(); };
+
+ACTIONS.logBattle = (el) => {
+  const my = num($('#b-my').value), opp = num($('#b-opp').value);
+  if (!my || !opp) return toast('Enter both powers');
+  state.battles.push({ teamId: $('#b-team').value, my, opp, win: el.dataset.w === '1', at: Date.now() });
+  persist(); toast('Logged'); $('#b-my').value = ''; $('#b-opp').value = '';
+};
+ACTIONS.fit = () => {
+  const r = fitSynergy(state.battles);
+  if (!r.ok) return toast(`Need at least 5 logged fights (have ${r.n})`);
+  state.fit = r; applyLearned(); persist(); render();
+};
+function applyLearned() {
+  state.learned = {};
+  for (const t of state.teams) delete t.learned;
+  if (!state.useLearned || !state.fit?.ok) return;
+  for (const x of state.fit.teams) {
+    state.learned[x.teamId] = x.mult;
+    const t = state.teams.find(t => t.id === x.teamId); if (t) t.learned = x.mult;
+  }
+}
+ACTIONS.useLearned = (el) => { state.useLearned = el.checked; applyLearned(); persist(); render(); };
+ACTIONS.showLog = () => {
+  const teams = allTeams(state);
+  sheet(`<h2>Battle log</h2><div class="list">${state.battles.map((b, i) => `<div class="item"><span class="grow">${esc(teams.find(t => t.id === b.teamId)?.name || b.teamId)}
+    <span class="small muted">${fmt(b.my)} vs ${fmt(b.opp)}</span></span><span class="pill ${b.win ? '' : 'dim'}">${b.win ? 'W' : 'L'}</span>
+    <button class="btn" data-act="delBattle" data-i="${i}">✕</button></div>`).reverse().join('') || '<p class="muted">Empty.</p>'}</div>`);
+};
+ACTIONS.delBattle = (el) => { state.battles.splice(+el.dataset.i, 1); persist(); ACTIONS.showLog(); };
+
+ACTIONS.editTeam = (el) => {
+  const t = state.teams.find(x => x.id === el.dataset.id) || { id: '', name: '', core: [], alts: [], synergy: 0.3, tier: 1 };
+  sheet(`<h2>${t.id ? 'Edit team' : 'New team'}</h2>
+    <label class="f">Name</label><input type="text" id="t-name" value="${esc(t.name)}">
+    <label class="f">Core members (comma separated, exact names)</label><textarea id="t-core" style="min-height:60px">${esc(t.core.join(', '))}</textarea>
+    <label class="f">Alternates</label><textarea id="t-alts" style="min-height:44px">${esc(t.alts.join(', '))}</textarea>
+    <label class="f">Synergy strength: <b id="t-synv">${t.synergy ?? 0.3}</b> <span class="muted">(full 5/5 team gets ×${(1 + (t.synergy ?? 0.3)).toFixed(2)})</span></label>
+    <input type="range" min="0" max="1.5" step="0.05" id="t-syn" value="${t.synergy ?? 0.3}" style="width:100%" oninput="document.getElementById('t-synv').textContent=this.value">
+    <label class="f">Tier / meta multiplier (1 = neutral; e.g. 1.2 for a team you know is top meta)</label><input type="number" step="0.05" id="t-tier" value="${t.tier ?? 1}">
+    <div class="btns"><button class="btn primary grow" data-act="saveTeam" data-id="${esc(t.id)}">Save</button>
+    ${t.id ? `<button class="btn danger" data-act="delTeam" data-id="${esc(t.id)}">Delete</button>` : ''}</div>`);
+};
+ACTIONS.saveTeam = (el) => {
+  const split = (s) => s.split(',').map(x => x.trim()).filter(Boolean);
+  const name = $('#t-name').value.trim(); if (!name) return toast('Name required');
+  let t = state.teams.find(x => x.id === el.dataset.id);
+  if (!t) { t = { id: slug(name) + '-' + Date.now().toString(36) }; state.teams.push(t); }
+  Object.assign(t, { name, core: split($('#t-core').value), alts: split($('#t-alts').value), synergy: num($('#t-syn').value), tier: num($('#t-tier').value) || 1 });
+  syncTeamTraits(state); persist(); closeSheet(); render(); toast('Team saved');
+};
+ACTIONS.delTeam = (el) => { if (!confirm('Delete team?')) return; state.teams = state.teams.filter(t => t.id !== el.dataset.id); persist(); closeSheet(); render(); };
+ACTIONS.cap = (el) => { state.caps[el.dataset.k] = num(el.value); persist(); };
+ACTIONS.cost = (el) => { state.costs[el.dataset.k] = { ...state.costs[el.dataset.k], [el.dataset.p]: num(el.value) }; persist(); };
+ACTIONS.reset = () => { if (!confirm('Erase roster, teams and settings on this device?')) return; state = freshState(); persist(); render(); };
+
+/* ------------------------------ sheet ------------------------------ */
+function sheet(html) {
+  const s = $('#sheet'); const card = $('.sheet-card', s);
+  card.innerHTML = '<button class="x" data-act="closeSheet" aria-label="Close">✕</button>' + html; s.hidden = false; card.scrollTop = 0; bind(card);
+}
+ACTIONS.closeSheet = () => closeSheet();
+function closeSheet() { $('#sheet').hidden = true; }
+$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+
+/* ------------------------------ boot ------------------------------ */
+(async () => {
+  try {
+    const tok = await finishLogin(state.api);
+    if (tok) { state.api.token = tok; persist(); toast('Connected. Tap Sync roster.'); tab = 'more'; }
+  } catch (e) { toast(e.message); }
+  render();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

@@ -1,0 +1,12 @@
+{
+  "name": "squad-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Team synergy and upgrade optimizer for Marvel Strike Force rosters (unofficial)",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "python3 -m http.server 8080"
+  },
+  "license": "MIT"
+}
