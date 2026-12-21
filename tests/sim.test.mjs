@@ -89,3 +89,24 @@ test('fight log: one fight play by play, same result as without it', async () =>
   assert.ok(log.some(e => e.k === 'react' && e.ab === 'Tough' && e.ev?.type === 'attacked'));
   assert.equal(log.filter(e => e.k === 'turn').length, r1.actions);
 });
+
+test('damage formula: armor, piercing shred, split piercing, Defense Up last, real stats', async () => {
+  const { SIM, setKnownTraits, fitStats } = await import('../js/sim.js');
+  const keep = { spread: SIM.spread, formReal: SIM.formReal };
+  SIM.spread = 0; SIM.formReal = 0;
+  try {
+    setKnownTraits(['X']);
+    const st = (o) => ({ health: 1e7, damage: 1000, armor: 500, critChance: 0, dodgeChance: 0, blockChance: 0, speed: 100, ...o });
+    const one = (basic, defPassive = '', defStats = {}) => {
+      const a = { id: 'a', name: 'A', strength: 300000, role: 'Brawler', traits: ['X'], stats: st({ speed: 1000 }), kit: { basic: { name: 'B', text: basic } } };
+      const d = { id: 'd', name: 'D', strength: 300000, role: 'Brawler', traits: ['X'], stats: st(defStats), kit: { basic: { name: 'B', text: 'Gain Defense Up.' }, passive: { name: 'P', text: defPassive } } };
+      fitStats([a, d]);
+      const log = []; fight([a], [d], rng32(1), new Map(), { log });
+      const h = log.find(e => e.k === 'hit' && e.s === 0); return +h.t.match(/for ([\d,]+)/)[1].replace(/,/g, '');
+    };
+    assert.equal(one('Attack primary target for 300% Damage.'), 2500);                 // 3000 − 500 armor
+    assert.equal(one('Attack primary target for 300% Piercing.'), 3000);               // piercing ignores armor
+    assert.equal(one('Attack primary target for 200% Damage + 100% Piercing.', '', { armor: 1500 }), 2500); // 2000 − (1500 − 1000) + 1000
+    assert.equal(one('Attack primary target for 300% Piercing.', 'On Spawn:\n> Gain Defense Up.'), 1500); // Defense Up halves piercing too
+  } finally { Object.assign(SIM, keep); fitStats([]); }
+});

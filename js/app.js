@@ -3,7 +3,7 @@ import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fi
   evaluateTeam, allTeams, FEATURES, FEATURE_LABELS, DEFAULT_WEIGHTS, UPGRADE_LABELS, num } from './model.js';
 import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
 import { startLogin, finishLogin, fetchRoster, redirectUri } from './api.js';
-import { ROLES, fight, rng32, synergyTable, setKnownTraits } from './sim.js';
+import { ROLES, fight, rng32, synergyTable, setKnownTraits, fitStats } from './sim.js';
 import { parseKit } from './kits.js';
 import { scanScreenshot } from './ocr.js';
 import { expandTraits, findTraitIssues, renameTrait, dropTrait } from './traits.js';
@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 47; // bump with sw.js VERSION
+const APP_VERSION = 48; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -525,9 +525,9 @@ let labResult = null;
 
 function simInput() {
   const chars = owned().map(c => ({ id: c.id, name: c.name, strength: strength(c, state.weights), role: c.role || 'Brawler',
-    traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null }));
+    traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null, stats: c.stats || null }));
   const teams = allTeams(state).map(t => ({ id: t.id, name: t.name, coreIds: t.coreIds, altIds: t.altIds, synergy: t.synergy ?? 0.3 }));
-  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength / 1000), c.role, c.kit ? Object.values(c.kit).map(a => a.text.length).join('.') : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
+  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength / 1000), c.stats ? Math.round(c.stats.damage / 100) : 0, c.role, c.kit ? Object.values(c.kit).map(a => a.text.length).join('.') : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
   let h = 0; for (let i = 0; i < hash.length; i++) h = (h * 31 + hash.charCodeAt(i)) | 0;
   return { chars, teams, hash: h };
 }
@@ -694,7 +694,7 @@ ACTIONS.labRun = () => {
   const inp = simInput(); const byId = new Map(inp.chars.map(c => [c.id, c]));
   simEnsure();
   toast('Running…');
-  simWorker.postMessage({ cmd: 'matchup', A: A.ids.map(id => byId.get(id)).filter(Boolean), B: B.ids.map(id => byId.get(id)).filter(Boolean), teams: inp.teams, n: 1000 });
+  simWorker.postMessage({ cmd: 'matchup', A: A.ids.map(id => byId.get(id)).filter(Boolean), B: B.ids.map(id => byId.get(id)).filter(Boolean), teams: inp.teams, all: inp.chars, n: 1000 });
 };
 // one fight, play by play, to compare the sim's version of the moves with the game
 let replay = null;
@@ -705,6 +705,7 @@ ACTIONS.labWatch = () => {
   const inp = simInput(); const byId = new Map(inp.chars.map(c => [c.id, c]));
   const a = A.ids.map(id => byId.get(id)).filter(Boolean), b = B.ids.map(id => byId.get(id)).filter(Boolean);
   setKnownTraits([...a, ...b].flatMap(c => c.traits || []).concat(inp.teams.map(t => t.name)));
+  fitStats(inp.chars);
   const seed = (Date.now() % 1e9) | 0, log = [];
   const r = fight(a, b, rng32(seed), synergyTable(inp.teams), { log });
   replay = { A: A.label, B: B.label, seed, log, r };
@@ -714,7 +715,7 @@ const RP_SIDE = ['#4aa3ff', '#ff8a5c'];
 const rpNames = (t, html) => t.replace(/\u0001(\d)([^\u0002]*)\u0002/g, (_, sd, n) => html ? `<b style="color:${RP_SIDE[sd]}">${n}</b>` : n + (sd === '1' ? ' [B]' : ' [A]'));
 const rpWhy = (e) => e.k === 'react' ? ` — ${e.ab || ''}${e.ev ? ': ' + (EV(e.ev) + condText(e.cond)).replace(/:\s*$/, '') : ''}` : '';
 function rpLine(e, html) {
-  if (e.k === 'start') return html ? '' : `${rpNames(e.t)}: ${e.hp} health, ${e.atk} attack, speed ${e.spd}, ${e.role}${e.real ? '' : ' (generic moves)'}${e.fx ? ', ' + e.fx : ''}`;
+  if (e.k === 'start') return html ? '' : `${rpNames(e.t)}: ${e.hp} health, ${e.atk} damage, ${e.armor} armor, crit ${e.crit}, speed ${e.spd}, ${e.role}${e.realStats ? ', real stats' : ', estimated stats'}${e.real ? '' : ' (generic moves)'}${e.fx ? ', ' + e.fx : ''}`;
   if (e.k === 'turn') return `Turn ${e.n}: ${rpNames(html ? esc(e.t) : e.t, html)} · ${e.hp} health${e.bar ? ' + ' + e.bar + ' barrier' : ''}${e.en ? ' · energy ' + e.en : ''}${e.fx ? ' · ' + (html ? esc(e.fx) : e.fx) : ''}`;
   if (e.k === 'final') return `${rpNames(html ? esc(e.t) : e.t, html)}: ${e.hp}${e.fx ? ' · ' + (html ? esc(e.fx) : e.fx) : ''}`;
   const txt = html ? rpNames(esc(e.t), true) : rpNames(e.t);
@@ -727,13 +728,13 @@ function showReplay() {
   const body = R.log.filter(e => e.k !== 'start' && e.k !== 'final').map(e => e.k === 'turn'
     ? `<div style="margin-top:10px;padding:4px 8px;border-left:3px solid ${RP_SIDE[e.s]};background:var(--panel2);border-radius:6px" class="small">${rpLine(e, true)}</div>`
     : `<div class="small" style="padding:2px 0 2px ${8 + e.lv * 14}px;${e.k === 'fx' ? 'color:var(--muted)' : e.k === 'death' ? 'color:var(--bad)' : e.k === 'end' ? 'font-weight:bold;margin-top:10px' : ''}">${ICON[e.k] || ''} ${rpLine(e, true)}</div>`).join('');
-  const team = (sd) => starts.filter(e => e.s === sd).map(e => `<div class="small">${rpNames(esc(e.t), true)} <span class="muted">${e.hp} hp · ${e.atk} atk · spd ${e.spd} · ${e.role}${e.real ? '' : ' · generic moves'}</span></div>`).join('');
+  const team = (sd) => starts.filter(e => e.s === sd).map(e => `<div class="small">${rpNames(esc(e.t), true)} <span class="muted">${e.hp} hp · ${e.atk} dmg · ${e.armor} armor · crit ${e.crit} · spd ${e.spd} · ${e.role}${e.realStats ? '' : ' · estimated stats'}${e.real ? '' : ' · generic moves'}</span></div>`).join('');
   sheet(`<h2>Fight replay</h2>
     <p class="small"><b style="color:${RP_SIDE[0]}">A</b>: ${esc(R.A)}<br><b style="color:${RP_SIDE[1]}">B</b>: ${esc(R.B)}</p>
     <p><b>${esc(end?.t || '')}</b></p>
     <div class="btns"><button class="btn grow" data-act="labWatch">Another fight</button><button class="btn grow" data-act="replayCopy">Copy log</button></div>
     <details class="move"><summary><b>Starting stats</b></summary>${team(0)}<div style="height:6px"></div>${team(1)}
-      <p class="small muted">Health and attack are the sim's scaled numbers (from power and role), not in-game values. Speed bar: 1000 to act.</p></details>
+      <p class="small muted">Characters with real stats synced use their in-game Health, Damage, Armor, crit, speed, dodge and block. The rest are estimated from power and role, scaled to match. Re-sync if everyone shows as estimated. Damage per hit has ±30% random spread standing in for things the sim can't see. Speed bar: 1000 to act.</p></details>
     <p class="small muted">▸ move used · ⚔ damage · ✕ missed/dodged/skipped · ↳ reaction (with the line that triggered it) · » counter/assist · · effects. Indented lines happen inside the line above.</p>
     <div>${body}</div>
     <h3>End</h3>${R.log.filter(e => e.k === 'final').map(e => `<div class="small">${rpLine(e, true)}</div>`).join('')}`);
@@ -745,6 +746,7 @@ ACTIONS.replayCopy = () => {
 };
 ACTIONS.simHelp = () => sheet(`<h2>How the simulation works</h2>
   <p>Each character becomes a fighter whose health and damage scale with its power (in-game power if you entered it, otherwise the calibrated estimate), shaped by its <b>role</b> (Roster → character → Role).</p>
+  <p><b>Damage</b> follows the community-measured MSF formula: crit, block and Offense Up/Down scale the hit; armor is subtracted but "shredded" by the piercing part, and piercing ignores armor; Defense Up/Down apply last; an Up and a Down of the same kind cancel. With a roster sync, each character uses its real Health, Damage, Armor, crit, speed, dodge and block.</p>
   <p>Fights use a speed bar with basic, special and ultimate abilities on cooldowns, plus taunts, heals, buffs, turn-meter control, crits and dodges. Each character also gets a random "form" roll per fight, standing in for AI choices and counters the sim can't see.</p>
   <p><b>Synergy is a set of mechanics, not a bonus number.</b> Teammates who share a team boost each other's damage, join each other's attacks, and give each other turn meter, but only while they are alive. So a synergy team with one fragile member falls apart, and two weak characters with synergy can still lose to two strong ones without it. The fights decide.</p>
   <p>Lineups fight each other at random. Winners gain Elo. Every 1,500 fights is a <b>generation</b>: the weakest proven lineups are dropped and replaced by mutations of the best (swap 1–2 members) and some fresh random mixes, so the sim keeps searching your roster for better combinations.</p>

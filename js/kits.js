@@ -734,12 +734,12 @@ function clause(s, ctx) {
     // "for 75% per negative effect on the target"
     if ((t2 = tail.match(/^per\s+(.+)$/i))) { const per = perSpec(t2[1], T); if (!per) return []; op.per = { ...per, pct: op.pct }; op.pct = 0; tail = ''; }
     if ((t2 = tail.match(/^(\d+|two|three|four) times$/i))) { op.hits = n(t2[1]); tail = ''; }
-    if ((t2 = tail.match(/^and \d+% piercing\s*/i))) tail = tail.slice(t2[0].length).trim();
-    if ((t2 = tail.match(/^and (\d+)% drain\s*/i))) { op.drain = +t2[1]; tail = tail.slice(t2[0].length).trim(); } // piercing share: armor isn't modelled
+    if ((t2 = tail.match(/^and (\d+)% piercing\s*/i))) { if (op.pierce) op.pct += +t2[1]; else op.pp = (op.pp || 0) + +t2[1]; tail = tail.slice(t2[0].length).trim(); }
+    if ((t2 = tail.match(/^and (\d+)% drain\s*/i))) { op.drain = +t2[1]; tail = tail.slice(t2[0].length).trim(); }
     if ((t2 = tail.match(/^\+\s*(\d+)% crit chance(?: per (.+?))?$/i))) { const per = t2[2] && perSpec(t2[2], T); if (t2[2] && !per) return []; op.critAdd = +t2[1] / 100; if (per) op.critPer = per; tail = ''; }
     if ((t2 = tail.match(/^with \+(\d+)% crit chance\s*/i))) { op.critAdd = +t2[1] / 100; tail = tail.slice(t2[0].length).trim(); }
     // "+ 30% Piercing", "+ 5% Drain" (heals for that share of damage dealt)
-    for (let g = 0; g < 3 && (t2 = tail.match(/^\+\s*(\d+)%\s*(piercing|drain)\b(?!\s+per\b)\s*/i)); g++) { if (/drain/i.test(t2[2])) op.drain = +t2[1]; else op.pct += +t2[1]; tail = tail.slice(t2[0].length).trim(); }
+    for (let g = 0; g < 3 && (t2 = tail.match(/^\+\s*(\d+)%\s*(piercing|drain)\b(?!\s+per\b)\s*/i)); g++) { if (/drain/i.test(t2[2])) op.drain = +t2[1]; else if (op.pierce) op.pct += +t2[1]; else op.pp = (op.pp || 0) + +t2[1]; tail = tail.slice(t2[0].length).trim(); }
     // "+ 50% damage per YOUNG AVENGER ally"
     if ((t2 = tail.match(/^\+\s*(\d+)%\s*(?:additional\s+)?(?:damage|piercing)?\s+per\s+(.+)$/i))) { const per = perSpec(t2[2], T); if (!per) return []; op.per = { ...per, pct: +t2[1] }; tail = ''; }
     // "+ 5% of each target's Max Health" / "+ 10% of this character's Max Health as damage"

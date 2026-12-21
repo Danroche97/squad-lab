@@ -34,11 +34,12 @@ export function rng32(seed) {
 
 export const ROLES = ['Brawler', 'Blaster', 'Protector', 'Support', 'Controller'];
 const ROLE = {
-  Brawler: { hp: 1.1, atk: 1.1, spd: 100 },
-  Blaster: { hp: 0.85, atk: 1.3, spd: 104 },
-  Protector: { hp: 1.35, atk: 0.8, spd: 95 },
-  Support: { hp: 0.95, atk: 0.85, spd: 110 },
-  Controller: { hp: 0.9, atk: 1.0, spd: 107 },
+  // arm: armor as a share of the Damage stat, used only when a character's real stats aren't synced
+  Brawler: { hp: 1.1, atk: 1.1, spd: 100, arm: 0.55 },
+  Blaster: { hp: 0.85, atk: 1.3, spd: 104, arm: 0.4 },
+  Protector: { hp: 1.35, atk: 0.8, spd: 95, arm: 1.0 },
+  Support: { hp: 0.95, atk: 0.85, spd: 110, arm: 0.6 },
+  Controller: { hp: 0.9, atk: 1.0, spd: 107, arm: 0.55 },
 };
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
@@ -54,6 +55,8 @@ export const SIM = {
   // effects (MSF-like values) used by real kits
   fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.25, fxBleed: 0.04, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.25,
   kitPct: 300,         // a 300% attack hits as hard as a generic basic
+  minDmg: 0.1,         // a hit that armor swallows still does this share of its damage
+  formReal: 0.15,      // smaller "form" roll for characters whose real stats are synced
   form: 0.3,           // per-fight random effectiveness (σ of log-normal): stands in for AI choices,
                        // counters and kit details the sim can't see. Bigger = more upsets.
 };
@@ -85,16 +88,43 @@ function kitOf(c) {
   return c._pk && c._pk.basic && c._pk.basic.steps.length ? c._pk : null;
 }
 
+// Real stats from the roster sync (Health, Damage, Armor, ...) put everyone on the game's scale. Characters
+// without them are estimated from power, scaled to match the synced ones (fitStats), else to the old scale.
+let FIT = null;
+const med = (a) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+export const realStats = (c) => c?.stats && c.stats.health > 0 && c.stats.damage > 0 ? c.stats : null;
+export function fitStats(chars) {
+  const rs = chars.filter(c => realStats(c) && c.strength > 0);
+  if (!rs.length) { FIT = null; return null; }
+  const R = (c) => ROLE[c.role] || ROLE.Brawler, p = (c) => c.strength / 1000;
+  const arm = {}; for (const k of Object.keys(ROLE)) arm[k] = med(rs.filter(c => c.role === k && c.stats.armor > 0).map(c => c.stats.armor / c.stats.damage));
+  FIT = { kH: med(rs.map(c => c.stats.health / (p(c) * R(c).hp))), kD: med(rs.map(c => c.stats.damage / (p(c) * R(c).atk))),
+    kS: med(rs.filter(c => c.stats.speed > 0).map(c => c.stats.speed / R(c).spd)) || 1, arm, n: rs.length };
+  return FIT;
+}
+// a unit's "atk" is what a 300% (kitPct) attack does before armor: Damage stat × 3
 function mkUnit(c, side, rnd, scale = 1) {
-  const r = ROLE[c.role] || ROLE.Brawler;
-  const p = (c.strength * scale) / 1000;
-  const maxHp = Math.max(1, p * r.hp * SIM.hpPerPower);
-  const form = Math.exp(SIM.form * gauss(rnd));
-  return { id: c.id, name: c.name, side, role: ROLE[c.role] ? c.role : 'Brawler', maxHp, hp: maxHp, atk: p * r.atk * form,
-    spd: r.spd * (1 - SIM.spdJitter / 2 + SIM.spdJitter * rnd()), tm: rnd() * SIM.startTM, cdS: 0, cdU: 2, defUp: 0, offUp: 0, taunt: 0, alive: true, syn: [],
-    traits: new Set(c.traits || []), kit: kitOf(c), fx: new Map(), barrier: 0, crit: SIM.crit, critMult: SIM.critMult, dodge: SIM.dodge, counterChance: 0,
-    block: SIM.block[ROLE[c.role] ? c.role : 'Brawler'] ?? SIM.blockBase, blockAmt: SIM.blockAmt,
-    en: { special: 0, ultimate: 0 } };
+  const role = ROLE[c.role] ? c.role : 'Brawler', r = ROLE[role];
+  const p = (c.strength * scale) / 1000, st = realStats(c);
+  const form = Math.exp((st ? SIM.formReal : SIM.form) * gauss(rnd));
+  let maxHp, dmg, armor, spd, crit = SIM.crit, critMult = SIM.critMult, dodge = SIM.dodge, block = SIM.block[role] ?? SIM.blockBase, blockAmt = SIM.blockAmt, acc = 0, dmgRed = 0;
+  if (st) {
+    maxHp = st.health * scale; dmg = st.damage * scale; armor = (st.armor || 0) * scale; spd = st.speed > 0 ? st.speed * (1 - 0.02 + 0.04 * rnd()) : r.spd;
+    if (st.critChance != null) crit = st.critChance / 100;
+    if (st.critDamageBonus > 0) { const v = st.critDamageBonus / 100; critMult = v >= 1 ? v : 1 + v; }
+    if (st.dodgeChance != null) dodge = st.dodgeChance / 100;
+    if (st.blockChance != null) block = st.blockChance / 100;
+    if (st.blockAmount > 0) blockAmt = st.blockAmount / 100;
+    acc = (st.accuracy || 0) / 100; dmgRed = Math.min(0.9, (st.damageReduction || 0) / 100);
+  } else {
+    maxHp = p * r.hp * (FIT ? FIT.kH : SIM.hpPerPower); dmg = p * r.atk * (FIT ? FIT.kD : 1 / 3);
+    armor = dmg * (FIT?.arm[role] ?? r.arm); spd = r.spd * (FIT ? FIT.kS : 1) * (1 - SIM.spdJitter / 2 + SIM.spdJitter * rnd());
+  }
+  maxHp = Math.max(1, maxHp);
+  return { id: c.id, name: c.name, side, role, maxHp, hp: maxHp, atk: dmg * SIM.kitPct / 100 * form, armor, real: !!st, acc, dmgRed,
+    spd, tm: rnd() * SIM.startTM, cdS: 0, cdU: 2, defUp: 0, offUp: 0, taunt: 0, alive: true, syn: [],
+    traits: new Set(c.traits || []), kit: kitOf(c), fx: new Map(), barrier: 0, crit, critMult, dodge, counterChance: 0,
+    block, blockAmt, en: { special: 0, ultimate: 0 } };
 }
 const has = (u, e) => (u.fx.get(e) || 0) > 0;
 const take = (u, e) => { const v = u.fx.get(e) || 0; if (v <= 1) u.fx.delete(e); else u.fx.set(e, v - 1); };
@@ -181,14 +211,15 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (has(u, 'Blind')) { take(u, 'Blind'); L && lg('miss', `${nm(u)} is Blinded and misses ${nm(t)}`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
     if (!sure && has(t, 'Evade')) { take(t, 'Evade'); L && lg('miss', `${nm(t)} Evades ${nm(u)}'s attack`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
     if (!sure && missAuras.length) for (const a of missAuras) if (a.owner.alive && a.owner.side !== u.side && has(a.owner, a.ownerHas)) { L && lg('miss', `${nm(u)} misses ${nm(t)} (${nm(a.owner)}'s ${a.ownerHas})`, u.side); on.missed && emit('missed', { subject: u, source: a.owner }); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
-    let dodge = t.dodge;
+    let dodge = t.dodge - (u.acc || 0);
     for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'dodge') dodge += st.pct / 100;
     if (!sure && rnd() < dodge) { L && lg('miss', `${nm(t)} dodges ${nm(u)}`, u.side); if (depth === 0) { on.dodged && emit('dodged', { subject: t, source: u }); on.whiffed && emit('whiffed', { subject: u, source: t }); } return false; }
     // block: the hit lands but for less, and a blocked hit cannot crit
     let block = t.block;
     if (block && blockSubs.length) for (const a of blockSubs) if (a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))) block -= a.blockSub;
     if (block && t.blockAura) for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'block') block += st.pct / 100;
-    const blocked = !mod?.unblockable && !has(t, 'Stun') && block > 0 && rnd() < block;
+    const deflect = has(t, 'Deflect'); if (deflect) take(t, 'Deflect');
+    const blocked = deflect || (!mod?.unblockable && !has(t, 'Stun') && block > 0 && rnd() < block);
     let critAdd = mod?.critAdd || 0, dmgAdd = mod?.dmgAdd || 0;
     if (mod?.vs) for (const v of mod.vs) if (v.effects.some(e => has(t, e))) { critAdd += v.critAdd || 0; dmgAdd += v.dmgAdd || 0; }
     if (mod?.low) for (const v of mod.low) if (t.hp / t.maxHp < v.pct / 100) dmgAdd += v.add;
@@ -211,20 +242,22 @@ export function fight(A, B, rnd, syn, opts = {}) {
     }
     if (u.perStats) for (const ps of u.perStats) { const k = perN(ps.per, u, t) * ps.pct / 100; if (ps.key === 'damage') dmgAdd += k; else if (ps.key === 'crit chance') critAdd += k; else drainF += k; }
     const flat = mod?.hp ? (mod.hp.of === 'self' ? u.maxHp : t.maxHp) * mod.hp.pct / 100 : 0;
-    let d = (u.atk * mult * (u.kit ? 1 : amp(u)) + flat) * Math.max(0.1, 1 + dmgAdd) * (u.offUp ? 1 + SIM.offUp : 1) * (t.defUp ? 1 - SIM.defUp : 1) * (1 - SIM.spread / 2 + SIM.spread * rnd());
-    if (has(u, 'Offense Up')) d *= 1 + SIM.fxOffUp;
-    if (has(u, 'Offense Down')) d *= 1 - SIM.fxOffDown;
-    if (has(t, 'Defense Up') && !pierce && !mod?.ignoreDefUp && !ignDU) d *= 1 - SIM.fxDefUp;
-    if (has(t, 'Defense Down')) d *= 1 + SIM.fxDefDown;
-    if (has(t, 'Vulnerable')) d *= 1 + SIM.fxVuln;
-    if (has(t, 'Deflect') && !pierce) { d *= 1 - SIM.fxDeflect; take(t, 'Deflect'); }
-    const crit = !blocked && (!!mod?.alwaysCrit || rnd() < u.crit + critAdd); if (crit) d *= u.critMult + critDmg;
-    if (blocked) d *= Math.max(0, 1 - t.blockAmt);
+    // MSF damage (community-measured): crit, block and Offense Up/Down scale both the damage and the piercing part;
+    // armor is reduced ("shredded") by the piercing damage, piercing itself ignores armor; Defense Up/Down apply last.
+    // Up and Down of the same kind cancel out (+50% and −50% are added, not multiplied).
+    const crit = !blocked && (!!mod?.alwaysCrit || rnd() < u.crit + critAdd);
+    const O = 1 + (has(u, 'Offense Up') ? SIM.fxOffUp : 0) - (has(u, 'Offense Down') ? SIM.fxOffDown : 0) + (u.offUp ? SIM.offUp : 0);
+    const F = u.atk * (u.kit ? 1 : amp(u)) * Math.max(0.1, 1 + dmgAdd) * (1 - SIM.spread / 2 + SIM.spread * rnd()) * (crit ? u.critMult + critDmg : 1) * (blocked ? Math.max(0, 1 - t.blockAmt) : 1) * Math.max(0, O);
+    const pM = pierce === true ? mult : typeof pierce === 'number' ? pierce : 0, dM = pierce === true ? 0 : mult;
+    const N = F * dM, P = F * pM, arm = t.armor || 0;
+    let d = (N > 0 ? Math.max(N - Math.max(arm - P, 0), N * SIM.minDmg) : 0) + P + flat;
+    const D = 1 + (has(t, 'Defense Down') ? SIM.fxDefDown : 0) - (has(t, 'Defense Up') && !mod?.ignoreDefUp && !ignDU ? SIM.fxDefUp : 0) - (t.defUp ? SIM.defUp : 0) + (has(t, 'Vulnerable') ? SIM.fxVuln : 0);
+    d *= Math.max(0, D) * (1 - (t.dmgRed || 0));
     const bar0 = t.barrier;
     if (t.barrier > 0) { const a = Math.min(t.barrier, d); t.barrier -= a; d -= a; if (a > 0 && depth === 0) on.barrierHit && emit('barrierHit', { subject: t, source: u }); }
     const before = t.hp / t.maxHp;
     t.hp -= d; lastDmg = d;
-    L && lg('hit', `${nm(u)} hits ${nm(t)} for ${big(d)}${crit ? ' (crit)' : ''}${blocked ? ' (blocked)' : ''}${bar0 > t.barrier ? `, barrier soaks ${big(bar0 - t.barrier)}` : ''} → ${pc(t)}`, u.side);
+    L && lg('hit', `${nm(u)} hits ${nm(t)} for ${big(d)}${pM && dM ? ' (split piercing)' : pM ? ' (piercing)' : ''}${crit ? ' (crit)' : ''}${blocked ? (deflect ? ' (Deflect: blocked)' : ' (blocked)') : ''}${bar0 > t.barrier ? `, barrier soaks ${big(bar0 - t.barrier)}` : ''} → ${pc(t)}`, u.side);
     if (drainF > 0 && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + d * drainF);
     if (t.hp <= 0) {
       if (has(t, 'Deathproof')) { take(t, 'Deathproof'); t.hp = 1; L && lg('revive', `${nm(t)} survives on 1 health (Deathproof)`, t.side); }
@@ -247,7 +280,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     const b = u.kit?.basic.steps.flatMap(st => st.cond ? [] : st.ops).find(o => o.op === 'attack');
     let mod = null, rep = 1, flipN = 0;
     if (u.caBonus) for (const c of u.caBonus) if (!c.cond || condOK(c.cond, u, t)) { if (c.dmgAdd) (mod || (mod = { critAdd: 0, dmgAdd: 0 })).dmgAdd += c.dmgAdd; flipN += c.flip || 0; if (c.repeat) rep = 2; }
-    for (let i = 0; i < rep && t.alive; i++) hit(u, t, b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1, b?.pierce, canCounter, false, mod);
+    for (let i = 0; i < rep && t.alive; i++) hit(u, t, b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1, b?.pp ? b.pp / SIM.kitPct * (b.hits || 1) : b?.pierce, canCounter, false, mod);
     if (flipN && t.alive) { let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isPositive(e)) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
     if (L) lv--;
     on.counterAssist && emit('counterAssist', { subject: u, source: t });
@@ -434,14 +467,14 @@ export function fight(A, B, rnd, syn, opts = {}) {
           if (o.to === 'chain') { // chain bounces from the primary to other enemies
             const rest = alive(1 - u.side).filter(f => f !== primary);
             const cn = o.nPer ? Math.min(10, perN(o.nPer, u, primary) * (o.nPer.mult || 1)) : (o.n || 1);
-            for (let i = 0; i < cn && rest.length; i++) if (hit(u, rest.splice((rnd() * rest.length) | 0, 1)[0], o.pct * Math.pow(1 - (o.decay || 0), i) / SIM.kitPct, o.pierce, !st.field, st.sure, st.mod)) st.crit = true;
+            for (let i = 0; i < cn && rest.length; i++) if (hit(u, rest.splice((rnd() * rest.length) | 0, 1)[0], o.pct * Math.pow(1 - (o.decay || 0), i) / SIM.kitPct, o.pp ? o.pp * Math.pow(1 - (o.decay || 0), i) / SIM.kitPct : o.pierce, !st.field, st.sure, st.mod)) st.crit = true;
           } else {
             const pct = Math.max(0, o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0));
             const mod = o.hp || o.critAdd ? { ...st.mod, ...(o.hp ? { hp: o.hp } : {}), critAdd: (st.mod?.critAdd || 0) + (o.critAdd || 0) * (o.critPer ? perN(o.critPer, u, primary) : 1) } : st.mod;
             const drain = o.drain || st.mod?.drain;
             const hits = Math.min(10, (o.hits || 1) + (o.extraPer ? Math.min(o.extraMax ?? 10, perN(o.extraPer, u, primary)) : 0));
             for (const t of R()) if ((!o.skipHas || !has(t, o.skipHas)) && (!o.onlyHas || has(t, o.onlyHas))) for (let h = 0, hh = o.hitsPerT ? Math.min(10, perN(o.hitsPerT, u, t)) : hits; h < hh; h++) {
-              if (hit(u, t, pct / SIM.kitPct, o.pierce, !st.field, st.sure, mod)) st.crit = true;
+              if (hit(u, t, pct / SIM.kitPct, o.pp ? o.pp / SIM.kitPct : o.pierce, !st.field, st.sure, mod)) st.crit = true;
               if (drain && u.alive && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + lastDmg * drain / 100);
             }
           }
@@ -516,7 +549,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
             if (!t?.alive || !c.alive) continue;
             const b = c.kit?.basic?.steps.flatMap(x => x.cond ? [] : x.ops).find(x => x.op === 'attack');
             L && lg('act', `${nm(c)} is ${c.side === u.side ? 'directed' : 'controlled'} by ${nm(u)} to attack ${nm(t)}`, u.side);
-            hit(c, t, b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1, b?.pierce, false, false, { critAdd: 0, dmgAdd: add });
+            hit(c, t, b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1, b?.pp ? b.pp / SIM.kitPct * (b.hits || 1) : b?.pierce, false, false, { critAdd: 0, dmgAdd: add });
           }
         } break;
         case 'summon': { // summons only fill empty slots (5 per side)
@@ -528,8 +561,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
             if (o.names) { const miss = o.names.filter(nm => !alive(u.side).some(a => nameIs(a, nm))); if (!miss.length) break; name = miss[(rnd() * miss.length) | 0]; }
             const src = o.clone ? (o.clone === 'self' ? u : primary) : null; if (o.clone && !src) break;
             const m = mkUnit({ id: u.id + '~' + units.length, name: src ? src.name : name, strength: 1000, role: src ? src.role : 'Brawler', traits: src ? [...src.traits] : ['Summon'] }, u.side, rnd);
-            if (src) { m.kit = src.kit; m.clone = true; m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.cloneHp); m.atk = u.atk * SIM.cloneAtk; }
-            else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); }
+            if (src) { m.kit = src.kit; m.clone = true; m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.cloneHp); m.atk = u.atk * SIM.cloneAtk; m.armor = u.armor * SIM.cloneAtk; }
+            else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonHp; }
             m.tm = 0; m.summoned = true;
             units.push(m); ver++;
             L && lg('summon', `${nm(u)} summons ${nm(m)}${m.clone ? ' (clone)' : ''}`, u.side);
@@ -639,7 +672,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const tickDown = (u, held = TIMED) => { if (u.fx.size) for (const e of held) if (u.fx.has(e)) { take(u, e); if (!u.fx.has(e)) lost(u, e, null); } };
   // battle start: stat bonuses from kits (own and from allies), starting energy, "on spawn" passives
   const STAT = {
-    damage: (t, p) => { t.atk *= 1 + p; }, hp: (t, p) => { t.maxHp *= 1 + p; t.hp = t.maxHp; }, speed: (t, p) => { t.spd *= 1 + p; },
+    damage: (t, p) => { t.atk *= 1 + p; }, armor: (t, p) => { t.armor *= 1 + p; }, hp: (t, p) => { t.maxHp *= 1 + p; t.hp = t.maxHp; }, speed: (t, p) => { t.spd *= 1 + p; },
     crit: (t, p) => { t.crit = Math.min(1, t.crit + p); }, critDmg: (t, p) => { t.critMult += p; }, dodge: (t, p) => { t.dodge = Math.min(0.75, t.dodge + p); },
     counter: (t, p) => { t.counterChance = Math.min(1, t.counterChance + p); },
     block: (t, p) => { if (!t.noBlock) t.block = Math.min(0.9, t.block + p); }, blockAmt: (t, p) => { t.blockAmt = Math.min(0.9, t.blockAmt + p); },
@@ -672,7 +705,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       for (const t of resolve(o.to, u, null, o.traits, null, o)) if (o.to === 'self' || o.to === 'allies' || t !== u) STAT[o.key](t, (o.pct / 100) * mult * times);
     }
   }
-  if (L) for (const u of units) lg('start', `${nm(u)}`, u.side, { hp: big(u.maxHp), atk: big(u.atk), spd: Math.round(u.spd), role: u.role, real: !!u.kit, fx: fxStr(u) });
+  if (L) for (const u of units) lg('start', `${nm(u)}`, u.side, { hp: big(u.maxHp), atk: big(u.atk / (SIM.kitPct / 100)), armor: big(u.armor), crit: Math.round(u.crit * 100) + '% ×' + u.critMult.toFixed(2), realStats: u.real, spd: Math.round(u.spd), role: u.role, real: !!u.kit, fx: fxStr(u) });
   for (const u of units) if (u.kit) {
     u.en.special = u.kit.special?.start ?? 0; u.en.ultimate = u.kit.ultimate?.start ?? 0;
     if (u.kit.passive) runSteps(u, u.kit.passive, 'battleStart', null);
@@ -787,6 +820,7 @@ export class Tournament {
     this.setSize = setSize;
     this.chars = chars.filter(c => c.strength > 0);
     setKnownTraits([...chars.flatMap(c => c.traits || []), ...teams.map(t => t.name)]);
+    fitStats(this.chars);
     this.byId = new Map(this.chars.map(c => [c.id, c]));
     this.teams = teams;
     this.syn = synergyTable(teams);

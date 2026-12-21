@@ -119,6 +119,16 @@ export function expandUrl(u, bases = {}) {
   return /^https:\/\//.test(full) ? full : '';
 }
 
+// Combat stats as the game uses them (after gear, stars, ISO-8 and Stark Tech; before passives and buffs).
+// The API sends an object, or a CSV string in this order.
+const STAT_KEYS = ['health', 'damage', 'armor', 'focus', 'resist', 'critDamageBonus', 'critChance', 'speed', 'dodgeChance', 'blockChance', 'blockAmount', 'accuracy', 'damageReduction', 'extraHeal'];
+export function parseStats(v) {
+  let o = null;
+  if (typeof v === 'string') { const a = v.split(','); o = {}; STAT_KEYS.forEach((k, i) => { o[k] = Number(a[i]) || 0; }); }
+  else if (v && typeof v === 'object') { o = {}; for (const k of STAT_KEYS) o[k] = Number(v[k]) || 0; }
+  return o && o.health > 0 && o.damage > 0 ? o : null;
+}
+
 export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}, portraitLookup = {}) {
   const list = Array.isArray(json) ? json : (json?.data || []);
   const bases = json?.meta?.urlBases || {};
@@ -131,7 +141,7 @@ export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}, portr
       owned: o.level != null, level: o.level, gearTier: o.gearTier,
       activeYellow: o.activeYellow, activeRed: Math.min(7, o.activeRed ?? 0), // 8+ are diamonds
       basic: o.basic, special: o.special, ultimate: o.ultimate, passive: o.passive,
-      power: o.power, iso8: isoFromApi(o.iso8),
+      power: o.power, iso8: isoFromApi(o.iso8), stats: parseStats(o.stats),
       portrait: expandUrl(info.portrait, bases) || portraitLookup[o.id] || '',
     };
     const role = traits.find(t => ROLES.includes(t)); if (role) out.role = role;

@@ -40,3 +40,13 @@ test('portrait links are expanded from urls=part', async () => {
   const st = freshState(); importRosterJSON(st, { data: mapOfficialRoster(j) });
   assert.equal(st.chars.find(c => c.name === 'Brawn').portrait, 'https://cdn.example/portraits/Portrait_Brawn.png');
 });
+
+test('roster sync keeps real combat stats (object or CSV)', async () => {
+  const { mapOfficialRoster, parseStats } = await import('../js/api.js');
+  const obj = { health: 250000, damage: 15000, armor: 7000, critChance: 20, speed: 140 };
+  const [a] = mapOfficialRoster({ data: [{ id: 'X', level: 90, stats: obj, info: { name: 'X' } }] });
+  assert.equal(a.stats.armor, 7000); assert.equal(a.stats.focus, 0);
+  const c = parseStats('250000,15000,7000,3000,2000,150,20,140,10,10,50,0,0,0');
+  assert.equal(c.speed, 140); assert.equal(c.blockAmount, 50);
+  assert.equal(parseStats(''), null);
+});
