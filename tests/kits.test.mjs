@@ -226,3 +226,18 @@ test('turn-end, otherwise, attack tails and health-gated stats', () => {
   assert.equal(P('If this character has 4 or more VIGILANTE allies, this character and all VIGILANTE allies cannot gain Bleed.')[0].ops[0].own, true);
   assert.equal(P('If Health is full at the start of a match, Revive once with 10% of this character\'s Max Health + 15% for each INFINITY WATCH ally')[0].when, 'battleStart');
 });
+
+test('named-ally health checks, turn-and-ally triggers, inline otherwise and "+ if"', () => {
+  const T = ['X-Men', 'X-Treme X-Men', 'Exalted', 'Brimstone', 'Darkhold'];
+  const P = (l, k = 'passive') => { const p = parseAbility(l, T, k); assert.equal(p.unread.length, 0, l); return p.steps; };
+  assert.deepEqual(P('If an ally Sersi has 50% Max Health or greater, apply Offense Up to that Sersi', 'basic')[0].cond, { k: 'allyNameHp', name: 'Sersi', dir: 'above', pct: 50 });
+  assert.equal(P('On Turn and on X-MEN ally turn, gain +2 Charged, up to a maximum of 20.')[0].ev.self, true);
+  const rg = P('If this character is above 50% Health, gain Taunt, otherwise heal for 10% of this character\'s Max Health.', 'special');
+  assert.equal(rg[1].cond.k, 'not');
+  assert.equal(P('Attack primary target for 230% damage + if this character has 3 or more EXALTED X-MEN, apply Blind.', 'basic')[1].cond.k, 'ally');
+  const cy = P('When an enemy attacks an ally Phoenix, ally Dark Phoenix, or X-TREME X-MEN ally, attack that enemy for 250% damage.')[0].ev;
+  assert.deepEqual(cy.names, ['Phoenix', 'Dark Phoenix']); assert.ok(cy.orNames);
+  assert.equal(P('At the end of any BRIMSTONE or DARKHOLD ally Turn: Barrier that character for 10% of this character\'s Max Health.')[0].ev.type, 'allyTurnEnd');
+  assert.equal(P('When this character drops below 30% Health for the first time, do the following to this character: Heal and Barrier for 30% of this character\'s Max Health.')[0].ops.length, 2);
+  assert.equal(P('If this character has Offense Up, all attacks ignore Defense Up.')[0].ops[0].effect, 'Offense Up');
+});

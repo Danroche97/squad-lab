@@ -652,3 +652,29 @@ On this character or allied WEB-WARRIOR Crit, clear Heal Block on self or a rand
 Clear all negative effects from self + heal 15% of this character's Max Health + 5% per negative effect cleared.
 Attack primary and adjacent targets for 220% damage + 15% Crit Chance.
 Attack primary target for 280% damage + 8% Crit Chance per STARJAMMER ally.
+If an ally Sersi has 50% Max Health or greater, apply Offense Up to that Sersi
+If an ally Sersi is below 50% Max Health, apply Regeneration to that Sersi.
+Attack primary target for 230% damage + if this character has 3 or more EXALTED X-MEN, apply Blind.
+When this character performs a Counterattack or Assist, they reduce Speed Bar for primary target by 5% + 5% per NEW AVENGER ally.
+Attack all enemies for 240% damage + 30% damage per positive or negative effect on self and the primary target.
+At the end of any BRIMSTONE or DARKHOLD ally Turn: Barrier that character for 10% of this character's Max Health.
+At the end of any BRIMSTONE or DARKHOLD ally Turn: If Charged, Barrier all BRIMSTONE or DARKHOLD allies for 10% of this character's Max Health.
+This attack gains +100% Crit Chance against targets with Exposed.
+On Dodge, heal this character for 10% of this character's Max Health.
+When this character drops below 30% Health for the first time, do the following to this character: Heal and Barrier for 30% of this character's Max Health.
+If this character is above 50% Health, gain Taunt, otherwise heal for 10% of this character's Max Health.
+When this character drops below 50% Max Health, if Taunting: Heal for 30% of this character's Max Health.
+When this character drops below 50% Max Health, if Taunting: Reduce the duration of Taunt on this character by 3.
+If primary target has Barrier, gain +1 Deflect.
+On Enemy Turn, if that enemy has Barrier, apply +1 Offense Down, up to a maximum of 3 to that enemy.
+Attack primary target for 240% damage + flip 2 random positives effects.
+(Any negative effect that has a duration of 0 expires instantly, including Trauma).
+If this character has 4 or more STARJAMMER allies, lower the Assist Chance for all enemies by 100%.
+Clear all Charged, 2 positive effects, and apply Ability Block to the primary target.
+If this character has Offense Up, all attacks ignore Defense Up.
+This cannot be dodged.
+On this character's Turn and on ally non-MINION S.H.I.E.L.D. or INHUMAN Turn, 50% chance to apply Evade to that character.
+When an ally drops below 50% Health: If that ally was Phantom Rider, gain Defense Up for 2 turns and Taunt for 2 turns.
+CHAMPION and STARJAMMER allies gain +100% Counterattack chance.
+On Dodge, fill Speed Bar by 3%.
+If no other ally has Taunt, gain Taunt.
