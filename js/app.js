@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 34; // bump with sw.js VERSION
+const APP_VERSION = 35; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -140,6 +140,10 @@ ACTIONS.lineupSource = (el) => { state.lineupSource = el.dataset.s; persist(); r
 ACTIONS.lineupSize = (el) => { state.lineupSize = +el.value; persist(); simWorker?.postMessage({ cmd: 'setSize', n: state.lineupSize }); render(); };
 
 /* ------------------------------ Upgrades ------------------------------ */
+const UP_GROUPS = { all: { label: 'All', keys: [] }, level: { label: 'Levels', keys: ['level5'] }, gear: { label: 'Gear', keys: ['gear'] },
+  abilities: { label: 'Abilities', keys: ['basic', 'special', 'ultimate', 'passive'] }, stars: { label: 'Stars', keys: ['yellow', 'red'] }, iso: { label: 'ISO-8', keys: ['iso'] } };
+ACTIONS.upFilter = (el) => { state.upFilter = el.dataset.k; persist(); render(); };
+ACTIONS.upSort = (el) => { const cur = state.upSort || { by: 'value', dir: 1 }; state.upSort = cur.by === el.dataset.by ? { by: cur.by, dir: -cur.dir } : { by: el.dataset.by, dir: 1 }; persist(); render(); };
 function recRow(r) {
   return `<div class="item" data-act="char" data-id="${r.id}">
     <div class="grow"><div class="ellip"><b>${esc(r.name)}</b> · ${esc(r.label)}</div>
@@ -148,13 +152,21 @@ function recRow(r) {
 }
 function viewUpgrades() {
   if (!owned().length) return emptyState();
-  const recs = recommendUpgrades(state, { topTeams: 10, limit: 40 });
-  const unlocks = recs.filter(r => r.key === 'unlock');
-  const ups = recs.filter(r => r.key !== 'unlock');
+  const recs = recommendUpgrades(state, { topTeams: 10, limit: 1000 });
+  const unlocks = recs.filter(r => r.key === 'unlock').slice(0, 20);
+  const f = state.upFilter || 'all', sort = state.upSort || { by: 'value', dir: 1 };
+  const ups = recs.filter(r => r.key !== 'unlock' && (f === 'all' || UP_GROUPS[f].keys.includes(r.key)));
+  const keyOf = { value: r => r.value, power: r => r.powerGain || 0 };
+  ups.sort((a, b) => sort.by === 'name' ? a.name.localeCompare(b.name) * sort.dir || b.value - a.value : (keyOf[sort.by](b) - keyOf[sort.by](a)) * sort.dir || b.value - a.value);
+  const arrow = (by) => sort.by !== by ? '' : by === 'name' ? (sort.dir === 1 ? ' A–Z' : ' Z–A') : (sort.dir === 1 ? ' ↓' : ' ↑');
+  const count = (k) => recs.filter(r => r.key !== 'unlock' && (k === 'all' || UP_GROUPS[k].keys.includes(r.key))).length;
+  const controls = `<div class="chips">${Object.entries(UP_GROUPS).map(([k, g]) => `<span class="chip ${f === k ? 'on' : ''}" data-act="upFilter" data-k="${k}">${g.label} <span style="opacity:.65">${count(k)}</span></span>`).join('')}</div>
+    <div class="chips"><span class="small muted" style="align-self:center">Sort:</span>${[['value', 'Value'], ['power', 'Power gain'], ['name', 'Name']].map(([k, l]) => `<span class="chip ${sort.by === k ? 'on' : ''}" data-act="upSort" data-by="${k}">${l}${arrow(k)}</span>`).join('')}</div>`;
   return `<div class="card"><p class="small muted" style="margin:0">Every possible next upgrade on characters in your top 10 teams, scored by
     <b>team-score gained per unit of effort</b>. Characters who play on several good teams rise to the top. Costs are tunable under More → Settings.
     ${state.calibration?.ok ? '' : '<br><b>Tip:</b> enter in-game power for 10+ characters and run More → Calibrate so the upgrade values match the real formula.'}</p></div>
-    <div class="card"><h2>Next upgrades</h2><div class="list">${ups.map(recRow).join('') || '<p class="muted">Nothing to suggest — everyone is maxed?</p>'}</div></div>
+    <div class="card"><h2>Next upgrades</h2>${controls}<div class="list">${ups.slice(0, 60).map(recRow).join('') || `<p class="muted">${f === 'all' ? 'Nothing to suggest — everyone is maxed?' : 'No upgrades of this type on your top-team characters.'}</p>`}</div>
+      ${ups.length > 60 ? `<p class="small muted">Showing the first 60 of ${ups.length}.</p>` : ''}</div>
     ${unlocks.length ? `<div class="card"><h2>Worth farming / unlocking</h2><div class="list">${unlocks.map(recRow).join('')}</div></div>` : ''}`;
 }
 
