@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 52; // bump with sw.js VERSION
+const APP_VERSION = 53; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -333,7 +333,7 @@ function viewMore() {
     <table class="w">${Object.keys(DEFAULT_COSTS).map(k => `<tr><td>${k}</td><td><input type="number" step="0.1" style="width:70px" data-act="cost" data-k="${k}" data-p="base" value="${state.costs[k].base}">
       <input type="number" step="0.05" style="width:70px" data-act="cost" data-k="${k}" data-p="perStep" value="${state.costs[k].perStep}"></td></tr>`).join('')}</table>
     <div class="btns"><button class="btn" data-act="demo">Load demo roster</button><button class="btn danger" data-act="reset">Reset everything</button></div></div>
-  <p class="small muted" style="text-align:center">Unofficial fan tool. Not affiliated with Scopely or Marvel. Data stays on your device.<br>Version ${APP_VERSION}</p>`;
+  <p class="small muted" style="text-align:center">Unofficial fan tool. Not affiliated with Scopely or Marvel. Data stays on your device.<br>Version ${APP_VERSION} · <a href="#" data-act="checkUpdate" onclick="return false">check for updates</a></p>`;
 }
 
 ACTIONS.importText = () => doImport($('#imp').value);
@@ -1104,19 +1104,24 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet
 
 /* ------------------------------ updates ------------------------------ */
 // Ask GitHub (bypassing every cache) which version is live; offer a one-tap update if it's newer.
-async function checkForUpdate() {
+async function checkForUpdate(manual = false) {
   try {
     const t = await (await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' })).text();
     const live = +(t.match(/squad-lab-v(\d+)/) || [])[1];
-    if (live > APP_VERSION) {
+    if (manual && !(live > APP_VERSION)) toast(`You're on the latest version (${APP_VERSION}).`);
+    if (live > APP_VERSION && !document.querySelector('.update-bar')) {
       const bar = document.createElement('div');
       bar.className = 'update-bar';
       bar.innerHTML = `<span>Version ${live} is available (you have ${APP_VERSION}).</span><button class="btn primary">Update now</button>`;
       bar.querySelector('button').onclick = forceUpdate;
       document.body.appendChild(bar);
     }
-  } catch { /* offline */ }
+  } catch { if (manual) toast("Couldn't check: no connection."); }
 }
+ACTIONS.checkUpdate = () => checkForUpdate(true);
+// also check whenever the app comes back to the screen (phones keep it open for days)
+let lastUpdCheck = Date.now();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastUpdCheck > 60000) { lastUpdCheck = Date.now(); checkForUpdate(); } });
 async function forceUpdate() {
   try {
     for (const r of await navigator.serviceWorker?.getRegistrations?.() || []) await r.unregister();
