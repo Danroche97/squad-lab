@@ -74,3 +74,18 @@ test('sim explores mixed teams and its best set never reuses a character', async
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(snap.set.length >= 2);
 });
+
+test('fight log: one fight play by play, same result as without it', async () => {
+  const { fight, rng32, synergyTable } = await import('../js/sim.js');
+  const kit = { basic: { name: 'Smash', text: 'Attack primary target for 250% Piercing.\nApply 1 Bleed to primary target.' },
+    passive: { name: 'Tough', text: 'On Spawn:\n> Gain Deathproof.\nWhen this character is attacked:\n> Gain Counter.' } };
+  const mk = (i) => ({ id: 'h' + i, name: 'H' + i, strength: 300000, role: 'Brawler', traits: ['X'], kit: i % 2 ? kit : null });
+  const A = [0, 1, 2].map(mk), B = [3, 4, 5].map(mk), syn = synergyTable([]);
+  const log = [];
+  const r1 = fight(A, B, rng32(9), syn, { log }), r2 = fight(A, B, rng32(9), syn);
+  assert.deepEqual(r1, r2);
+  const kinds = new Set(log.map(e => e.k));
+  for (const k of ['start', 'turn', 'use', 'hit', 'fx', 'react', 'end', 'final']) assert.ok(kinds.has(k), k);
+  assert.ok(log.some(e => e.k === 'react' && e.ab === 'Tough' && e.ev?.type === 'attacked'));
+  assert.equal(log.filter(e => e.k === 'turn').length, r1.actions);
+});

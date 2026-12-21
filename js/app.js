@@ -3,7 +3,7 @@ import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fi
   evaluateTeam, allTeams, FEATURES, FEATURE_LABELS, DEFAULT_WEIGHTS, UPGRADE_LABELS, num } from './model.js';
 import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
 import { startLogin, finishLogin, fetchRoster, redirectUri } from './api.js';
-import { ROLES } from './sim.js';
+import { ROLES, fight, rng32, synergyTable, setKnownTraits } from './sim.js';
 import { parseKit } from './kits.js';
 import { scanScreenshot } from './ocr.js';
 import { expandTraits, findTraitIssues, renameTrait, dropTrait } from './traits.js';
@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 46; // bump with sw.js VERSION
+const APP_VERSION = 47; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -614,7 +614,7 @@ function viewSim() {
     <p class="small muted">Pit any two lineups against each other 1,000 times, and find how much power one would need to break even with the other.</p>
     <label class="f">Team A</label><select data-act="labPick" data-side="A">${labOpts.map((o, i) => `<option value="${i}" ${i === la ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
     <label class="f">Team B</label><select data-act="labPick" data-side="B">${labOpts.map((o, i) => `<option value="${i}" ${i === lb ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
-    <div class="btns"><button class="btn primary block" data-act="labRun">Run 1,000 fights</button></div>
+    <div class="btns"><button class="btn primary grow" data-act="labRun">Run 1,000 fights</button><button class="btn grow" data-act="labWatch">Watch one fight</button></div>
     ${labResult ? labText(labResult) : ''}</div>`;
 }
 function simCountText() {
@@ -695,6 +695,53 @@ ACTIONS.labRun = () => {
   simEnsure();
   toast('Running…');
   simWorker.postMessage({ cmd: 'matchup', A: A.ids.map(id => byId.get(id)).filter(Boolean), B: B.ids.map(id => byId.get(id)).filter(Boolean), teams: inp.teams, n: 1000 });
+};
+// one fight, play by play, to compare the sim's version of the moves with the game
+let replay = null;
+ACTIONS.labWatch = () => {
+  const opts = labOptions();
+  const A = opts[state.labA ?? 0], B = opts[state.labB ?? 1];
+  if (!A || !B) return toast('Pick two lineups');
+  const inp = simInput(); const byId = new Map(inp.chars.map(c => [c.id, c]));
+  const a = A.ids.map(id => byId.get(id)).filter(Boolean), b = B.ids.map(id => byId.get(id)).filter(Boolean);
+  setKnownTraits([...a, ...b].flatMap(c => c.traits || []).concat(inp.teams.map(t => t.name)));
+  const seed = (Date.now() % 1e9) | 0, log = [];
+  const r = fight(a, b, rng32(seed), synergyTable(inp.teams), { log });
+  replay = { A: A.label, B: B.label, seed, log, r };
+  showReplay();
+};
+const RP_SIDE = ['#4aa3ff', '#ff8a5c'];
+const rpNames = (t, html) => t.replace(/\u0001(\d)([^\u0002]*)\u0002/g, (_, sd, n) => html ? `<b style="color:${RP_SIDE[sd]}">${n}</b>` : n + (sd === '1' ? ' [B]' : ' [A]'));
+const rpWhy = (e) => e.k === 'react' ? ` — ${e.ab || ''}${e.ev ? ': ' + (EV(e.ev) + condText(e.cond)).replace(/:\s*$/, '') : ''}` : '';
+function rpLine(e, html) {
+  if (e.k === 'start') return html ? '' : `${rpNames(e.t)}: ${e.hp} health, ${e.atk} attack, speed ${e.spd}, ${e.role}${e.real ? '' : ' (generic moves)'}${e.fx ? ', ' + e.fx : ''}`;
+  if (e.k === 'turn') return `Turn ${e.n}: ${rpNames(html ? esc(e.t) : e.t, html)} · ${e.hp} health${e.bar ? ' + ' + e.bar + ' barrier' : ''}${e.en ? ' · energy ' + e.en : ''}${e.fx ? ' · ' + (html ? esc(e.fx) : e.fx) : ''}`;
+  if (e.k === 'final') return `${rpNames(html ? esc(e.t) : e.t, html)}: ${e.hp}${e.fx ? ' · ' + (html ? esc(e.fx) : e.fx) : ''}`;
+  const txt = html ? rpNames(esc(e.t), true) : rpNames(e.t);
+  return txt + (html ? esc(rpWhy(e)) : rpWhy(e));
+}
+function showReplay() {
+  const R = replay; if (!R) return;
+  const starts = R.log.filter(e => e.k === 'start'), end = R.log.find(e => e.k === 'end');
+  const ICON = { hit: '⚔', miss: '✕', fx: '·', react: '↳', act: '»', use: '▸', death: '☠', revive: '✚', summon: '✦', end: '🏁' };
+  const body = R.log.filter(e => e.k !== 'start' && e.k !== 'final').map(e => e.k === 'turn'
+    ? `<div style="margin-top:10px;padding:4px 8px;border-left:3px solid ${RP_SIDE[e.s]};background:var(--panel2);border-radius:6px" class="small">${rpLine(e, true)}</div>`
+    : `<div class="small" style="padding:2px 0 2px ${8 + e.lv * 14}px;${e.k === 'fx' ? 'color:var(--muted)' : e.k === 'death' ? 'color:var(--bad)' : e.k === 'end' ? 'font-weight:bold;margin-top:10px' : ''}">${ICON[e.k] || ''} ${rpLine(e, true)}</div>`).join('');
+  const team = (sd) => starts.filter(e => e.s === sd).map(e => `<div class="small">${rpNames(esc(e.t), true)} <span class="muted">${e.hp} hp · ${e.atk} atk · spd ${e.spd} · ${e.role}${e.real ? '' : ' · generic moves'}</span></div>`).join('');
+  sheet(`<h2>Fight replay</h2>
+    <p class="small"><b style="color:${RP_SIDE[0]}">A</b>: ${esc(R.A)}<br><b style="color:${RP_SIDE[1]}">B</b>: ${esc(R.B)}</p>
+    <p><b>${esc(end?.t || '')}</b></p>
+    <div class="btns"><button class="btn grow" data-act="labWatch">Another fight</button><button class="btn grow" data-act="replayCopy">Copy log</button></div>
+    <details class="move"><summary><b>Starting stats</b></summary>${team(0)}<div style="height:6px"></div>${team(1)}
+      <p class="small muted">Health and attack are the sim's scaled numbers (from power and role), not in-game values. Speed bar: 1000 to act.</p></details>
+    <p class="small muted">▸ move used · ⚔ damage · ✕ missed/dodged/skipped · ↳ reaction (with the line that triggered it) · » counter/assist · · effects. Indented lines happen inside the line above.</p>
+    <div>${body}</div>
+    <h3>End</h3>${R.log.filter(e => e.k === 'final').map(e => `<div class="small">${rpLine(e, true)}</div>`).join('')}`);
+};
+ACTIONS.replayCopy = () => {
+  const R = replay; if (!R) return;
+  const txt = [`Squad Lab fight replay (seed ${R.seed})`, `A: ${R.A}`, `B: ${R.B}`, '', ...R.log.map(e => (e.k === 'turn' ? '\n' : '  '.repeat(e.lv)) + rpLine(e, false))].join('\n');
+  navigator.clipboard?.writeText(txt).then(() => toast('Copied'), () => toast('Copy failed'));
 };
 ACTIONS.simHelp = () => sheet(`<h2>How the simulation works</h2>
   <p>Each character becomes a fighter whose health and damage scale with its power (in-game power if you entered it, otherwise the calibrated estimate), shaped by its <b>role</b> (Roster → character → Role).</p>
