@@ -307,6 +307,7 @@ function trigger(s, traits = []) {
   if ((m = s.match(/^[Ww]hen this character loses ([A-Z][\w ]+?)(?: or ([A-Z][\w ]+?))?[,:]\s*(.*)$/)) && effectAt(m[1])) return R('selfLost', m[3], { effects: [effectAt(m[1]), ...(m[2] && effectAt(m[2]) ? [effectAt(m[2])] : [])] });
   if ((m = s.match(/^on losing all ([A-Z][\w ]+?)[,:]\s*(.*)$/i)) && effectAt(m[1])) return R('selfLost', m[2], { effects: [effectAt(m[1])], all: true });
   if ((m = s.match(/^[Oo]n an? (?:non-[Cc]loned )?([A-Z][\w.' ]+?)'s or ([A-Z][\w.' ]+?)'s turn[,:]\s*(.*)$/))) return R('allyTurn', m[3], { traits: [], names: [m[1], m[2]], orNames: true });
+  if ((m = s.match(/^whenever this character takes an action, perform the following before the attack on the target[,:]\s*(.*)$/i))) return { when: 'preUse', rest: m[1] };
   if ((m = s.match(/^on enemy summon\b[,:]?\s*(.*)$/i))) return R('enemySummon', m[1]);
   if ((m = s.match(/^when (?:any|an?) (.+?) ally is summoned or revived\b[,:]?\s*(.*)$/i)) && tr(m[1]).length) return R('allyArrive', m[2], { traits: tr(m[1]) });
   if ((m = s.match(/^[Oo]n (?:an? )?([A-Z][\w.' -]+?)'s [Dd]eath\b[,:]?\s*(.*)$/)) && !/^(?:ally|enemy|this)\b/i.test(m[1])) return R('allyDeath', m[2], { traits: [], names: [m[1]] });
@@ -417,6 +418,8 @@ function clause(s, ctx) {
   if ((m = s.match(/^repeat this attack against (.+)$/i)) && ctx.lastAttack) return done([{ ...ctx.lastAttack, ...target(m[1].replace(/\bsummoned\b/i, '').replace(/\btargets\b/i, 'enemy'), 'primary', T) }]);
   if ((m = s.match(/^attack (the enemy with the highest damage|the most injured enemy|a random enemy)$/i)) && ctx.lastAttack) return done([{ ...ctx.lastAttack, ...target(m[1], 'primary', T) }]);
   if ((m = s.match(/^assist (.+?) allies$/i)) && chance < 1 && findTraits(m[1], T).length) return [{ op: 'assistChance', pct: Math.round(chance * 100), traits: findTraits(m[1], T) }];
+  if ((m = s.match(/^copy and clear (all|\d+) positive effects?(?:,? (?:excluding|except) (.+?))?(?: from (.+))?$/i))) { const ex = m[2] ? effList(m[2]) : null; if (m[2] && !ex) return []; return done([{ op: 'move', n: /all/i.test(m[1]) ? 99 : +m[1], kind: 'pos', from: m[3] ? target(m[3], 'primary', T) : { to: ctx.last || 'primary' }, to: 'self', ...(ex ? { except: ex } : {}) }]); }
+  if ((m = s.match(/^copy and clear ([A-Z][\w ]+?)(?: from (.+))?$/)) && effectAt(m[1])) return done([{ op: 'move', n: 99, kind: isPositive(effectAt(m[1])) ? 'pos' : 'neg', effects: [effectAt(m[1])], from: m[2] ? target(m[2], 'primary', T) : { to: ctx.last || 'primary' }, to: 'self' }]);
   if ((m = s.match(/^end ([A-Z][\w ]+)$/)) && effectAt(m[1])) return done([{ op: 'clearFx', effect: effectAt(m[1]), n: 99, to: 'self' }]);
   if ((m = s.match(/^clear all battlefield effects on the (enemy|allied) side$/i))) return done([{ op: 'clearFields', side: /enemy/i.test(m[1]) ? 'enemy' : 'ally' }]);
   // Toad: "Enemy SUPPORT and CONTROLLER with Immunity and Safeguard have 2 Special ability Energy removed"
@@ -1034,7 +1037,7 @@ export function parseAbility(text, traits = [], kind = 'basic') {
       let when = head?.when || (kind === 'passive' ? 'turnStart' : 'use');
       let ev = head?.ev || null;
       let cond = head?.cond || null;
-      sent = sent.replace(/^if this character's health is full at the start of (?:a|the) match, (?=the first time)/i, '').replace(/ \+ on crit, reduce /i, ' + on Crit reduce ').replace(/^pull all enemies up to \d+ spaces toward the primary target, then attack primary and targets within \d+ spaces/i, 'Attack all enemies')
+      sent = sent.replace(new RegExp(`,\\s*(?:in|on) (?:${MODE_WORDS})\\b.*$`, 'i'), '').replace(/^if this character's health is full at the start of (?:a|the) match, (?=the first time)/i, '').replace(/ \+ on crit, reduce /i, ' + on Crit reduce ').replace(/^pull all enemies up to \d+ spaces toward the primary target, then attack primary and targets within \d+ spaces/i, 'Attack all enemies')
         .replace(/ that's not from an on spawn passive ability/i, '').replace(/^On ((?:non-[A-Z.\- ]+?(?:,| or)\s*)+)/, 'On ').replace(/(\d),(\d{3})\b/g, '$1$2')
         .replace(/^each attack has an? (\d+% chance to )/i, '$1').replace(/^[Oo]n each target with ([A-Z][\w ]+?),? (reduce|apply|clear)\b/, 'If the target has $1, $2')
         .replace(/^before this character takes a turn, /i, '').replace(/\bpositives effects?\b/gi, 'positive effects')

@@ -16,7 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 45; // bump with sw.js VERSION
+const APP_VERSION = 46; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -473,7 +473,7 @@ const opText = (o) => (o.instead ? 'instead: ' : '') + (o.chance != null ? Math.
   onSummonFx: () => `${o.name} gains ${o.fxList.map(([e, c]) => (c > 1 ? c + ' ' : '') + e).join(', ')} when summoned`,
   stat: () => `${who(o)} +${o.pct}% ${o.stat}${o.per ? ' per ' + o.per.join('/') + ' ally' : ''}${o.key ? '' : ' (not modelled)'}`,
 }[o.op] || (() => o.op))();
-const WHEN = { battleStart: 'battle start: ', turnStart: 'each turn: ', static: 'always: ', use: '' };
+const WHEN = { battleStart: 'battle start: ', turnStart: 'each turn: ', static: 'always: ', use: '', preUse: 'before each action, on the target: ' };
 const EV = (ev) => { const nt = [...(ev.names || []), ...(ev.traits || [])], t = nt.length ? nt.join('/') + ' ' : ''; return ({ attacked: 'when attacked: ', allyAttacked: `when ${ev.self ? 'self or ' : ''}${t}ally${ev.has ? ' with ' + ev.has : ''} attacked: `, below: `below ${(ev.pcts || [ev.pct]).join('/')}% health: `, hit: `on each hit by self${ev.ally ? ' or ' + t + 'ally' : ''}: `, cleansed: 'when negative effects are removed from self: ', allyTurnEnd: `end of each ${t}ally turn: `, barrierHit: 'when an enemy hits a barrier on self or an ally: ', selfDodge: 'on own dodge: ', revived: ev.ally ? `when a ${t}ally revives: ` : 'on revive: ', energized: ev.only ? 'when self gains energy: ' : `when ${ev.self ? 'self or ' : ''}${t}ally gains energy: `, enemyCrit: 'when an enemy crits: ', enemyAttacked: `when an enemy with ${ev.anyNeg ? 'a negative effect' : ev.effect} is attacked: `, allyGained: `when ${ev.self ? 'self or ' : ''}${t}ally gains ${ev.any ? 'a positive effect' : ev.effect}: `,
   kill: 'on kill: ', death: 'on death: ', allyDeath: `when ${ev.self ? 'self or ' : ''}${ev.nonSummoned ? 'non-summoned ' : ''}${t}ally dies: `, selfLost: `when self loses ${ev.all ? 'all ' : ''}${(ev.effects || []).join(' or ')}: `, enemySummon: 'when an enemy summons: ', allyArrive: `when a ${t}ally is summoned or revived: `, allyWhiff: ev.only ? 'when self misses: ' : `when self or ${t}ally misses: `, bleedHit: 'when an enemy takes Bleed damage: ', crit: `on ${ev.self ? 'own or ' : ''}${t}${t ? 'ally ' : ''}crit: `, allyTurn: `on ${ev.self ? 'own or ' : ''}${t}ally turn: `,
   enemyTurn: `on ${t}enemy turn: `, turnEnd: 'end of any turn: ', debuffed: `when ${t}ally debuffed: `,

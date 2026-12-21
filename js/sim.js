@@ -583,6 +583,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (K.passive) runSteps(u, K.passive, 'turnStart', null);
     if (!u.alive || !alive(1 - u.side).length) return;
     const primary = pickTarget(u, alive(1 - u.side));
+    if (K.passive) runSteps(u, K.passive, 'preUse', primary);
     let ab = 'basic';
     if (!has(u, 'Ability Block') && !has(u, 'Silence')) {
       if (K.ultimate && u.en.ultimate >= K.ultimate.cost) ab = 'ultimate';
