@@ -14,15 +14,11 @@ const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replac
 // itself can be opened as /squad-lab/ or /squad-lab/index.html, and OAuth needs
 // an exact match.
 const appBase = () => new URL('./', location.href).href;
-// api.redirect: the redirect exactly as registered with Scopely (servers often compare it
-// character for character, including capital letters), else the computed address.
-export function redirectUri(api) { return (api && api.redirect && api.redirect.trim()) || new URL('callback.html', appBase()).href; }
+// Always this app's own callback page (register it with Scopely in lowercase).
+export function redirectUri() { return new URL('callback.html', appBase()).href; }
 
 export async function startLogin(api) {
   if (!api.authUrl || !api.clientId) throw new Error('Set the OAuth authorize URL and client id in Settings first.');
-  const r = redirectUri(api);
-  if (!r.toLowerCase().startsWith(appBase().toLowerCase()))
-    throw new Error('Registered redirect must be this app\'s callback page, e.g. ' + new URL('callback.html', appBase()).href + '. It is set to ' + r + ', which would leave the app.');
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', enc.encode(verifier)));
   const st = b64url(crypto.getRandomValues(new Uint8Array(16)));

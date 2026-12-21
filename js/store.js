@@ -43,6 +43,7 @@ export function load() {
     const f = freshState();
     if (!Array.isArray(s.traitRules)) s.traitRules = f.traitRules; // older saves
     const api = mergeConnect({ ...f.api, ...(s.api || {}) });
+    delete api.redirect; // the redirect is no longer a setting
     // older saves had blank sign-in addresses and a guessed scope list: use the documented ones
     for (const k of ['base', 'authUrl', 'tokenUrl']) if (!api[k]) api[k] = API_DEFAULTS[k];
     if (!api.scope || api.scope === 'm3p.f.pr.ros m3p.f.pr.pro openid offline') api.scope = API_DEFAULTS.scope;

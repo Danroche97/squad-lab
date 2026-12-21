@@ -251,8 +251,8 @@ function viewMore() {
       <button class="btn" data-act="exportJSON">Backup (JSON)</button><button class="btn" data-act="exportCSV">Roster CSV</button></div></div>
 
   <div class="card"><h2>Connect account <span class="tag">experimental</span></h2>
-    <p class="small muted">Uses the official MSF API. You need a developer API key and OAuth client id from Scopely's developer portal, with <code>${esc(redirectUri())}</code> registered as the redirect. If Scopely shows it with different capital letters, paste theirs into <b>Registered redirect</b>. See README.</p>
-    ${['base:API base URL', 'authUrl:OAuth authorize URL', 'tokenUrl:OAuth token URL', 'clientId:Client id', 'redirect:Registered redirect (exactly as Scopely shows it)', 'apiKey:API key', 'scope:Scopes', 'token:Access token (or paste one)']
+    <p class="small muted">Uses the official MSF API. You need a developer API key and OAuth client id from Scopely's developer portal, with <code>${esc(redirectUri())}</code> registered as the redirect. Register it in lowercase, exactly as shown. See README.</p>
+    ${['base:API base URL', 'authUrl:OAuth authorize URL', 'tokenUrl:OAuth token URL', 'clientId:Client id', 'apiKey:API key', 'scope:Scopes', 'token:Access token (or paste one)']
       .map(s => { const [k, l] = s.split(':'); return `<label class="f">${l}</label><input type="${k === 'apiKey' || k === 'token' ? 'password' : 'text'}" data-act="api" data-on="input" data-k="${k}" value="${esc(state.api[k] || '')}" autocomplete="off">`; }).join('')}
     <p class="small muted" id="api-saved">Saved on this device as you type.</p>
     <div class="btns"><button class="btn" data-act="login">Log in</button><button class="btn primary" data-act="sync">Sync roster</button>
@@ -316,8 +316,8 @@ ACTIONS.exportCSV = () => download('roster.csv', toCSV(state), 'text/csv');
 
 ACTIONS.api = (el) => { state.api[el.dataset.k] = el.value.trim(); persist(); const n = $('#api-saved'); if (n) n.textContent = 'Saved ✓'; };
 ACTIONS.copyConnect = async () => {
-  const { base, authUrl, tokenUrl, clientId, redirect, scope } = state.api;
-  const text = JSON.stringify({ squadLabConnect: { base, authUrl, tokenUrl, clientId, redirect: redirect || '', scope } });
+  const { base, authUrl, tokenUrl, clientId, scope } = state.api;
+  const text = JSON.stringify({ squadLabConnect: { base, authUrl, tokenUrl, clientId, scope } });
   try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into Import in the other copy of the app.'); }
   catch { $('#imp').value = text; toast('Copy blocked: the settings are in the Import box above; copy them from there.'); }
 };
