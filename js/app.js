@@ -4,7 +4,7 @@ import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fi
 import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
 import { namesFor } from './names.js';
 import { startLogin, finishLogin, fetchRoster, redirectUri } from './api.js';
-import { ROLES, fight, rng32, synergyTable, setKnownTraits, fitStats } from './sim.js';
+import { ROLES, fight, rng32, synergyTable, setKnownTraits, setExtras, fitStats } from './sim.js';
 import { parseKit, parseAbility } from './kits.js';
 import { scanScreenshot } from './ocr.js';
 import { expandTraits, findTraitIssues, renameTrait, dropTrait } from './traits.js';
@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 105; // bump with sw.js VERSION
+const APP_VERSION = 106; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -299,7 +299,8 @@ function realMovesCard() { const st = kitStats(); return `<div class="card"><h2>
        ${st.modeOnly ? `<p class="small muted">${st.modeOnly.toLocaleString()} game-mode-only lines (raids, war, crucible…) are skipped on purpose.</p>` : ''}
        ${st.unread.length ? `<div class="btns"><button class="btn" data-act="copyUnread">Copy lines it didn't understand</button></div>` : ''}`
     : `<p class="small muted">No moves loaded yet: characters fight with generic role kits. Tap <b>Sync roster</b> (More → Connect account) to load everyone's real moves.</p>`}
-    ${state.lastSync ? `<p class="small muted">Last sync ${new Date(state.lastSync.at).toLocaleString()}: ${state.lastSync.n} characters${state.lastSync.kitNote ? ' · ' + esc(state.lastSync.kitNote) : ''}</p>` : ''}</div>`; }
+    ${state.lastSync ? `<p class="small muted">Last sync ${new Date(state.lastSync.at).toLocaleString()}: ${state.lastSync.n} characters${state.lastSync.kitNote ? ' · ' + esc(state.lastSync.kitNote) : ''}</p>` : ''}
+    ${state.extras?.length ? `<details><summary class="small">Summons &amp; forms (${state.extras.length})</summary><div class="list">${state.extras.map((x, i) => `<div class="item"><span>${esc(x.name)} <span class="muted small">${esc(x.status)}</span></span><button class="btn small" data-act="copyExtra" data-i="${i}">Copy moves</button></div>`).join('')}</div></details>` : ''}</div>`; }
 function viewMore() {
   const cal = state.calibration;
   const fit = state.fit;
@@ -394,7 +395,8 @@ ACTIONS.sync = async () => {
   syncing = true; render();
   try {
     const before = new Map(state.chars.map(c => [c.id, syncPrint(c)]));
-    const { roster, nameLookup, kitNote } = await fetchRoster(state.api);
+    const { roster, nameLookup, kitNote, extras } = await fetchRoster(state.api);
+    if (extras?.length) state.extras = extras;
     const r = importRosterJSON(state, roster, nameLookup);
     state.lastSync = { at: Date.now(), n: r.n, kitNote: kitNote || '' };
     let added = 0, changed = 0;
@@ -543,17 +545,18 @@ function movesHTML(c) {
   }).join('');
 }
 // plain-text copy of a character's kit and what the sim makes of each ability, for checking it by hand
-ACTIONS.copyMoves = (el) => {
-  const c = state.chars.find(x => x.id === el.dataset.id); if (!c?.kit) return;
+ACTIONS.copyExtra = (el) => { const x = state.extras?.[+el.dataset.i]; if (x) copyKitText(x, '(' + x.status + ')'); };
+ACTIONS.copyMoves = (el) => { const c = state.chars.find(x => x.id === el.dataset.id); if (c?.kit) copyKitText(c); };
+function copyKitText(c, tag = '') {
   const k = parseKit(c.kit, kitTraits()), plain = (t) => String(t || '').replace(/<\/?[a-z]+[^>]*>/gi, '');
-  const txt = [`${c.name} — moves (${Math.round(k.coverage * 100)}% understood)`].concat(['basic', 'special', 'ultimate', 'passive'].filter(a => k[a]).map(a => {
+  const txt = [`${c.name}${tag ? ' ' + tag : ''} — moves (${Math.round(k.coverage * 100)}% understood)`].concat(['basic', 'special', 'ultimate', 'passive'].filter(a => k[a]).map(a => {
     const A = k[a], raw = c.kit[a];
     return `\n## ${ABIL[a]}: ${raw.name}${raw.cost != null && a !== 'basic' && a !== 'passive' ? ` (${raw.cost} energy)` : ''}\n${plain(raw.text)}\n-- Sim does:\n` +
       A.steps.map(st => `${st.ev ? EV(st.ev) : WHEN[st.when] || ''}${condText(st.cond)}${st.ops.map(o => opText(o) + (o.noResist ? ' (cannot be resisted)' : '')).join(', ')}`).join('\n') +
       (A.unread.length ? `\n-- Not understood:\n${A.unread.join('\n')}` : '') + (A.skipped.length ? `\n-- Game-mode only (skipped): ${A.skipped.length}` : '');
   })).join('\n');
   navigator.clipboard?.writeText(txt).then(() => toast('Copied'), () => toast('Copy failed'));
-};
+}
 function kitStats() {
   const withKit = owned().filter(c => c.kit); if (!withKit.length) return null;
   const T = kitTraits(), w = state.weights; let read = 0, total = 0, modeOnly = 0; const unread = [], need = [];
@@ -608,7 +611,9 @@ function simInput() {
   // fingerprint of everything a fight depends on: any change (a sync with new stats, power, moves, traits or teams) restarts the sims
   const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength), c.stats || 0, c.isoClass || 0, c.role, c.traits, c.kit ? Object.values(c.kit).map(a => [a.text, a.start, a.cost]) : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
   let h = 0; for (let i = 0; i < hash.length; i++) h = (h * 31 + hash.charCodeAt(i)) | 0;
-  return { chars, teams, hash: h };
+  const extras = state.extras || [];
+  for (const x of extras) for (const a of Object.values(x.kit || {})) for (let i = 0; i < a.text.length; i++) h = (h * 31 + a.text.charCodeAt(i)) | 0;
+  return { chars, teams, hash: h, extras };
 }
 function simSaveNow() { try { localStorage.setItem(SIM_KEY, JSON.stringify(simStore)); } catch { /* quota: skip */ } }
 function simEnsure() {
@@ -638,7 +643,7 @@ function simEnsure() {
     else if (m.type === 'bracket') { bracketPending = false; DS(m.id).bracket = { ...m.data, version: bracketVersion }; simSaveNow(); if (m.id === activeDraft().id) refreshBracket(); }
   };
   simWorker.postMessage({ cmd: 'speed', speed: state.simSpeed || 'normal' });
-  simWorker.postMessage({ cmd: 'init', chars: inp.chars, teams: inp.teams, saved: simStore.saved, seed: Date.now() % 1e9, setSize: state.lineupSize || 8 });
+  simWorker.postMessage({ cmd: 'init', extras: inp.extras, chars: inp.chars, teams: inp.teams, saved: simStore.saved, seed: Date.now() % 1e9, setSize: state.lineupSize || 8 });
 }
 function simStart() {
   if (!owned().length) return toast('Add characters first');
@@ -655,7 +660,7 @@ function draftStart() {
     const inp = simInput(), chars = draftChars(def, inp.chars);
     if (chars.length < 5) { draftRunning = false; return toast(`Only ${chars.length} characters match this draft's filter; it needs at least 5.`); }
     if (workerDraft) simWorker.postMessage({ cmd: 'draftPause' }); // saves the other draft first
-    simWorker.postMessage({ cmd: 'draftInit', id: def.id, chars, teams: inp.teams, maxTeams: def.maxTeams || 0, saved: DS().saved || null, seed: DS().seed || (DS().seed = (Date.now() % 1e9) | 0) });
+    simWorker.postMessage({ cmd: 'draftInit', extras: inp.extras, id: def.id, chars, teams: inp.teams, maxTeams: def.maxTeams || 0, saved: DS().saved || null, seed: DS().seed || (DS().seed = (Date.now() % 1e9) | 0) });
     workerDraft = def.id;
   }
   if (simRunning) { simPause(); state.simAuto = false; _persist(); toast('Evolution paused while drafting'); }
@@ -849,7 +854,7 @@ function bracketRun(fresh, version, id = activeDraft().id) {
   simEnsure(); const inp = simInput();
   if (fresh || !d.bracketSeed) d.bracketSeed = (Date.now() % 1e9) | 0;
   bracketPending = true;
-  simWorker.postMessage({ cmd: 'bracket', id, chars: inp.chars, teams: inp.teams, lineups: L.map(x => x.ids), n: 100, seed: d.bracketSeed });
+  simWorker.postMessage({ cmd: 'bracket', extras: inp.extras, id, chars: inp.chars, teams: inp.teams, lineups: L.map(x => x.ids), n: 100, seed: d.bracketSeed });
 }
 function refreshBracket() { const c = $('#bracket-card'); if (c && tab === 'sim') { c.innerHTML = bracketCard(); bind(c); } }
 function bracketCard() {
@@ -1012,7 +1017,7 @@ ACTIONS.labRun = () => {
   const inp = simInput(); const byId = new Map(inp.chars.map(c => [c.id, c]));
   simEnsure();
   toast('Running…');
-  simWorker.postMessage({ cmd: 'matchup', A: A.ids.map(id => byId.get(id)).filter(Boolean), B: B.ids.map(id => byId.get(id)).filter(Boolean), teams: inp.teams, all: inp.chars, n: 1000 });
+  simWorker.postMessage({ cmd: 'matchup', extras: inp.extras, A: A.ids.map(id => byId.get(id)).filter(Boolean), B: B.ids.map(id => byId.get(id)).filter(Boolean), teams: inp.teams, all: inp.chars, n: 1000 });
 };
 // one fight, play by play, to compare the sim's version of the moves with the game
 let replay = null;
@@ -1022,7 +1027,7 @@ ACTIONS.labWatch = () => {
   A.label = teamName(A.ids); B.label = teamName(B.ids);
   const inp = simInput(); const byId = new Map(inp.chars.map(c => [c.id, c]));
   const a = A.ids.map(id => byId.get(id)).filter(Boolean), b = B.ids.map(id => byId.get(id)).filter(Boolean);
-  setKnownTraits([...a, ...b].flatMap(c => c.traits || []).concat(inp.teams.map(t => t.name)));
+  setKnownTraits([...a, ...b].flatMap(c => c.traits || []).concat(inp.teams.map(t => t.name))); setExtras(inp.extras);
   fitStats(inp.chars);
   const seed = (Date.now() % 1e9) | 0, log = [];
   const r = fight(a, b, rng32(seed), synergyTable(inp.teams), { log });
