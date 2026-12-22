@@ -18,7 +18,7 @@
 // with energy costs from the API. Lines it can't read are skipped (and listed
 // in the app). Characters without synced kits use a generic kit for their role.
 // The battle log (real fights) remains the ground truth to check it against.
-import { parseKit, isPositive } from './kits.js';
+import { parseKit, isPositive, isClearablePos, SPECIAL_FX } from './kits.js';
 const RAND_POS = ['Offense Up', 'Defense Up', 'Speed Up', 'Regeneration', 'Deflect', 'Evade', 'Counter', 'Immunity'];
 const RAND_NEG = ['Offense Down', 'Defense Down', 'Slow', 'Bleed', 'Blind', 'Heal Block', 'Ability Block', 'Vulnerable', 'Disrupted'];
 
@@ -287,7 +287,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     let mod = null, rep = 1, flipN = 0;
     if (u.caBonus) for (const c of u.caBonus) if (!c.cond || condOK(c.cond, u, t)) { if (c.dmgAdd) (mod || (mod = { critAdd: 0, dmgAdd: 0 })).dmgAdd += c.dmgAdd; flipN += c.flip || 0; if (c.repeat) rep = 2; }
     for (let i = 0; i < rep && t.alive; i++) hit(u, t, b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1, b?.pp ? b.pp / SIM.kitPct * (b.hits || 1) : b?.pierce, canCounter, false, mod);
-    if (flipN && t.alive) { let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isPositive(e)) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
+    if (flipN && t.alive) { let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e)) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
     if (L) lv--;
     on.counterAssist && emit('counterAssist', { subject: u, source: t });
   };
@@ -497,11 +497,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
         case 'even': { const g = [...new Set([u, ...R()])].filter(t => t.alive); const avg = g.reduce((a, t) => a + t.hp / t.maxHp, 0) / g.length; for (const t of g) t.hp = Math.max(1, t.maxHp * avg); } break;
         case 'opposite': if (primary) { const got = [...primary.fx.keys()].filter(e => !isPositive(e) && UNFLIP_FX[e]); for (const t of R()) for (const e of got) addFx(t, UNFLIP_FX[e], 1); } break;
         case 'flip': for (const t of R()) {
-          let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isPositive(e)) continue; const c = t.fx.get(e); t.fx.delete(e); lost(t, e, st); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; }
+          let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e)) continue; const c = t.fx.get(e); t.fx.delete(e); lost(t, e, st); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; }
         } break;
         case 'flipFx': for (const t of R()) if (has(t, o.effect)) { const c = t.fx.get(o.effect); t.fx.delete(o.effect); const f = o.into || FLIP_FX[o.effect] || UNFLIP_FX[o.effect]; if (f) t.fx.set(f, c); if (!isPositive(o.effect)) st.flipped = (st.flipped || 0) + 1; } break;
         case 'clear': for (const t of R()) {
-          let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (isPositive(e) === (o.kind === 'pos')) { t.fx.delete(e); lost(t, e, st); k--; } }
+          let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (SPECIAL_FX.has(e)) continue; if (isPositive(e) === (o.kind === 'pos')) { t.fx.delete(e); lost(t, e, st); k--; } }
           if (o.kind === 'pos' && o.n >= 99) t.barrier = 0;
           if (t === u && o.kind !== 'pos') st.cleared = (st.cleared || 0) + o.n - k;
           if (o.kind !== 'pos' && o.n - k > 0) on.cleansed && emit('cleansed', { subject: t, n: Math.min(o.n, 99) - Math.max(k, 0) });
@@ -520,7 +520,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
             if (f === u && (o.to === 'self' || !o.copy)) continue;
             let k = o.n;
             for (const e of [...f.fx.keys()]) {
-              if (k <= 0) break; if (isPositive(e) !== (o.kind === 'pos')) continue; if (o.effects && !o.effects.includes(e)) continue; if (o.except && o.except.includes(e)) continue;
+              if (k <= 0) break; if (isPositive(e) !== (o.kind === 'pos')) continue; if (o.effects ? !o.effects.includes(e) : SPECIAL_FX.has(e)) continue; if (o.except && o.except.includes(e)) continue;
               got.push([e, f.fx.get(e)]); if (!o.copy) { f.fx.delete(e); lost(f, e, st); } k--;
             }
           }

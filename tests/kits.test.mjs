@@ -440,3 +440,12 @@ test('auras that depend on their owner\'s effect keep working next to team-wide 
   const block = 'On Spawn, gain 5 Charged.\nWhile this character has Charged, this character and all allies gain +100% Block Chance.';
   for (let s = 1; s <= 40; s++) fight([mk('a1', crit), mk('a2', block), mk('a3')], [mk('b1', crit), mk('b2', block), mk('b3')], rng32(s), new Map());
 });
+
+test('generic clears, flips and steals of positive effects leave Infinity Stones and Charged alone', () => {
+  const mk = (id, k) => ({ id, name: id, strength: 1e5, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 10% damage.' }, ...k } });
+  const holder = mk('h', { passive: { name: 'P', text: 'On Spawn, apply 3 Infinity Stone and 2 Charged and 2 Offense Up to self.' } });
+  const stripper = mk('s', { basic: { name: 'B', text: 'Attack primary target for 10% damage.\nClear 5 positive effects from the primary target.' } });
+  const log = []; fight([stripper], [holder], rng32(3), new Map(), { log });
+  const lostTxt = log.filter(e => /loses/.test(e.t || '')).map(e => e.t).join(' | ');
+  assert.ok(/loses Offense Up/.test(lostTxt), lostTxt); assert.ok(!/Infinity Stone|Charged/.test(lostTxt), lostTxt);
+});

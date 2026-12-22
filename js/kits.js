@@ -18,6 +18,10 @@ export const NEGATIVE = ['Offense Down', 'Defense Down', 'Slow', 'Bleed', 'Stun'
   'Disrupted', 'Vulnerable', 'Exposed', 'Trauma', 'Silence', 'Daze', 'Minor Defense Down', 'Minor Offense Down', 'Unstable Singularity'];
 const EFFECTS = [...new Set([...POSITIVE, ...NEGATIVE])].sort((a, b) => b.length - a.length);
 export const isPositive = (e) => POSITIVE.includes(e);
+// special effects: listed as positive so they count as buffs, but generic "clear / flip / steal / copy positive effects"
+// can't touch them (Infinity Stones, Charged…); only abilities that name them can
+export const SPECIAL_FX = new Set(['Infinity Stone', 'Charged', 'Binary', 'Eternal Saga', 'Anti-Sound Mode', 'Stealth Mode']);
+export const isClearablePos = (e) => POSITIVE.includes(e) && !SPECIAL_FX.has(e);
 const effectAt = (s) => EFFECTS.find(e => s.toLowerCase().startsWith(e.toLowerCase()));
 
 // Stats the sim models; others (Focus, Armor, Resistance, Drain...) are recognised but have no effect.
