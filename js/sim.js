@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 102;
+export const ENGINE_VERSION = 103;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -614,7 +614,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
           addFx(t, o.effect, k, o.per ? 0 : o.max || 0); } } break;
         case 'heal': for (const t of R()) if (t.alive && !has(t, 'Heal Block')) t.hp = Math.min(t.maxHp, t.hp + (o.src === 'self' ? u.maxHp : t.maxHp) * (o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0)) / 100 * (o.perRemoved ? ev?.n || 1 : 1) + (o.perCleared && t === u ? u.maxHp * o.perCleared / 100 * (st.cleared || 0) : 0)) * (o.perFlipped ? (st.cleared || 0) + (st.flipped || 0) : 1); break;
         case 'barrier': for (const t of R()) if (t.alive) t.barrier = Math.min(Math.max(t.barrier, t.maxHp * SIM.barrierCap), t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
-        case 'tm': { const p = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0); for (const t of R()) { if (p > 0 && auras.some(a => a.noTmUp && a.owner.alive && a.owner.side !== t.side)) continue; if (p < 0 && auras.some(a => a.noTmDown && a.owner.alive && a.owner.side === t.side && !(a.untilTurn && a.owner.turns))) continue; if (p < 0 && !lands(u, t, 'the Speed Bar reduction')) continue; t.tm = Math.max(0, Math.min(1000, t.tm + p * 10)); } } break;
+        case 'tm': { const p = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0); for (const t of R()) { if (p > 0 && auras.some(a => a.noTmUp && a.owner.alive && a.owner.side !== t.side)) continue; if (p < 0 && auras.some(a => a.noTmDown && a.owner.alive && a.owner.side === t.side && !(a.untilTurn && a.owner.turns))) continue; if (p < 0 && !lands(u, t, 'the Speed Bar reduction')) continue; t.tm = Math.max(0, Math.min(Math.max(1000, p * 10), t.tm + p * 10)); } } break; /* a fill above 100% banks extra turns (Doom's +200%: two turns right away) */
         case 'energy': { const k = o.n * (o.per ? perN(o.per, u, primary) : 1); for (const t of R()) if (t.kit && (!o.roles || o.roles.includes(t.role)) && (!o.hasAll || o.hasAll.every(e => has(t, e)))) { const cap = (w) => t.kit[w]?.cost ?? 0;
             if (o.which || k < 0) for (const w of o.which ? [o.which] : ['special', 'ultimate']) t.en[w] = Math.max(0, Math.min(cap(w), t.en[w] + k)); /* named ability (or energy loss) */
             else for (let i = 0; i < k; i++) { const open = ['special', 'ultimate'].filter(w => t.kit[w] && t.en[w] < cap(w)); if (!open.length) break; const w = open[(rnd() * open.length) | 0]; t.en[w]++; } /* +1 to a random ability that isn't full */ if (k > 0) on.energized && emit('energized', { subject: t }); } } break;
@@ -903,10 +903,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
     // speed bar: advance to the next unit reaching 1000 turn meter
     let actor = null, dt = Infinity;
     const spd = (u) => u.spd * (1 + (has(u, 'Speed Up') ? SIM.fxSpeed : 0) - (has(u, 'Slow') ? SIM.fxSpeed : 0)); // Speed Up and Slow cancel out
-    for (const u of units) if (u.alive) { const t = Math.max(0, 1000 - u.tm) / Math.max(1, spd(u) || 0); if (t < dt - 1e-9 || (Math.abs(t - dt) <= 1e-9 && rnd() < 0.5)) { dt = t; actor = u; } } // exact ties: coin flip
+    for (const u of units) if (u.alive && u.tm > 1000 + 1e-6 && (!actor || u.tm > actor.tm)) { actor = u; dt = 0; } // banked turns go first
+    if (!actor) for (const u of units) if (u.alive) { const t = Math.max(0, 1000 - u.tm) / Math.max(1, spd(u) || 0); if (t < dt - 1e-9 || (Math.abs(t - dt) <= 1e-9 && rnd() < 0.5)) { dt = t; actor = u; } } // exact ties: coin flip
     if (!actor) break; // nobody can act: end the fight rather than crash
     for (const u of units) if (u.alive) u.tm += Math.max(1, spd(u) || 0) * dt;
-    actor.tm = 0;
+    actor.tm = actor.tm > 1000 + 1e-6 ? actor.tm - 1000 : 0;
     actions++;
     L && lg('turn', `${nm(actor)}`, actor.side, { n: actions, hp: pc(actor), fx: fxStr(actor), bar: actor.barrier > 0 ? big(actor.barrier) : '', en: actor.kit ? `${actor.en.special}/${actor.kit.special?.cost ?? '-'} · ${actor.en.ultimate}/${actor.kit.ultimate?.cost ?? '-'}` : '' });
     on.allyTurn && emit('allyTurn', { subject: actor }); on.enemyTurn && emit('enemyTurn', { subject: actor });

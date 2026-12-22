@@ -754,3 +754,13 @@ test('Ultron Minions become Incinerator/Accelerator/Fabricator with their own ki
   const i = T.findIndex(t => /Ultron Accelerator reacts/.test(t));
   assert.ok(i >= 0 && /^Ultron Speed Bar \+25%/.test(T[i + 1]) && !/^Ultron \w+ Speed Bar/.test(T[i + 2]), T.slice(i, i + 3).join(' | '));
 });
+
+test('Speed Bar filled past 100% banks extra turns: +200% gives two turns in a row; +50% does not', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const run = (pct) => { const A = { id: 'A', name: 'Doomish', strength: 1e5, role: 'Controller', traits: ['Villain'], stats: st(1e6, 1000, 300), kit: { basic: { name: 'B', text: `Attack primary target for 10% damage. Fill Speed Bar by ${pct}% for self.` } } };
+    const E = { id: 'e', name: 'E', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1, 299), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
+    const log = []; fight([A], [E], rng32(2), new Map(), { log, maxActions: 6 }); return log.filter(e => e.k === 'turn').map(e => e.t.replace(/[\u0001\u0002]\d?/g, '')); };
+  const two = run(200), some = run(50);
+  assert.deepEqual(two.slice(0, 3), ['Doomish', 'Doomish', 'Doomish'], two.join(','));
+  assert.ok(some.slice(0, 4).includes('E'), some.join(','));
+});
