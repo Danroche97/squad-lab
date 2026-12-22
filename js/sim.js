@@ -53,7 +53,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 94;
+export const ENGINE_VERSION = 95;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -506,9 +506,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
     }
   };
   // Focus vs Resistance: does the source's debuff / strip / Speed Bar rewind get through? Each effect rolls on its own.
+  let sureFx = false; // the running op "cannot be resisted"
   const lands = (src, t, what) => {
+    if (sureFx) return true;
     if (!src || !t || src.side === t.side || !src.focus || !t.resist) return true; // no synced stats: always lands
-    const F = src.focus * Math.max(0, 1 + statAura(src, 'focus')) * Math.max(0, 1 + (has(src, 'Offense Up') ? 0.5 : 0) - (has(src, 'Offense Down') ? 0.5 : 0) + (has(src, 'Minor Offense Up') ? 0.25 : 0) - (has(src, 'Minor Offense Down') ? 0.25 : 0));
+    const F = src.focus * Math.max(0, 1 + statAura(src, 'focus') + (src.abFocus || 0)) * Math.max(0, 1 + (has(src, 'Offense Up') ? 0.5 : 0) - (has(src, 'Offense Down') ? 0.5 : 0) + (has(src, 'Minor Offense Up') ? 0.25 : 0) - (has(src, 'Minor Offense Down') ? 0.25 : 0));
     const R = t.resist * Math.max(0, 1 + statAura(t, 'resist')) * Math.max(0.01, 1 + (has(t, 'Defense Up') ? 0.5 : 0) - (has(t, 'Defense Down') ? 0.5 : 0) + (has(t, 'Minor Defense Up') ? 0.25 : 0) - (has(t, 'Minor Defense Down') ? 0.25 : 0));
     if (rnd() < Math.min(SIM.resistMax, Math.max(SIM.resistMin, F / R))) return true;
     L && lg('fx', `${nm(t)} resists ${what}`, t.side); return false;
@@ -561,6 +563,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         ? (st.lastT || []).filter(t => t.alive && ((!o.traits?.length && !o.names) || (o.traits?.length && anyTr(t, o.traits)) || (o.names && o.names.some(nm => nameIs(t, nm)))) && (!o.fullHp || t.hp >= t.maxHp))
         : (st.lastT = resolve(o.to, u, primary, o.traits, ev, o));
       const snap = L && DIFF.has(o.op) ? units.map(x => [x.hp, x.barrier, x.tm, x.en.special + x.en.ultimate]) : null;
+      sureFx = !!o.noResist;
       switch (o.op) {
         case 'attack':
           if (o.to === 'chain') { // chain: hop to a random enemy in the next slot along (left or right) from the one just hit
@@ -724,7 +727,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   // the level of the ability being run (Bleed scales with it); unknown levels count as maxed
   let abLv = 7;
   const lvOf = (u, ab) => { if (!u.abil || !u.kit) return 7; const k = ab === u.caAb ? 'basic' : ['basic', 'special', 'ultimate', 'passive'].find(x => u.kit[x] === ab); return Math.max(1, Math.min(7, Number(u.abil[k]) || 7)); };
-  const runSteps = (u, ab, when, primary) => { const p = abLv; abLv = lvOf(u, ab); try { return runSteps0(u, ab, when, primary); } finally { abLv = p; } };
+  const runSteps = (u, ab, when, primary) => { const p = abLv, sf = sureFx; abLv = lvOf(u, ab); try { return runSteps0(u, ab, when, primary); } finally { abLv = p; sureFx = sf; } };
   const runSteps0 = (u, ab, when, primary) => {
     const pl = L && when !== 'use' && ab.steps.some(x => x.when === when);
     if (pl) { lg('use', `${nm(u)}: ${ab.name || 'passive'} (${{ battleStart: 'battle start', turnStart: 'start of turn', preUse: 'before acting' }[when] || when})`, u.side); lv++; }
@@ -800,7 +803,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     }
     if (L) { lg('use', `${nm(u)} uses ${K[ab].name || ab} (${ab}) on ${nm(primary)}`, u.side, { ab }); lv++; }
     isoAct = u.iso ? { u, primary, hit: new Set(), crits: new Set(), assisted: false } : null;
-    useGave = new Set(); runSteps(u, K[ab], 'use', primary); useGave = null;
+    u.abFocus = K[ab].steps.reduce((s, x) => s + x.ops.reduce((t, o) => t + (o.op === 'focusBoost' ? o.pct / 100 : 0), 0), 0); // "Gain 500% Extra Focus for this attack"
+    useGave = new Set(); runSteps(u, K[ab], 'use', primary); useGave = null; u.abFocus = 0;
     const ia = isoAct; isoAct = null;
     if (ia) {
       const s = isoS(u);

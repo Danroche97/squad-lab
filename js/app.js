@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 94; // bump with sw.js VERSION
+const APP_VERSION = 95; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -482,6 +482,7 @@ const PER = (p) => p ? ({ targetNeg: 'negative effect on target', targetPos: 'po
 const who = (o) => o.to === 'lastTargets' ? `that ${o.names || o.traits?.length ? [...(o.names || []), ...(o.traits || [])].join('/') + ' ' : ''}character${o.fullHp ? ' (if at full health)' : ''}` : o.to === 'subject' ? 'that character' : o.summoned ? 'summoned allies' : o.names ? o.names.join('/') + ' allies' : o.to === 'randomAlly' ? `${o.pick > 1 ? 'up to ' + o.pick + ' ' : ''}random ${o.traits?.length ? o.traits.join('/') + ' ' : ''}ally${o.orSelf ? ' or self' : ''}` : (o.traits?.length ? o.traits.join('/') + ' ' : '') + (TO[o.to] || o.to || '');
 const opText = (o) => (o.instead ? 'instead: ' : '') + (o.chance != null ? Math.round(o.chance * 100) + '%: ' : '') + ({
   attack: () => o.to === 'chain' ? `chain to ${o.nPer ? (o.nPer.mult > 1 ? o.nPer.mult + ' ' : '1 ') + 'per ' + PER(o.nPer) : o.n} more for ${o.pct}%${o.pierce ? ' piercing' : ''}${o.decay ? ' (-' + Math.round(o.decay * 100) + '% each)' : ''}` : `hit ${who(o)} ${o.pct ? o.pct + '%' : ''}${o.per ? ` ${o.pct ? '+' : ''}${o.per.pct}% per ${PER(o.per)}` : ''}${o.hp ? ` ${o.pct || o.per ? '+ ' : ''}${o.hp.pct}% of ${o.hp.of === 'self' ? 'own' : 'their'} max health` : ''}${o.pierce ? ' piercing' : ''}${o.hits > 1 ? ' ×' + o.hits : ''}${o.hitsPerT ? ' once per positive effect on each' : ''}${o.extraPer ? ' (repeats per ' + PER(o.extraPer) + (o.extraMax ? ', max ' + o.extraMax : '') + ')' : ''}${o.onlyHas ? ' (only targets with ' + o.onlyHas + ')' : ''}${o.skipHas ? ' (not targets with ' + o.skipHas + ')' : ''}${o.drain ? `, heals ${o.drain}% of damage` : ''}${o.critAdd ? `, +${Math.round(o.critAdd * 100)}% crit${o.critPer ? ' per ' + PER(o.critPer) : ''}` : ''}`,
+  focusBoost: () => `+${o.pct}% Focus for this attack`,
   apply: () => `${o.count > 1 ? o.count + ' ' : ''}${o.effect}${o.per ? ' per ' + PER(o.per) : ''} → ${who(o)}`, heal: () => `heal ${who(o)} ${o.pct}%${o.per ? ` +${o.per.pct}% per ${PER(o.per)}` : ''}${o.perRemoved ? ' per negative effect removed' : ''}${o.perCleared ? ` +${o.perCleared}% per negative effect cleared` : ''}${o.perFlipped ? ' per negative effect flipped' : ''}`, barrier: () => `barrier ${who(o)} ${o.pct}%`,
   tm: () => `speed bar ${who(o)} ${o.pct > 0 ? '+' : ''}${o.pct}%${o.per ? ` ${o.per.pct > 0 ? '+' : ''}${o.per.pct}% per ${PER(o.per)}` : ''}`, flip: () => `flip ${o.n >= 99 ? 'all' : o.n} positive on ${who(o)}`,
   flipFx: () => `flip ${o.effect}${o.into ? ' to ' + o.into : ''} on ${who(o)}`, clearFx: () => o.keep != null ? `clear all but ${o.keep} ${o.effect} on ${who(o)}` : `clear ${o.n && o.n < 99 ? o.n + ' ' : ''}${o.effect}${o.per ? ' per ' + PER(o.per) : ''} on ${who(o)}`,
@@ -527,14 +528,16 @@ const condText = (c) => !c ? '' : ({ crit: 'on crit: ', self: `if self is ${c.tr
   selfAnyFx: `if self has ${c.not ? 'no' : 'a'} ${c.kind === 'pos' ? 'positive' : 'negative'} effect: `, targetAnyFx: `if target has ${c.not ? 'no' : 'a'} ${c.kind === 'pos' ? 'positive' : 'negative'} effect: `, enemyTr: `if there is a ${c.traits?.join('/')} enemy: `, targetDead: 'if the target was killed: ',
   perCount: `per ${PER(c.per)}: `, once: 'once per match: ', subjectHp: `if that character is ${c.dir} ${c.pct}%: `, targetNegExcept: `if target has a negative effect other than ${(c.except || []).join('/')}: `, clearedAny: `if any ${c.effect} was cleared: `, stripped: 'if the attack stripped all positive effects: ', allyDeadName: `if ${(c.names || []).join('/')} is dead: `, onlySummonedLeft: 'if only summoned enemies are left: ', anyAllyHas: `if self or any ally has ${c.effect}: `, noEnemyHas: `if no enemy has ${c.effect}: `, notFullEnergy: 'if not at full energy: ', enemyHas: `if any enemy has ${c.effect}: `, enemyCount: `if ${c.min}+ enemies: `, allAllies: `if self and all allies have ${c.effect}: `, noDead: `if no ${c.traits?.join('/') || ''} ally is dead: `, selfAtMost: `if self has at most ${c.n} ${c.effect}: `, subjectTr: `if that character is ${c.traits?.join('/')}: `, subjectHas: `if that character has ${c.effect}: `, always: '',
   all: c.conds ? c.conds.map(x => condText(x).replace(/^if /, '').replace(/: $/, '')).join(' and ').replace(/^/, 'if ') + ': ' : '' }[c.k] || '');
+// the game's kit text carries Unity rich-text colour tags (<color=#86e619>350%</color>): show them as colours
+const kitText = (t) => esc(t || '').replace(/&lt;color=(#[0-9a-fA-F]{6})&gt;([\s\S]*?)&lt;\/color&gt;/g, '<span style="color:$1">$2</span>').replace(/&lt;\/?(?:b|i|color[^&]*)&gt;/g, '');
 function movesHTML(c) {
   if (!c.kit) return `<h3>Moves</h3><p class="small muted">Not loaded. Moves come from <b>Sync roster</b> (More → Connect account). Until then this character fights with a generic ${esc(c.role || 'Brawler')} kit in the simulator.</p>`;
   const k = parseKit(c.kit, kitTraits());
   return `<h3>Moves <span class="tag">${Math.round(k.coverage * 100)}% understood</span></h3>` + ['basic', 'special', 'ultimate', 'passive'].filter(a => k[a]).map(a => {
     const A = k[a], raw = c.kit[a];
     return `<details class="move"><summary><b>${ABIL[a]}</b> · ${esc(raw.name)}${a !== 'basic' && a !== 'passive' && raw.cost != null ? ` <span class="muted small">(${raw.cost} energy)</span>` : ''}</summary>
-      <p class="small" style="white-space:pre-line">${esc(raw.text)}</p>
-      ${A.steps.length ? `<p class="small"><b>Sim does:</b><br>${A.steps.map(st => `${st.ev ? EV(st.ev) : WHEN[st.when] || ''}${esc(condText(st.cond))}${st.ops.map(o => esc(opText(o))).join(', ')}`).join('<br>')}</p>` : ''}
+      <p class="small" style="white-space:pre-line">${kitText(raw.text)}</p>
+      ${A.steps.length ? `<p class="small"><b>Sim does:</b><br>${A.steps.map(st => `${st.ev ? EV(st.ev) : WHEN[st.when] || ''}${esc(condText(st.cond))}${st.ops.map(o => esc(opText(o) + (o.noResist ? ' (cannot be resisted)' : ''))).join(', ')}`).join('<br>')}</p>` : ''}
       ${A.unread.length ? `<p class="small muted"><b>Not understood (skipped):</b><br>${A.unread.map(esc).join('<br>')}</p>` : ''}
       ${A.skipped.length ? `<p class="small muted">Game-mode only (skipped): ${A.skipped.length} line${A.skipped.length > 1 ? 's' : ''}</p>` : ''}</details>`;
   }).join('');

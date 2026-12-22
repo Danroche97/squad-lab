@@ -1157,6 +1157,10 @@ export function parseAbility(text, traits = [], kind = 'basic') {
       // whole-sentence auras ("While X has Y, lower...", "For each Charged on this character, gain +5% Damage") before conditions split them
       if (!hd?.ev && /^(?:while|for each|for every \d+|lower enemy|whenever any enemy has)\b/i.test(sent)) { const o = clause(sent, ctx); if (o.length && o.some(x => x.op === 'aura' || x.op === 'perStat' || x.op === 'deny')) { steps.push({ when: 'static', cond: null, ops: o }); continue; } }
       { const sp = specialSentence(sent, traits, ctx, kind); if (sp) { for (const st of sp) { if (st.when === 'react' && !st.ev) { if (ev) { st.ev = ev; } else { st.when = when; } } if (hd?.chance) for (const o of st.ops) o.chance = (o.chance ?? 1) * head.chance; steps.push(st); } continue; } }
+      // sentences that change the step before them
+      if (/^this can only trigger once per match/i.test(sent)) { const prev = steps[steps.length - 1]; if (prev && prev.ops.some(o => o.op !== 'note')) { prev.cond = prev.cond ? { k: 'all', conds: [prev.cond, { k: 'once' }] } : { k: 'once' }; steps.push({ when: prev.when, cond: null, ops: [{ op: 'note' }] }); continue; } }
+      if (/^this(?: clear| effect| attack| ability| debuff)? cannot be resisted\.?$/i.test(sent)) { const prev = steps[steps.length - 1]; if (prev) { for (const o of prev.ops) o.noResist = true; steps.push({ when: prev.when, cond: null, ops: [{ op: 'note' }] }); continue; } }
+      { const fb = sent.match(/^gain \+?(\d+)% extra focus for this (?:attack|ability)\.?$/i); if (fb) { steps.push({ when: 'use', cond: null, ops: [{ op: 'focusBoost', pct: +fb[1] }] }); continue; } }
       const tg = trigger(sent, traits);
       if (tg) {
         if (tg.when === 'react' && !tg.ev) { unread.push(orig); continue; }

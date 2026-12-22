@@ -701,3 +701,13 @@ test('Bleed scales with the applying ability\'s level (level 2 = 65%) and locks 
   assert.equal(per(run()[0] || ''), 650);
   assert.equal(per(run('On Spawn, gain Offense Up for 9 turns.')[0] || ''), 975);
 });
+
+test('Red Hulk: "once per match" limits the 5-Charged burst, "cannot be resisted" and "Extra Focus for this attack" are read', () => {
+  const P = parseAbility('At the end of any turn, when this character has 5 or more Charged, gain 7 ability energy and fill this character\'s Speed Bar by 50%. This can only trigger once per match and only once per WAR.', [], 'passive');
+  const st = P.steps.find(x => x.ops.some(o => o.op === 'energy' || o.op === 'tm'));
+  assert.ok(st && JSON.stringify(st.cond).includes('"once"'), JSON.stringify(P.steps));
+  const S = parseAbility('Clear Revive Once on the primary target.\nThis clear cannot be resisted.', [], 'special');
+  assert.ok(S.steps[0].ops[0].noResist, JSON.stringify(S.steps));
+  const U = parseAbility('Attack all enemies for 450% damage.\nGain 500% Extra Focus for this attack.', [], 'ultimate');
+  assert.ok(U.steps.some(x => x.ops.some(o => o.op === 'focusBoost' && o.pct === 500)) && !U.unread.length, JSON.stringify(U));
+});
