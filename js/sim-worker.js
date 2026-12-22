@@ -2,7 +2,7 @@
 // saves progress so it picks up where it left off next time.
 import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, fitStats, proven } from './sim.js';
 
-let D = null, drun = false, dtimer = null, dlast = 0;
+let D = null, Did = null, drun = false, dtimer = null, dlast = 0;
 let T = null, running = false, delay = 15, batch = 150, timer = null, last = 0, lastFights = 0, rate = 0;
 
 const SPEEDS = { eco: [60, 80], normal: [15, 150], max: [0, 400] };
@@ -23,8 +23,8 @@ function dloop() {
   if (!drun || !D) return;
   D.step(batch);
   const now = Date.now();
-  if (now - dlast > 600 || D.ended) { dlast = now; postMessage({ type: 'draft', snap: D.snapshot() }); }
-  if (D.ended) { drun = false; postMessage({ type: 'draftSaved', data: D.save() }); return; }
+  if (now - dlast > 600 || D.ended) { dlast = now; postMessage({ type: 'draft', id: Did, snap: D.snapshot() }); }
+  if (D.ended) { drun = false; postMessage({ type: 'draftSaved', id: Did, data: D.save() }); return; }
   dtimer = setTimeout(dloop, delay);
 }
 
@@ -49,16 +49,17 @@ onmessage = (e) => {
   } else if (m.cmd === 'draftInit') {
     // opponents and extra starting points from the evolution sim's proven teams, if it has any
     const top = T ? T.pool.filter(L => L.games >= 30 && L.kind !== 'stack').sort((a, b) => proven(b) - proven(a)).map(L => L.ids) : [];
+    drun = false; clearTimeout(dtimer); Did = m.id;
     D = new Draft({ chars: m.chars, teams: m.teams, saved: m.saved, field: top.slice(0, 4), starts: top.slice(0, 20), seed: m.seed });
-    postMessage({ type: 'draft', snap: D.snapshot() });
+    postMessage({ type: 'draft', id: Did, snap: D.snapshot() });
   } else if (m.cmd === 'draftStart') {
     if (!D || drun || D.ended) return; drun = true; dlast = 0; dloop();
   } else if (m.cmd === 'draftPause') {
-    drun = false; clearTimeout(dtimer); if (D) { postMessage({ type: 'draft', snap: D.snapshot() }); postMessage({ type: 'draftSaved', data: D.save() }); }
+    drun = false; clearTimeout(dtimer); if (D) { postMessage({ type: 'draft', id: Did, snap: D.snapshot() }); postMessage({ type: 'draftSaved', id: Did, data: D.save() }); }
   } else if (m.cmd === 'draftSave') {
-    if (D) postMessage({ type: 'draftSaved', data: D.save() });
+    if (D) postMessage({ type: 'draftSaved', id: Did, data: D.save() });
   } else if (m.cmd === 'bracket') {
-    postMessage({ type: 'bracket', data: { ...runBracket({ chars: m.chars, teams: m.teams, lineups: m.lineups, n: m.n || 100, seed: m.seed }), lineups: m.lineups, seed: m.seed } });
+    postMessage({ type: 'bracket', id: m.id, data: { ...runBracket({ chars: m.chars, teams: m.teams, lineups: m.lineups, n: m.n || 100, seed: m.seed }), lineups: m.lineups, seed: m.seed } });
   } else if (m.cmd === 'matchup') {
     setKnownTraits([...m.A, ...m.B].flatMap(c => c.traits || []).concat(m.teams.map(t => t.name)));
     fitStats(m.all || [...m.A, ...m.B]);

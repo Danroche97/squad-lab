@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 55; // bump with sw.js VERSION
+const APP_VERSION = 56; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -115,7 +115,7 @@ function viewLineup() {
   if (!owned().length) return emptyState();
   const n = state.lineupSize || 8;
   const simSet = simStore.snap?.set || [];
-  const draft = simStore.draftSnap?.locked || simStore.draftSaved?.locked?.map(L => ({ ...L, names: L.ids.map(id => state.chars.find(c => c.id === id)?.name || id) })) || [];
+  const draft = DS().snap?.locked || DS().saved?.locked?.map(L => ({ ...L, names: L.ids.map(id => state.chars.find(c => c.id === id)?.name || id) })) || [];
   const src = state.lineupSource || (draft.length ? 'draft' : simSet.length ? 'sim' : 'formula');
   const head = (total) => `<div class="card"><div class="row between"><div><b>Best set of teams, each character used once</b>
       <div class="small muted">For war, raids or filling several modes at once.${total ? ' ' + total : ''}</div></div>
@@ -129,7 +129,7 @@ function viewLineup() {
     return head() + draft.slice(0, n).map((L, i) => `<div class="card"><div class="row between"><div class="row" style="gap:8px"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><b>Team ${i + 1}</b></div><span class="score">${Math.round((L.win || 0) * 100)}% vs tier</span></div>
       ${L.topWin != null ? `<div class="small muted">${Math.round(L.topWin * 100)}% vs your top teams</div>` : ''}
       <div class="list">${L.ids.map(id => state.chars.find(c => c.id === id) || { id, name: id }).map(c => `<div class="item" data-act="char" data-id="${c.id}">${avatar(c, 'sm')}<span class="grow">${esc(c.name)}</span></div>`).join('')}</div></div>`).join('')
-      + (draft.length < n && !simStore.draftSnap?.done ? `<div class="card empty small">${draft.length} drafted so far; the draft is still running or paused.</div>` : '');
+      + (draft.length < n && !DS().snap?.done ? `<div class="card empty small">${draft.length} drafted so far; the draft is still running or paused.</div>` : '');
   }
   if (src === 'sim') {
     if (!simSet.length) return head() + `<div class="card empty">No tested teams yet. Start the simulation in the <b>Sim</b> tab and come back after a few thousand fights.</div>`;
@@ -372,7 +372,7 @@ ACTIONS.sync = async () => {
     const { roster, nameLookup, kitNote } = await fetchRoster(state.api);
     const r = importRosterJSON(state, roster, nameLookup);
     state.lastSync = { at: Date.now(), n: r.n, kitNote: kitNote || '' };
-    const hadDraft = !!simStore.draftSaved?.locked?.length, reset = simRosterChanged(); persist(); render();
+    const hadDraft = !!DS().saved?.locked?.length, reset = simRosterChanged(); persist(); render();
     toast(`Synced ${r.n} characters${kitNote ? ' · ' + kitNote : ''}${reset ? ' · changes found: the draft starts over' : hadDraft ? ' · no changes: draft kept' : ''}`);
   } catch (e) { toast('Sync failed: ' + e.message); }
 };
@@ -529,8 +529,22 @@ ACTIONS.copyUnread = async () => {
 // The worker fights lineups built from your roster against each other for as
 // long as the app is open. Nothing leaves the device; no server, no AI calls.
 const SIM_KEY = 'msf-optimizer:sim';
-let simWorker = null, simRunning = false, simRate = 0, simSaveTimer = null, draftRunning = false, draftInited = false, draftSaveTimer = null;
+let simWorker = null, simRunning = false, simRate = 0, simSaveTimer = null, draftRunning = false, workerDraft = null, draftSaveTimer = null;
 let simStore = (() => { try { return JSON.parse(localStorage.getItem(SIM_KEY)) || {}; } catch { return {}; } })();
+// several drafts, each with its own trait filter, teams and bracket; one runs at a time
+if (simStore.draftSaved || simStore.draftSnap) { // older single-draft data becomes the "All characters" draft
+  simStore.drafts = { all: { saved: simStore.draftSaved, snap: simStore.draftSnap, bracket: simStore.bracket, seed: simStore.draftSeed, bracketSeed: simStore.bracketSeed } };
+  for (const k of ['draftSaved', 'draftSnap', 'bracket', 'draftSeed', 'bracketSeed']) delete simStore[k];
+}
+function draftDefs() { const L = state.drafts?.length ? state.drafts : (state.drafts = [{ id: 'all', name: 'All characters', traits: [], mode: 'all' }]); return L; }
+function activeDraft() { const L = draftDefs(); return L.find(d => d.id === state.activeDraft) || L[0]; }
+function DS(id = activeDraft().id) { const d = simStore.drafts || (simStore.drafts = {}); return d[id] || (d[id] = {}); }
+// the characters a draft may use: those with all (or any) of its traits
+function draftChars(def, chars) {
+  if (!def.traits?.length) return chars;
+  const want = def.traits.map(t => t.toLowerCase());
+  return chars.filter(c => { const have = new Set((c.traits || []).map(t => t.toLowerCase())); return def.mode === 'any' ? want.some(t => have.has(t)) : want.every(t => have.has(t)); });
+}
 let labResult = null;
 
 function simInput() {
@@ -549,15 +563,19 @@ function simEnsure() {
   const stale = simStore.hash !== undefined && simStore.hash !== inp.hash;
   if (stale) { simStore = {}; toast('Roster changed: the draft starts over with the new data'); }
   simStore.hash = inp.hash;
-  simWorker = new Worker(new URL('./sim-worker.js', import.meta.url), { type: 'module' }); draftInited = false; draftRunning = false;
+  simWorker = new Worker(new URL('./sim-worker.js', import.meta.url), { type: 'module' }); workerDraft = null; draftRunning = false;
   simWorker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'progress') { simStore.snap = m.snap; simRate = m.rate; if (tab === 'sim') updateSimLive(); }
     else if (m.type === 'saved') { simStore.saved = m.data; simSaveNow(); }
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
-    else if (m.type === 'draft') { simStore.draftSnap = m.snap; if (m.snap.done && !m.snap.drafting && m.snap.version && simStore.bracket?.version !== m.snap.version && !bracketPending) { bracketRun(true, m.snap.version); const c = $('#bracket-card'); if (c && tab === 'sim') { c.innerHTML = bracketCard(); bind(c); } } if (tab === 'sim') updateDraftLive(); }
-    else if (m.type === 'draftSaved') { simStore.draftSaved = m.data; simSaveNow(); }
-    else if (m.type === 'bracket') { bracketPending = false; simStore.bracket = { ...m.data, version: bracketVersion }; simSaveNow(); const c = $('#bracket-card'); if (c && tab === 'sim') { c.innerHTML = bracketCard(); bind(c); } }
+    else if (m.type === 'draft') {
+      const d = DS(m.id), shown = m.id === activeDraft().id; d.snap = m.snap;
+      if (m.snap.done && !m.snap.drafting && m.snap.version && d.bracket?.version !== m.snap.version && !bracketPending) { bracketRun(true, m.snap.version, m.id); if (shown) refreshBracket(); }
+      if (tab === 'sim' && shown) updateDraftLive();
+    }
+    else if (m.type === 'draftSaved') { DS(m.id).saved = m.data; simSaveNow(); }
+    else if (m.type === 'bracket') { bracketPending = false; DS(m.id).bracket = { ...m.data, version: bracketVersion }; simSaveNow(); if (m.id === activeDraft().id) refreshBracket(); }
   };
   simWorker.postMessage({ cmd: 'speed', speed: state.simSpeed || 'normal' });
   simWorker.postMessage({ cmd: 'init', chars: inp.chars, teams: inp.teams, saved: simStore.saved, seed: Date.now() % 1e9, setSize: state.lineupSize || 8 });
@@ -571,13 +589,23 @@ function simPause() { simRunning = false; simWorker?.postMessage({ cmd: 'pause' 
 function draftStart() {
   if (!owned().length) return toast('Add characters first');
   simEnsure();
-  if (!draftInited) { const inp = simInput(); simWorker.postMessage({ cmd: 'draftInit', chars: inp.chars, teams: inp.teams, saved: simStore.draftSaved || null, seed: simStore.draftSeed || (simStore.draftSeed = (Date.now() % 1e9) | 0) }); draftInited = true; }
+  const def = activeDraft();
+  if (workerDraft !== def.id) {
+    const inp = simInput(), chars = draftChars(def, inp.chars);
+    if (chars.length < 5) { draftRunning = false; return toast(`Only ${chars.length} characters match this draft's filter; it needs at least 5.`); }
+    if (workerDraft) simWorker.postMessage({ cmd: 'draftPause' }); // saves the other draft first
+    simWorker.postMessage({ cmd: 'draftInit', id: def.id, chars, teams: inp.teams, saved: DS().saved || null, seed: DS().seed || (DS().seed = (Date.now() % 1e9) | 0) });
+    workerDraft = def.id;
+  }
   if (simRunning) { simPause(); state.simAuto = false; _persist(); toast('Evolution paused while drafting'); }
   simWorker.postMessage({ cmd: 'draftStart' }); draftRunning = true;
   clearInterval(draftSaveTimer); draftSaveTimer = setInterval(() => simWorker?.postMessage({ cmd: 'draftSave' }), 5000);
 }
 function draftPause() { draftRunning = false; clearInterval(draftSaveTimer); simWorker?.postMessage({ cmd: 'draftPause' }); }
-function simReset() { simPause(); draftPause(); simWorker?.terminate(); simWorker = null; simStore = {}; labResult = null; simSaveNow(); }
+function simReset() { // the evolution search only: drafts are kept
+  simPause(); const wasDraft = draftRunning; draftPause(); simWorker?.terminate(); simWorker = null;
+  simStore = { hash: simStore.hash, drafts: simStore.drafts }; labResult = null; simSaveNow(); if (wasDraft) draftStart();
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden) simWorker?.postMessage({ cmd: 'save' }); });
 
 // If roster/teams change while the sim exists, restart it on the new data.
@@ -588,7 +616,7 @@ function simRosterChanged() {
   const wasDraft = draftRunning || state.draftAuto, wasSim = simRunning;
   clearInterval(simSaveTimer); clearInterval(draftSaveTimer);
   simWorker?.terminate(); simWorker = null; simRunning = false; draftRunning = false; bracketPending = false;
-  const had = !!(simStore.draftSaved?.locked?.length || simStore.snap);
+  const had = !!(DS().saved?.locked?.length || simStore.snap);
   simStore = {}; labResult = null; simSaveNow();
   if (had) toast('Roster changed: the draft starts over with the new data');
   if (wasDraft && owned().length) draftStart(); else if (wasSim) simStart();
@@ -611,11 +639,12 @@ function viewSim() {
   const labOpts = labOptions();
   const la = state.labA ?? 0, lb = state.labB ?? Math.min(1, labOpts.length - 1);
   return `  <div class="card"><h2>Draft: your best team, then the next best without them</h2>
-    <p class="small muted">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more against that tier's other possible teams. Power shown is the in-game power of the five added up. Once every team is placed it keeps running: each team is challenged in turn with fresh luck, and only replaced if a better one wins twice. A replacement re-drafts the teams below it, since their pool changed. "Held N challenges" is how often a team has survived.</p>
+    ${draftPicker()}
+    <details class="move"><summary class="small muted">How the draft works</summary><p class="small muted" style="margin-top:6px">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more against that tier's other possible teams. Power shown is the in-game power of the five added up. Once every team is placed it keeps running: each team is challenged in turn with fresh luck, and only replaced if a better one wins twice. A replacement re-drafts the teams below it, since their pool changed. "Held N challenges" is how often a team has survived.</p></details>
     <div class="chips">${['eco', 'normal', 'max'].map(sp => `<span class="chip ${sp === speed ? 'on' : ''}" data-act="simSpeed" data-s="${sp}">${sp}</span>`).join('')}</div>
-    <div class="row between"><div class="small muted" id="draft-count">${draftCountText()}</div>
-      <div class="row" style="gap:6px">${draftRunning ? '<button class="btn" data-act="draftPause">Pause</button>' : `<button class="btn primary" data-act="draftStart">${simStore.draftSaved?.locked?.length ? 'Resume' : 'Start draft'}</button>`}
-      ${simStore.draftSaved?.locked?.length || simStore.draftSnap?.locked?.length ? '<button class="btn" data-act="draftRedo">Reset</button>' : ''}</div></div>
+    <div class="row between" style="gap:10px"><div class="small muted" id="draft-count" style="flex:1;min-width:0">${draftCountText()}</div>
+      <div class="row" style="gap:6px;flex-shrink:0;white-space:nowrap">${draftRunning ? '<button class="btn" data-act="draftPause">Pause</button>' : `<button class="btn primary" data-act="draftStart">${DS().saved?.locked?.length ? 'Resume' : 'Start draft'}</button>`}
+      ${DS().saved?.locked?.length || DS().snap?.locked?.length ? '<button class="btn" data-act="draftRedo">Reset</button>' : ''}</div></div>
     <div id="draft-box">${draftBody()}</div></div>
 
   <div class="card" id="bracket-card">${bracketCard()}</div>
@@ -657,11 +686,72 @@ function viewSim() {
     <p class="small muted">Backed out of the results with raw power factored away. ×N = lineups built around this team fight like a synergy-free team with N× their power (the "power stacks" are the ×1.00 baseline).</p>
     <table class="w" id="sim-teams">${simTeamsRows(snap)}</table></div></details>`;
 }
+/* ---- several drafts: each limited to characters with chosen traits (e.g. Cosmic, or Global + Hero) ---- */
+const draftLabel = (def) => def.traits?.length ? def.traits.join(def.mode === 'any' ? ' / ' : ' + ') : 'All characters';
+function draftPicker() {
+  const inp = simInput(), act = activeDraft();
+  const chips = draftDefs().map(d => `<span class="chip ${d.id === act.id ? 'on' : ''}" data-act="draftSwitch" data-id="${esc(d.id)}">${esc(d.name || draftLabel(d))} <span class="muted">${draftChars(d, inp.chars).length}</span></span>`).join('');
+  return `<div class="chips">${chips}<span class="chip" data-act="draftNew">+ New draft</span></div>
+    ${act.traits?.length ? `<p class="small muted" style="margin:4px 0 8px">Only characters with ${act.mode === 'any' ? 'any' : 'all'} of: <b style="color:var(--text)">${esc(act.traits.join(', '))}</b> · <a href="#" data-act="draftEdit" onclick="return false">edit filter</a> · <a href="#" data-act="draftDelete" onclick="return false">delete this draft</a></p>` : ''}`;
+}
+let nd = null; // the draft being created or edited
+function draftTraitCounts() {
+  const m = new Map(); for (const c of simInput().chars) for (const t of c.traits || []) m.set(t, (m.get(t) || 0) + 1);
+  return [...m].filter(([, n]) => n >= 1).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+function draftSheet() {
+  const n = draftChars(nd, simInput().chars).length, q = (nd.q || '').toLowerCase();
+  const list = draftTraitCounts().filter(([t]) => !q || t.toLowerCase().includes(q) || nd.traits.includes(t));
+  sheet(`<h2>${nd.id ? 'Edit draft filter' : 'New draft'}</h2>
+    <p class="small muted">Pick the traits a character needs to be in this draft. Each draft keeps its own teams and bracket; only one runs at a time.</p>
+    <label class="f">Name (optional)</label><input data-act="ndName" value="${esc(nd.name || '')}" placeholder="${esc(draftLabel(nd))}">
+    <div class="chips" style="margin-top:10px"><span class="chip ${nd.mode !== 'any' ? 'on' : ''}" data-act="ndMode" data-m="all">must have all picked traits</span><span class="chip ${nd.mode === 'any' ? 'on' : ''}" data-act="ndMode" data-m="any">any of them</span></div>
+    <p><b>${n}</b> characters match${nd.traits.length ? ': ' + esc(draftLabel(nd)) : ''}${n < 5 ? ' <span style="color:var(--bad)">(needs 5+)</span>' : ''}</p>
+    <input data-act="ndFind" data-on="input" value="${esc(nd.q || '')}" placeholder="Find a trait (Cosmic, Global, City, Hero, Villain…)">
+    <div class="chips" style="margin-top:8px;max-height:40vh;overflow:auto">${list.map(([t, c]) => `<span class="chip ${nd.traits.includes(t) ? 'on' : ''}" data-act="ndTrait" data-t="${esc(t)}">${esc(t)} <span class="muted">${c}</span></span>`).join('')}</div>
+    <div class="btns"><button class="btn primary block" data-act="ndSave" ${n < 5 || !nd.traits.length ? 'disabled' : ''}>${nd.id ? 'Save and restart this draft' : 'Create and start drafting'}</button></div>`);
+  if (nd.focus) { const f = document.querySelector('#sheet input[data-act=ndFind]'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
+}
+ACTIONS.draftNew = () => { nd = { traits: [], mode: 'all', name: '' }; draftSheet(); };
+ACTIONS.draftEdit = () => { const a = activeDraft(); nd = { id: a.id, traits: [...a.traits], mode: a.mode || 'all', name: a.name === draftLabel(a) ? '' : a.name }; draftSheet(); };
+ACTIONS.ndTrait = (el) => { const t = el.dataset.t; nd.traits = nd.traits.includes(t) ? nd.traits.filter(x => x !== t) : [...nd.traits, t]; nd.focus = false; draftSheet(); };
+ACTIONS.ndMode = (el) => { nd.mode = el.dataset.m; nd.focus = false; draftSheet(); };
+ACTIONS.ndName = (el) => { nd.name = el.value.trim(); };
+ACTIONS.ndFind = (el) => { nd.q = el.value; nd.focus = true; draftSheet(); };
+ACTIONS.ndSave = () => {
+  const wasRunning = draftRunning || state.draftAuto;
+  draftPause();
+  if (nd.id) { // edited filter: this draft starts over
+    const d = draftDefs().find(x => x.id === nd.id); Object.assign(d, { traits: nd.traits, mode: nd.mode, name: nd.name || draftLabel(nd) });
+    if (simStore.drafts) delete simStore.drafts[d.id];
+    if (workerDraft === d.id) workerDraft = null;
+  } else {
+    const id = 'd' + Date.now().toString(36);
+    draftDefs().push({ id, traits: nd.traits, mode: nd.mode, name: nd.name || draftLabel(nd) });
+    state.activeDraft = id;
+  }
+  nd = null; state.draftAuto = true; persist(); simSaveNow(); closeSheet(); draftStart(); render();
+  if (!wasRunning) toast('Drafting started');
+};
+ACTIONS.draftSwitch = (el) => {
+  if (el.dataset.id === activeDraft().id) return;
+  const wasRunning = draftRunning;
+  draftPause(); state.activeDraft = el.dataset.id; persist();
+  if (wasRunning) draftStart();
+  render();
+};
+ACTIONS.draftDelete = () => {
+  const a = activeDraft(); if (a.id === 'all' || !confirm(`Delete the "${a.name || draftLabel(a)}" draft and its teams?`)) return;
+  const wasRunning = draftRunning; draftPause();
+  state.drafts = draftDefs().filter(d => d.id !== a.id); if (simStore.drafts) delete simStore.drafts[a.id];
+  if (workerDraft === a.id) workerDraft = null;
+  state.activeDraft = 'all'; persist(); simSaveNow(); if (wasRunning) draftStart(); render();
+};
 function draftCountText() {
-  const d = simStore.draftSnap; if (!d) return simStore.draftSaved?.locked?.length ? `${simStore.draftSaved.locked.length} teams drafted (paused)` : 'Not started';
+  const d = DS().snap; if (!d) return DS().saved?.locked?.length ? `${DS().saved.locked.length} teams drafted (paused)` : 'Not started';
   const p = draftRunning ? '' : ' (paused)';
   if (!d.done || d.drafting) return `Drafting team #${d.locked.length + 1} · ${d.remaining} characters left · ${d.fights.toLocaleString()} fights${p}`;
-  return `${d.locked.length} teams · ${d.checks.toLocaleString()} challenge${d.checks === 1 ? "" : "s"}, ${d.changes} change${d.changes === 1 ? '' : 's'} · ${d.fights.toLocaleString()} fights${p}`;
+  return `${d.locked.length} team${d.locked.length === 1 ? '' : 's'} · ${d.checks.toLocaleString()} challenge${d.checks === 1 ? "" : "s"}, ${d.changes} change${d.changes === 1 ? '' : 's'} · ${d.fights.toLocaleString()} fights${p}`;
 }
 // advertised (in-game) power of a lineup, added up
 const gamePower = (ids) => ids.reduce((s, id) => { const c = state.chars.find(x => x.id === id); return s + (c?.power || (c ? strength(c, state.weights) : 0)); }, 0);
@@ -672,26 +762,28 @@ function draftTeamRow(L, i) {
     <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${chars.map(c => `<span class="chip" data-act="char" data-id="${esc(c.id)}" style="display:inline-flex;align-items:center;gap:4px">${avatar(c, 'sm')}${esc(c.name)}</span>`).join('')}</div></div></div>`;
 }
 function draftBody() { return `<div id="draft-cur">${draftCur()}</div><div id="draft-list">${draftList()}</div>`; }
-function draftList() { const locked = simStore.draftSnap?.locked || []; return locked.length ? `<div class="list" style="margin-top:8px">${locked.map(draftTeamRow).join('')}</div>` : ''; }
+function draftList() { const locked = DS().snap?.locked || []; return locked.length ? `<div class="list" style="margin-top:8px">${locked.map(draftTeamRow).join('')}</div>` : ''; }
 function draftCur() {
-  const d = simStore.draftSnap;
+  const d = DS().snap;
   const locked = d?.locked || [];
   if (d?.done && !d.drafting && d.slot != null && locked[d.slot]) return `<p class="small muted" style="margin:8px 0 0">Challenging team #${d.slot + 1}: looking for a better team from the same pool${d.cur && d.cur.ids.join() !== locked[d.slot].ids.join() ? ` (trying ${esc(d.cur.names.join(', '))})` : ''}…</p>`;
   return d && (!d.done || d.drafting) && d.cur ? `<p class="small" style="margin:8px 0 0">Now trying for #${locked.length + 1} (step ${d.step + 1}): ${esc(d.cur.names.join(', '))} <span class="muted">· ${fmt(gamePower(d.cur.ids))}</span></p>` : d && (!d.done || d.drafting) && d.phase === 'starts' ? `<p class="small muted" style="margin:8px 0 0">Picking starting points for #${locked.length + 1}…</p>` : '';
 }
 /* ---- bracket: drafted teams, top seeds get byes, 100 fights a match, a tie goes to one grudge match ---- */
 let bracketPending = false, bracketVersion = 0;
-function bracketRun(fresh, version = simStore.draftSnap?.version) {
-  const L = simStore.draftSnap?.locked || simStore.draftSaved?.locked; if (!L || L.length < 2) return;
-  bracketVersion = version;
+function bracketRun(fresh, version, id = activeDraft().id) {
+  const d = DS(id), L = d.snap?.locked || d.saved?.locked; if (!L || L.length < 2) return;
+  bracketVersion = version ?? d.snap?.version;
   simEnsure(); const inp = simInput();
-  if (fresh || !simStore.bracketSeed) simStore.bracketSeed = (Date.now() % 1e9) | 0;
+  if (fresh || !d.bracketSeed) d.bracketSeed = (Date.now() % 1e9) | 0;
   bracketPending = true;
-  simWorker.postMessage({ cmd: 'bracket', chars: inp.chars, teams: inp.teams, lineups: L.map(x => x.ids), n: 100, seed: simStore.bracketSeed });
+  simWorker.postMessage({ cmd: 'bracket', id, chars: inp.chars, teams: inp.teams, lineups: L.map(x => x.ids), n: 100, seed: d.bracketSeed });
 }
+function refreshBracket() { const c = $('#bracket-card'); if (c && tab === 'sim') { c.innerHTML = bracketCard(); bind(c); } }
 function bracketCard() {
-  const d = simStore.draftSnap, B = simStore.bracket;
+  const d = DS().snap, B = DS().bracket;
   if (!d?.done) return `<h2>Bracket</h2><p class="small muted">When the draft is finished, its teams play a knockout bracket: seeded by draft order, top seeds get byes, each match is 100 fights, and a 50–50 tie goes to one grudge match.</p>`;
+  if ((d.locked?.length || 0) < 2) return `<h2>Bracket</h2><p class="small muted">This draft has only one team, so there's no bracket to play.</p>`;
   if (!B || bracketPending) return `<h2>Bracket</h2><p class="small muted">${bracketPending ? 'Playing the bracket…' : ''}</p>${bracketPending ? '' : '<div class="btns"><button class="btn primary" data-act="bracketRun">Play the bracket</button></div>'}`;
   const pw = (seed) => fmt(gamePower(B.lineups[seed - 1]));
   const names = (seed) => B.lineups[seed - 1].map(id => state.chars.find(c => c.id === id)?.name || id).join(', ');
@@ -709,7 +801,7 @@ function bracketCard() {
   return `<h2>Bracket</h2>
     <p class="small muted">${B.teams} teams, seeded by draft order. ${B.size - B.teams ? `The top ${B.size - B.teams} seed${B.size - B.teams > 1 ? 's get' : ' gets'} a first-round bye. ` : ''}Each match is 100 fights (sides alternate); % is fights won. Scroll sideways.</p>
     <div class="bk">${cols}<div class="bk-col"><div class="bk-h">Champion</div><div class="bk-m">${side(champ, null, true)}</div></div></div>
-    ${simStore.draftSnap?.version && B.version && B.version !== simStore.draftSnap.version ? '<p class="small muted">The draft has changed since this bracket; it replays once the new lineup is drafted.</p>' : ''}
+    ${DS().snap?.version && B.version && B.version !== DS().snap.version ? '<p class="small muted">The draft has changed since this bracket; it replays once the new lineup is drafted.</p>' : ''}
     <p class="small">${champ === 1 ? 'The #1 draft pick won the bracket, so the draft and the knockout agree.' : `Upset: #${champ} won, not the #1 draft pick. Worth a "Play again" to see if it holds.`}</p>
     <div class="btns"><button class="btn" data-act="bracketAgain">Play again (fresh luck)</button></div>`;
 }
@@ -762,7 +854,7 @@ function updateSimLive() {
 }
 function labOptions() {
   const opts = [];
-  (simStore.draftSnap?.locked || simStore.draftSaved?.locked || []).forEach((L, i) => opts.push({ label: `Draft team ${i + 1} (${fmt(gamePower(L.ids))})`, ids: L.ids }));
+  (DS().snap?.locked || DS().saved?.locked || []).forEach((L, i) => opts.push({ label: `Draft team ${i + 1} (${fmt(gamePower(L.ids))})`, ids: L.ids }));
   for (const L of (simStore.snap?.lineups || []).slice(0, 15)) opts.push({ label: `Sim: ${L.label} (${Math.round(L.rating)})`, ids: L.ids });
   for (const r of rankTeams(state)) opts.push({ label: `Team: ${r.team.name} (${r.members.length}/5)`, ids: r.members.map(m => m.id) });
   const sorted = owned().sort((a, b) => strength(b, state.weights) - strength(a, state.weights));
@@ -781,7 +873,7 @@ function labText(r) {
 ACTIONS.evoToggle = (el) => { if (state.evoOpen !== el.open) { state.evoOpen = el.open; _persist(); } };
 ACTIONS.draftStart = () => { state.draftAuto = true; _persist(); draftStart(); render(); };
 ACTIONS.draftPause = () => { state.draftAuto = false; _persist(); draftPause(); render(); };
-ACTIONS.draftRedo = () => { if (!confirm('Throw away the drafted teams and start the draft over?')) return; state.draftAuto = true; _persist(); draftPause(); delete simStore.draftSaved; delete simStore.draftSnap; delete simStore.bracket; simStore.draftSeed = (Date.now() % 1e9) | 0; draftInited = false; simSaveNow(); draftStart(); render(); };
+ACTIONS.draftRedo = () => { if (!confirm('Throw away the drafted teams and start the draft over?')) return; state.draftAuto = true; _persist(); draftPause(); const _d = DS(); delete _d.saved; delete _d.snap; delete _d.bracket; DS().seed = (Date.now() % 1e9) | 0; workerDraft = null; simSaveNow(); draftStart(); render(); };
 ACTIONS.simStart = () => { state.simAuto = true; _persist(); simStart(); render(); };
 ACTIONS.simPause = () => { state.simAuto = false; _persist(); simPause(); render(); };
 ACTIONS.simReset = () => { if (!confirm('Throw away simulation results and start over?')) return; simReset(); render(); };
