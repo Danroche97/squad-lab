@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 108; // bump with sw.js VERSION
+const APP_VERSION = 109; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -548,14 +548,18 @@ function movesHTML(c) {
 ACTIONS.copyExtra = (el) => { const x = state.extras?.[+el.dataset.i]; if (x) copyKitText(x, '(' + x.status + ', id ' + x.id + ')'); };
 ACTIONS.copyMoves = (el) => { const c = state.chars.find(x => x.id === el.dataset.id); if (c?.kit) copyKitText(c); };
 function copyKitText(c, tag = '') {
-  const k = parseKit(c.kit, kitTraits()), plain = (t) => String(t || '').replace(/<\/?[a-z]+[^>]*>/gi, '');
+  const txt = kitPlain(c, tag, c.kit) + (c.empKit ? '\n\n' + kitPlain(c, '(Empowered)', c.empKit) : '');
+  navigator.clipboard?.writeText(txt).then(() => toast('Copied'), () => toast('Copy failed'));
+}
+function kitPlain(c, tag, kit) {
+  const k = parseKit(kit, kitTraits()), plain = (t) => String(t || '').replace(/<\/?[a-z]+[^>]*>/gi, '');
   const txt = [`${c.name}${tag ? ' ' + tag : ''} — moves (${Math.round(k.coverage * 100)}% understood)`].concat(['basic', 'special', 'ultimate', 'passive'].filter(a => k[a]).map(a => {
-    const A = k[a], raw = c.kit[a];
+    const A = k[a], raw = kit[a];
     return `\n## ${ABIL[a]}: ${raw.name}${raw.cost != null && a !== 'basic' && a !== 'passive' ? ` (${raw.cost} energy)` : ''}\n${plain(raw.text)}\n-- Sim does:\n` +
       A.steps.map(st => `${st.ev ? EV(st.ev) : WHEN[st.when] || ''}${condText(st.cond)}${st.ops.map(o => opText(o) + (o.noResist ? ' (cannot be resisted)' : '')).join(', ')}`).join('\n') +
       (A.unread.length ? `\n-- Not understood:\n${A.unread.join('\n')}` : '') + (A.skipped.length ? `\n-- Game-mode only (skipped): ${A.skipped.length}` : '');
   })).join('\n');
-  navigator.clipboard?.writeText(txt).then(() => toast('Copied'), () => toast('Copy failed'));
+  return txt;
 }
 function kitStats() {
   const withKit = owned().filter(c => c.kit); if (!withKit.length) return null;
@@ -606,10 +610,10 @@ let labResult = null;
 
 function simInput() {
   const chars = owned().map(c => ({ id: c.id, name: c.name, strength: strength(c, state.weights), role: c.role || 'Brawler',
-    traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null, stats: c.stats || null, isoClass: c.isoClass || null, abil: c.abilities || null, iso: num(c.iso), red: Math.min(num(c.red), num(c.yellow)) })); // a red star only counts under a yellow one
+    traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null, empKit: c.empKit || null, stats: c.stats || null, isoClass: c.isoClass || null, abil: c.abilities || null, iso: num(c.iso), red: Math.min(num(c.red), num(c.yellow)) })); // a red star only counts under a yellow one
   const teams = allTeams(state).map(t => ({ id: t.id, name: t.name, coreIds: t.coreIds, altIds: t.altIds, synergy: t.synergy ?? 0.3 }));
   // fingerprint of everything a fight depends on: any change (a sync with new stats, power, moves, traits or teams) restarts the sims
-  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength), c.stats || 0, c.isoClass || 0, c.role, c.traits, c.kit ? Object.values(c.kit).map(a => [a.text, a.start, a.cost]) : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
+  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength), c.stats || 0, c.isoClass || 0, c.role, c.traits, c.kit ? Object.values(c.kit).map(a => [a.text, a.start, a.cost]) : 0, c.empKit ? Object.values(c.empKit).map(a => a.text) : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
   let h = 0; for (let i = 0; i < hash.length; i++) h = (h * 31 + hash.charCodeAt(i)) | 0;
   const extras = state.extras || [];
   for (const x of extras) for (const a of Object.values(x.kit || {})) for (let i = 0; i < a.text.length; i++) h = (h * 31 + a.text.charCodeAt(i)) | 0;

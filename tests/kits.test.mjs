@@ -799,3 +799,13 @@ test('synced summons and forms: a summon uses its downloaded kit; gaining Empowe
   assert.ok(L.some(t => /^Doombot uses Bot Blast/.test(t)), L.join(' | '));
   assert.ok(L.some(t => /Thanos transforms/.test(t)) && L.some(t => /^Thanos uses Infinity Blast/.test(t)), L.join(' | '));
 });
+
+test('a character\'s own empoweredAbilityKit takes over when it gains Empowered', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const T = { id: 'T', name: 'Thanos', strength: 1e5, role: 'Brawler', traits: ['Villain'], stats: st(1e6, 10000, 300), kit: { basic: { name: 'Power Punch', text: 'Attack primary target for 10% damage.' }, passive: { name: 'P', text: 'On Turn, become Empowered.' } },
+    empKit: { basic: { name: 'Infinity Blast', text: 'Attack primary target for 900% damage.' } } };
+  const E = { id: 'e', name: 'E', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
+  const log = []; fight([T], [E], rng32(1), new Map(), { log, maxActions: 6 });
+  const L = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  assert.ok(L.some(t => /^Thanos uses Infinity Blast/.test(t)), L.join(' | '));
+});

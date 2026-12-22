@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 108;
+export const ENGINE_VERSION = 109;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -120,6 +120,11 @@ const extraFor = (name) => EXTRA.get(nk(name)) || null;
 const formOf = (name, form, id) => { const b = nk(name); for (const x of EXTRA.values()) { const n = String(x.name || '').toLowerCase() + ' ' + String(x.id || '').toLowerCase(); if (n.includes(form) && nk(x.name).replace(form, '') === b) return x; } for (const x of EXTRA.values()) { const n = (String(x.name) + ' ' + String(x.id)).toLowerCase(); if (n.includes(form) && nk(x.name).includes(b) && !/endgame/.test(n)) return x; }
   for (const x of EXTRA.values()) if (nk(x.name) === b && x.id !== id && x.status !== 'summon') return x; /* a non-playable twin with the same name ("Thanos") */
   return null; };
+function empKitOf(c) {
+  if (!c.empKit) return null;
+  if (c._pek === undefined) c._pek = parseKit(c.empKit, KNOWN.length ? KNOWN : (c.traits || []));
+  return c._pek;
+}
 function kitOf(c) {
   if (!c.kit) return null;
   if (c._pk === undefined) c._pk = parseKit(c.kit, KNOWN.length ? KNOWN : (c.traits || []));
@@ -161,7 +166,7 @@ function mkUnit(c, side, rnd, scale = 1) {
   maxHp = Math.max(1, maxHp);
   return { id: c.id, name: c.name, side, role, maxHp, hp: maxHp, atk: dmg * SIM.kitPct / 100 * form, armor, real: !!st, acc, dmgRed,
     spd, tm: rnd() * SIM.startTM, cdS: 0, cdU: 2, defUp: 0, offUp: 0, taunt: 0, alive: true, syn: [],
-    traits: new Set(c.traits || []), kit: kitOf(c), fx: new Map(), barrier: 0, crit, critMult, dodge, counterChance: 0,
+    traits: new Set(c.traits || []), kit: kitOf(c), empKit: empKitOf(c), fx: new Map(), barrier: 0, crit, critMult, dodge, counterChance: 0,
     abil: c.abil || null, // ability levels (Bleed scales with the level of the ability that applied it)
     iso: c.isoClass?.cls ? { cls: c.isoClass.cls, s: Math.min(15, (c.isoClass.tier || 0) * 5 + (c.isoClass.lvl || 0)) } : null, // ISO-8 class: s = Green 1-5, Blue 6-10, Purple 11-15
     block, blockAmt, en: { special: 0, ultimate: 0 }, focus: st?.focus > 0 ? st.focus * scale : 0, resist: st?.resist > 0 ? st.resist * scale : 0 };
@@ -548,7 +553,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     L && lg('fx', `${nm(t)} resists ${what}`, t.side); return false;
   };
   // Empowered (Thanos): swap to the Empowered form's kit from the next action on, when the sync has it
-  const empower = (t) => { if (t.formed) return; t.formed = true; const x = formOf(t.name, 'empower', t.id), k2 = extraPk(x); if (!k2) return;
+  const empower = (t) => { if (t.formed) return; t.formed = true; const k2 = t.empKit || extraPk(formOf(t.name, 'empower', t.id)); if (!k2) return;
     t.kit = { basic: k2.basic || t.kit.basic, special: k2.special || t.kit.special, ultimate: k2.ultimate || t.kit.ultimate, passive: k2.passive || t.kit.passive };
     for (const k of ['special', 'ultimate']) if (t.kit[k]) t.en[k] = Math.min(t.en[k], t.kit[k].cost);
     for (const key of Object.keys(on)) on[key] = on[key].filter(r => r.u !== t); listen(t);

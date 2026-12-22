@@ -196,9 +196,9 @@ export async function fetchRoster(api) {
   let kitNote = '';
   try {
     const cat = await getAll(api, '/game/v1/characters?abilityKits=full&traitFormat=id&itemFormat=id&lang=en&urls=none&status=playable', 25);
-    const byId = new Map((cat.data || []).map(ch => [ch.id, ch.abilityKit]));
+    const byId = new Map((cat.data || []).map(ch => [ch.id, ch]));
     let n = 0;
-    for (const c of mine) { const k = kitAt(byId.get(c.id), c); if (k) { c.kit = k; n++; } }
+    for (const c of mine) { const ch = byId.get(c.id); const k = kitAt(ch?.abilityKit, c); if (k) { c.kit = k; n++; } const ek = kitAt(ch?.empoweredAbilityKit, c); if (ek && Object.values(ek).some(a => a.text.trim())) c.empKit = ek; /* Empowered Thanos: his other kit, at his ability levels */ }
     kitNote = `${n} move sets`;
   } catch (e) { kitNote = 'moves not loaded (' + e.message + ')'; }
   // summons (Doombots, Ultron's bots…) and other non-playable forms (Empowered Thanos…): names, traits and move sets at max level
