@@ -998,7 +998,7 @@ const splitClauses = (s) => s.split(new RegExp(`;\\s*|,\\s+(?=(?:\\d+% chance to
  */
 // A condition gated on a game mode ("If ..., on CRUCIBLE OFFENSE, ...: ...", "On Spawn, in RAIDS: ...", "...: In RAIDS, while ...")
 const GATE_MODES = 'raids?|crucible(?: offense| defense)?|cosmic crucible|war(?: offense| defense)?|alliance war|arena|battleworld|incursion|scourge|dark dimension|blitz|domination';
-const MODE_GATED = new RegExp(`^[^:]*\\b(?:on|in) (?:${GATE_MODES})\\b[^:]*:|:\\s*(?:on|in) (?:${GATE_MODES})\\b|^on spawn, (?:on|in) (?:${GATE_MODES})\\b`, 'i');
+const MODE_GATED = new RegExp(`^[^:]*\\b(?:on|in) (?:${GATE_MODES})\\b[^:]*:|:\\s*(?:on|in) (?:${GATE_MODES})\\b|^on spawn, (?:on|in) (?:${GATE_MODES})\\b|^(?:while|if|when)\\b[^,]*, (?:on|in) (?:${GATE_MODES})\\b,`, 'i');
 // Lines understood but with no effect in this sim (stats or rules it doesn't model). They count as read.
 const NO_EFFECT = new RegExp([
   "cannot have their (?!speed\\b)[\\w ]+? (?:reduced|increased)", "can only (?:be reduced|have their [\\w ]+? (?:reduced|increased))", "(?:focus|damage|resistance)(?: and [\\w ]+?)? of this character can only be reduced",
@@ -1015,6 +1015,9 @@ function tidy(s) {
     .replace(/(\battack that enemy for \d+% \w+) \+ Steal \d+% Health\.?$/i, '$1')
     .replace(/random positive effect for \d+ turns from this list/i, 'random positive effect from this list')
     .replace(/^During ([A-Z][\w ]+?), /, 'If this character has $1, ')
+    .replace(/(\d+% chance to), ([A-Z])/, (x, a, b) => `${a} ${b.toLowerCase()}`)
+    .replace(/\bapply up to (\d+) additional negative effects to each enemy from this list,.*$/i, 'apply $1 random negative effects to all enemies')
+    .replace(/\.{2,}$/, '.')
     .replace(/^The (?:controlled|tricked) (?:character|enemy) gains \+(\d+)% (?:extra )?Damage/i, 'The controlled enemy gains +$1% Damage')
     .replace(/^Mind Control the enemy with the highest \w+ to attack the primary target\.?$/i, 'Mind Control 1 adjacent enemy to attack the primary target')
     .replace(/^Mind Control all enemies adjacent to the primary target to attack the primary target\.?$/i, 'Mind Control 2 adjacent enemies to attack the primary target')

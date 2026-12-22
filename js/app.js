@@ -4,7 +4,7 @@ import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fi
 import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
 import { startLogin, finishLogin, fetchRoster, redirectUri } from './api.js';
 import { ROLES, fight, rng32, synergyTable, setKnownTraits, fitStats } from './sim.js';
-import { parseKit } from './kits.js';
+import { parseKit, parseAbility } from './kits.js';
 import { scanScreenshot } from './ocr.js';
 import { expandTraits, findTraitIssues, renameTrait, dropTrait } from './traits.js';
 
@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 64; // bump with sw.js VERSION
+const APP_VERSION = 65; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -547,7 +547,7 @@ function kitStats() {
     const k = parseKit(c.kit, T); let miss = 0;
     for (const a of ['basic', 'special', 'ultimate', 'passive']) if (k[a]) { read += k[a].steps.length; total += k[a].steps.length + k[a].unread.length; miss += k[a].unread.length; modeOnly += k[a].skipped?.length || 0; k[a].unread.forEach(l => unread.push(`${c.name} (${a}): ${l}`));
       // a line that only makes sense with the rest of its ability (a list item, "that character", "this Bonus Attack"…): add the whole ability once
-      if (k[a].unread.some(l => l.length < 45 || /^[a-z]/.test(l) || /\b(?:that character|this bonus attack|the tricked|the controlled|again|instead|the above)\b/i.test(l))) unread.push(`${c.name} (${a}) FULL TEXT: ${String(c.kit[a]?.text || '').replace(/<[^>]+>/g, '').replace(/\s*\n+\s*/g, ' / ')}`); }
+      if (k[a].unread.some(l => l.length < 45 || /^[a-z]/.test(l) || !parseAbility(l, T, a).unread.length || /\b(?:that character|this bonus attack|the tricked|the controlled|again|instead|the above)\b/i.test(l))) unread.push(`${c.name} (${a}) FULL TEXT: ${String(c.kit[a]?.text || '').replace(/<[^>]+>/g, '').replace(/\s*\n+\s*/g, ' / ')}`); }
     if (miss) need.push({ c, pw, miss });
   }
   return { n: withKit.length, of: owned().length, coverage: total ? read / total : 0, unread, need, modeOnly };
