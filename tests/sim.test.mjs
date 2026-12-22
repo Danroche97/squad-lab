@@ -170,3 +170,10 @@ test('Draft max teams: stops at N, keeps the teams when N is raised, drops extra
   D.setMax(1); assert.equal(D.locked.length, 1);
   const R = new Draft({ chars, teams: [], seed: 4, saved: D.save(), maxTeams: 1 }); assert.equal(R.locked.length, 1);
 });
+
+test('release versions agree: app, service worker cache and draft engine', async () => {
+  const fs = await import('node:fs'); const { ENGINE_VERSION } = await import('../js/sim.js');
+  const app = +fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8').match(/APP_VERSION = (\d+)/)[1];
+  const sw = +fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8').match(/squad-lab-v(\d+)/)[1];
+  assert.equal(ENGINE_VERSION, app, 'bump ENGINE_VERSION in sim.js with APP_VERSION'); assert.equal(sw, app);
+});

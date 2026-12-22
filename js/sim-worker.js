@@ -1,6 +1,7 @@
 // Background simulation worker. Runs only while the app is open; the app
 // saves progress so it picks up where it left off next time.
-import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, fitStats, proven, lastFight } from './sim.js';
+import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, fitStats, proven, lastFight, ENGINE_VERSION } from './sim.js';
+postMessage({ type: 'hello', v: ENGINE_VERSION });
 
 let D = null, Did = null, drun = false, dtimer = null, dlast = 0;
 let T = null, running = false, delay = 15, batch = 150, timer = null, last = 0, lastFights = 0, rate = 0;

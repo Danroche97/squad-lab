@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 80; // bump with sw.js VERSION
+const APP_VERSION = 81; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -602,17 +602,19 @@ function simEnsure() {
   const stale = simStore.hash !== undefined && simStore.hash !== inp.hash;
   if (stale) { simStore = {}; toast('Roster changed: the draft starts over with the new data'); }
   simStore.hash = inp.hash;
-  simWorker = new Worker(new URL('./sim-worker.js', import.meta.url), { type: 'module' }); workerDraft = null; draftRunning = false;
+  simWorker = new Worker(new URL(`./sim-worker.js?v=${APP_VERSION}`, import.meta.url), { type: 'module' }); workerDraft = null; draftRunning = false;
   simWorker.onerror = (e) => { if (draftRunning) draftFail(`Worker error: ${e.message || 'unknown'}${e.lineno ? ` (${(e.filename || '').split('/').pop()}:${e.lineno})` : ''}`); };
   simWorker.onmessage = (e) => {
     const m = e.data;
-    if (m.type === 'progress') { simStore.snap = m.snap; simRate = m.rate; if (tab === 'sim') updateSimLive(); }
+    if (m.type === 'hello') { if (m.v !== APP_VERSION) draftFail(`The app is only part-way through updating: the screen is v${APP_VERSION} but the draft engine is v${m.v}, so new draft settings won't work yet. Close Squad Lab completely (swipe it away), wait a minute, and reopen it.`); }
+    else if (m.type === 'progress') { simStore.snap = m.snap; simRate = m.rate; if (tab === 'sim') updateSimLive(); }
     else if (m.type === 'saved') { simStore.saved = m.data; simSaveNow(); }
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
     else if (m.type === 'draftError') { draftFail(`Error: ${m.message}\nFight: ${m.fight}\nStep: ${m.status}\n${m.stack}`); }
     else if (m.type === 'draft') {
       draftLastMsg = Date.now(); if (draftProblem?.stuck) draftProblem = null;
       const d = DS(m.id), shown = m.id === activeDraft().id; d.snap = m.snap;
+      { const lim = draftDefs().find(x => x.id === m.id)?.maxTeams || 0; if (lim && m.snap.locked.length > lim && workerDraft === m.id && Date.now() - (draftMaxSent[m.id] || 0) > 3000) { draftMaxSent[m.id] = Date.now(); simWorker.postMessage({ cmd: 'draftMax', id: m.id, n: lim }); } } // the engine missed the Max teams setting: send it again
       { const now = Date.now(); if (draftPace.id === m.id && draftPace.t && now > draftPace.t && m.snap.fights >= draftPace.f) { const r = (m.snap.fights - draftPace.f) / ((now - draftPace.t) / 1000); draftPace.rate = draftPace.rate ? draftPace.rate * 0.7 + r * 0.3 : r; } Object.assign(draftPace, { id: m.id, t: now, f: m.snap.fights }); }
       if (m.snap.done && !m.snap.drafting && m.snap.version && d.bracket?.version !== m.snap.version && !bracketPending) { bracketRun(true, m.snap.version, m.id); if (shown) refreshBracket(); }
       if (tab === 'sim' && shown) updateDraftLive();
@@ -729,6 +731,7 @@ function draftPicker() {
     <div style="display:flex;align-items:center;gap:8px;margin:6px 0"><label class="small muted" for="draftMaxSel">Max teams</label><select id="draftMaxSel" data-act="draftMax" data-on="change" style="width:auto"><option value="0">All possible</option>${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(n => `<option value="${n}" ${act.maxTeams === n ? 'selected' : ''}>Best ${n}</option>`).join('')}</select></div>
     ${act.traits?.length || act.minIso || act.minRed ? `<p class="small muted" style="margin:4px 0 8px">Only characters with ${[act.traits?.length ? `${act.mode === 'any' ? 'any' : 'all'} of: <b style="color:var(--text)">${esc(act.traits.join(', '))}</b>` : '', act.minRed ? `<b style="color:var(--text)">${act.minRed}+ red stars</b> (each backed by a yellow star)` : '', act.minIso ? `ISO-8 at <b style="color:var(--text)">${isoName(act.minIso)}</b> or higher` : ''].filter(Boolean).join(', and ')} · <a href="#" data-act="draftEdit" onclick="return false">edit filter</a> · <a href="#" data-act="draftDelete" onclick="return false">delete this draft</a></p>` : ''}`;
 }
+const draftMaxSent = {};
 let nd = null; // the draft being created or edited
 function draftTraitCounts() {
   const m = new Map(); for (const c of simInput().chars) for (const t of c.traits || []) m.set(t, (m.get(t) || 0) + 1);
