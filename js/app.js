@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 92; // bump with sw.js VERSION
+const APP_VERSION = 93; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -388,7 +388,7 @@ ACTIONS.copyConnect = async () => {
 ACTIONS.login = async () => { try { await startLogin(state.api); } catch (e) { toast(e.message); } };
 let syncing = false;
 // what a sync can change on a character, to count how many actually changed
-const syncPrint = (c) => JSON.stringify([c.owned, c.level, c.gear, c.yellow, c.red, c.iso, c.power, c.abilities, c.stats || 0, c.traits, c.role, c.kit ? Object.values(c.kit).map(a => a.text) : 0]);
+const syncPrint = (c) => JSON.stringify([c.owned, c.level, c.gear, c.yellow, c.red, c.iso, c.power, c.abilities, c.stats || 0, c.isoClass || 0, c.traits, c.role, c.kit ? Object.values(c.kit).map(a => a.text) : 0]);
 ACTIONS.sync = async () => {
   if (syncing) return;
   syncing = true; render();
@@ -588,10 +588,10 @@ let labResult = null;
 
 function simInput() {
   const chars = owned().map(c => ({ id: c.id, name: c.name, strength: strength(c, state.weights), role: c.role || 'Brawler',
-    traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null, stats: c.stats || null, iso: num(c.iso), red: Math.min(num(c.red), num(c.yellow)) })); // a red star only counts under a yellow one
+    traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null, stats: c.stats || null, isoClass: c.isoClass || null, iso: num(c.iso), red: Math.min(num(c.red), num(c.yellow)) })); // a red star only counts under a yellow one
   const teams = allTeams(state).map(t => ({ id: t.id, name: t.name, coreIds: t.coreIds, altIds: t.altIds, synergy: t.synergy ?? 0.3 }));
   // fingerprint of everything a fight depends on: any change (a sync with new stats, power, moves, traits or teams) restarts the sims
-  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength), c.stats || 0, c.role, c.traits, c.kit ? Object.values(c.kit).map(a => [a.text, a.start, a.cost]) : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
+  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength), c.stats || 0, c.isoClass || 0, c.role, c.traits, c.kit ? Object.values(c.kit).map(a => [a.text, a.start, a.cost]) : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
   let h = 0; for (let i = 0; i < hash.length; i++) h = (h * 31 + hash.charCodeAt(i)) | 0;
   return { chars, teams, hash: h };
 }

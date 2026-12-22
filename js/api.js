@@ -108,6 +108,13 @@ export function isoFromApi(v) {
   const lvl = v.active ? Number(v[v.active]) || 0 : 0;
   return Math.min(15, (MATRIX[v.matrix] ?? 0) + Math.min(5, lvl));
 }
+// The active ISO-8 class and its level within the matrix tier: { cls: 'striker', tier: 0 green / 1 blue / 2 purple, lvl: 1-5 }
+const CLASSES = ['striker', 'skirmisher', 'raider', 'healer', 'fortifier'];
+export function isoClassFromApi(v) {
+  if (!v || typeof v !== 'object' || !CLASSES.includes(String(v.active || '').toLowerCase())) return null;
+  const cls = String(v.active).toLowerCase(), lvl = Math.min(5, Number(v[v.active]) || 0);
+  return lvl > 0 ? { cls, tier: MATRIX[v.matrix] != null ? MATRIX[v.matrix] / 5 : 0, lvl } : null;
+}
 const ROLES = ['Brawler', 'Blaster', 'Protector', 'Support', 'Controller'];
 
 // Turn /player/v1/roster?charInfo=full (schema CharacterInstance, see
@@ -141,7 +148,7 @@ export function mapOfficialRoster(json, nameLookup = {}, traitLookup = {}, portr
       owned: o.level != null, level: o.level, gearTier: o.gearTier,
       activeYellow: o.activeYellow, activeRed: Math.min(7, o.activeRed ?? 0), // 8+ are diamonds
       basic: o.basic, special: o.special, ultimate: o.ultimate, passive: o.passive,
-      power: o.power, iso8: isoFromApi(o.iso8), stats: parseStats(o.stats),
+      power: o.power, iso8: isoFromApi(o.iso8), isoClass: isoClassFromApi(o.iso8), stats: parseStats(o.stats),
       portrait: expandUrl(info.portrait, bases) || portraitLookup[o.id] || '',
     };
     const role = traits.find(t => ROLES.includes(t)); if (role) out.role = role;

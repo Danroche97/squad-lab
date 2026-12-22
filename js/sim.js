@@ -24,7 +24,7 @@ import { parseKit, isPositive, isClearablePos, SPECIAL_FX } from './kits.js';
 const CA_OPS = new Set(['apply', 'clear', 'flip', 'flipFx', 'clearFx', 'tm', 'energy', 'heal', 'barrier', 'clearBarrier', 'steal', 'move', 'randFx']);
 // effects that cancel each other when applied
 const OPPOSITE_FX = { 'Offense Up': 'Offense Down', 'Offense Down': 'Offense Up', 'Defense Up': 'Defense Down', 'Defense Down': 'Defense Up', 'Minor Offense Up': 'Minor Offense Down', 'Minor Offense Down': 'Minor Offense Up', 'Minor Defense Up': 'Minor Defense Down', 'Minor Defense Down': 'Minor Defense Up', 'Speed Up': 'Slow', Slow: 'Speed Up' };
-const TIMED_FX = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Vulnerable', 'Immunity', 'Silence', 'Exposed', 'Trauma'];
+const TIMED_FX = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Immunity', 'Silence', 'Exposed', 'Trauma', 'Minor Defense Up', 'Minor Defense Down', 'Minor Offense Up', 'Minor Offense Down']; // Vulnerable is a stack count that never expires on its own
 
 const RAND_POS = ['Offense Up', 'Defense Up', 'Speed Up', 'Regeneration', 'Deflect', 'Evade', 'Counter', 'Immunity'];
 const RAND_NEG = ['Offense Down', 'Defense Down', 'Slow', 'Bleed', 'Blind', 'Heal Block', 'Ability Block', 'Vulnerable', 'Disrupted'];
@@ -51,7 +51,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 92;
+export const ENGINE_VERSION = 93;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -137,6 +137,7 @@ function mkUnit(c, side, rnd, scale = 1) {
   return { id: c.id, name: c.name, side, role, maxHp, hp: maxHp, atk: dmg * SIM.kitPct / 100 * form, armor, real: !!st, acc, dmgRed,
     spd, tm: rnd() * SIM.startTM, cdS: 0, cdU: 2, defUp: 0, offUp: 0, taunt: 0, alive: true, syn: [],
     traits: new Set(c.traits || []), kit: kitOf(c), fx: new Map(), barrier: 0, crit, critMult, dodge, counterChance: 0,
+    iso: c.isoClass?.cls ? { cls: c.isoClass.cls, s: Math.min(15, (c.isoClass.tier || 0) * 5 + (c.isoClass.lvl || 0)) } : null, // ISO-8 class: s = Green 1-5, Blue 6-10, Purple 11-15
     block, blockAmt, en: { special: 0, ultimate: 0 }, focus: st?.focus > 0 ? st.focus * scale : 0, resist: st?.resist > 0 ? st.resist * scale : 0 };
 }
 const has = (u, e) => (u.fx.get(e) || 0) > 0;
@@ -286,17 +287,18 @@ export function fight(A, B, rnd, syn, opts = {}) {
     // armor is reduced ("shredded") by the piercing damage, piercing itself ignores armor; Defense Up/Down apply last.
     // Up and Down of the same kind cancel out (+50% and −50% are added, not multiplied).
     const crit = !blocked && (!!mod?.alwaysCrit || rnd() < u.crit + critAdd);
-    const O = 1 + (has(u, 'Offense Up') ? SIM.fxOffUp : 0) - (has(u, 'Offense Down') ? SIM.fxOffDown : 0) + (u.offUp ? SIM.offUp : 0);
+    const O = 1 + (has(u, 'Offense Up') ? SIM.fxOffUp : 0) - (has(u, 'Offense Down') ? SIM.fxOffDown : 0) + (has(u, 'Minor Offense Up') ? SIM.fxOffUp / 2 : 0) - (has(u, 'Minor Offense Down') ? SIM.fxOffDown / 2 : 0) + (u.offUp ? SIM.offUp : 0);
     const F = u.atk * (u.kit ? 1 : amp(u)) * Math.max(0.1, 1 + dmgAdd) * (1 - SIM.spread / 2 + SIM.spread * rnd()) * (crit ? u.critMult + critDmg : 1) * (blocked ? Math.max(0, 1 - Math.min(0.9, blockAmt)) : 1) * Math.max(0, O);
     const pM = pierce === true ? mult : typeof pierce === 'number' ? pierce : 0, dM = pierce === true ? 0 : mult;
     const N = F * dM, P = F * pM, arm = (t.armor || 0) * Math.max(0, 1 + statAura(t, 'armor'));
     let d = (N > 0 ? Math.max(N - Math.max(arm - P, 0), Math.min(N, SIM.minDmg)) : 0) + P + flat;
-    const D = 1 + (has(t, 'Defense Down') ? SIM.fxDefDown : 0) - (has(t, 'Defense Up') && !mod?.ignoreDefUp && !ignDU ? SIM.fxDefUp : 0) - (t.defUp ? SIM.defUp : 0) + (has(t, 'Vulnerable') ? SIM.fxVuln : 0);
+    const D = 1 + (has(t, 'Defense Down') ? SIM.fxDefDown : 0) - (has(t, 'Defense Up') && !mod?.ignoreDefUp && !ignDU ? SIM.fxDefUp : 0) + (has(t, 'Minor Defense Down') ? SIM.fxDefDown / 2 : 0) - (has(t, 'Minor Defense Up') ? SIM.fxDefUp / 2 : 0) - (t.defUp ? SIM.defUp : 0) + (has(t, 'Vulnerable') ? SIM.fxVuln : 0);
     d *= Math.max(0, D) * (1 - (t.dmgRed || 0));
     const bar0 = t.barrier;
     if (t.barrier > 0) { const a = Math.min(t.barrier, d); t.barrier -= a; d -= a; if (a > 0 && depth === 0) on.barrierHit && emit('barrierHit', { subject: t, source: u }); }
     const before = t.hp / t.maxHp;
     t.hp -= d; lastDmg = d;
+    if (isoAct && isoAct.u === u && depth === 0) { isoAct.hit.add(t); if (crit) isoAct.crits.add(t); }
     L && lg('hit', `${nm(u)} hits ${nm(t)} for ${big(d)}${pM && dM ? ' (split piercing)' : pM ? ' (piercing)' : ''}${crit ? ' (crit)' : ''}${blocked ? (deflect ? ' (Deflect: blocked)' : ' (blocked)') : ''}${bar0 > t.barrier ? `, barrier soaks ${big(bar0 - t.barrier)}` : ''} → ${pc(t)}`, u.side);
     if (drainF > 0 && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + d * drainF);
     if (t.hp <= 0) {
@@ -311,6 +313,34 @@ export function fight(A, B, rnd, syn, opts = {}) {
     }
     return crit;
   };
+  // ISO-8 classes: their stat bonuses are already in the synced stats; these are the triggered parts
+  let isoAct = null; // { u, primary, hit, crits, assisted } while u uses an active ability
+  const isoS = (u) => u.iso?.s || 0;
+  const isoAdd = (t, e, n) => { if (!t.alive) return; const f = fxSrc; fxSrc = null; addFx(t, e, n); fxSrc = f; }; // ISO-8 effects skip the Focus vs Resistance roll
+  const isoBarrier = (t, amt) => { t.barrier = Math.min(Math.max(t.barrier, t.maxHp * SIM.barrierCap), t.barrier + amt); };
+  // Skirmisher (its primary hit, assists, counters): a target already Vulnerable loses 1 positive effect (Green 3), 2 (Green 5), or has 2 flipped (Blue 3+); then +1 Vulnerable (2 from Blue 3)
+  const isoSkirm = (u, t) => {
+    const s = isoS(u); if (!t.alive) return;
+    if (has(t, 'Vulnerable') && s >= 3 && !has(t, 'Safeguard')) {
+      let k = s >= 5 ? 2 : 1; const flip = s >= 8;
+      for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e) || (flip && !FLIP_FX[e])) continue; const c = t.fx.get(e); t.fx.delete(e); k--;
+        L && lg('fx', `${nm(u)}'s ISO-8 ${flip ? 'flips' : 'clears'} ${nm(t)}'s ${e}`, u.side); if (flip) isoAdd(t, FLIP_FX[e], c); }
+    }
+    isoAdd(t, 'Vulnerable', s >= 8 ? 2 : 1);
+  };
+  // Striker: after its turn's attacks and assists, a Vulnerable primary target takes an ISO bonus attack (its counter/assist hit: 50% at Green 1 up to 100% at Green 5)
+  // and loses 1 Vulnerable; with 2+ Vulnerable from Blue 3 it first takes 5/10/15/20% of the Striker's Max Health ignoring armor and barrier (Blue 5+: half of it heals the Striker)
+  const isoStrike = (u, t) => {
+    const s = isoS(u); if (!t?.alive || !has(t, 'Vulnerable') || !u.alive) return;
+    if (t.fx.get('Vulnerable') >= 2 && s >= 8) {
+      const p = s >= 13 ? 0.2 : s >= 10 ? 0.15 : s >= 9 ? 0.1 : 0.05, d = u.maxHp * p; t.hp -= d;
+      L && lg('hit', `${nm(u)}'s ISO-8 hits ${nm(t)} for ${big(d)} (${Math.round(p * 100)}% of Max Health, ignores armor and barrier) → ${pc(t)}`, u.side);
+      if (s >= 10 && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + d / 2);
+      if (t.hp <= 0) { fall(t, u); if (!t.alive) return; }
+    }
+    take(t, 'Vulnerable');
+    basic(u, t, true, 'makes an ISO-8 bonus attack on', SIM.counterMult * (s >= 5 ? 1 : 0.5 + 0.125 * (s - 1)));
+  };
   // a character's basic attack (used for counters and assists)
   // counterattacks hit for about 60% of the basic attack (community-measured); assists hit in full
   const basic = (u, t, canCounter = true, why = null, scale = 1) => {
@@ -324,6 +354,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
       const ab = u.caAb || (u.caAb = { ...u.kit.basic, steps: u.kit.basic.steps.filter(x => x.when === 'use').map(x => ({ ...x, ops: x.ops.filter(o => CA_OPS.has(o.op)) })).filter(x => x.ops.length) });
       if (ab.steps.length && depth < 3) { depth++; try { runSteps(u, ab, 'use', t); } finally { depth--; } }
     }
+    if (why && u.iso?.cls === 'skirmisher' && !/ISO-8/.test(why)) isoSkirm(u, t);
+    if (why && isoAct && /assists/.test(why)) isoAct.assisted = true;
     if (flipN && t.alive && !has(t, 'Safeguard')) { fxSrc = u; let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e) || !FLIP_FX[e]) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
     if (L) lv--;
     on.counterAssist && emit('counterAssist', { subject: u, source: t });
@@ -732,6 +764,19 @@ export function fight(A, B, rnd, syn, opts = {}) {
     u.turns = (u.turns || 0) + 1;
     // start of turn: every ability that isn't full gains 1 energy (no overfilling); a Stunned turn never gets here, so it gains none
     for (const k of ['special', 'ultimate']) if (K[k]) u.en[k] = Math.min(K[k].cost, u.en[k] + 1);
+    if (u.iso) {
+      const s = isoS(u);
+      if (u.iso.cls === 'healer') { // heals the lowest-health ally each turn (1% per Green level, up to 5%), plus Regeneration from Blue 3
+        const w = alive(u.side).reduce((a, b) => (b.hp / b.maxHp < a.hp / a.maxHp ? b : a));
+        if (!has(w, 'Heal Block')) w.hp = Math.min(w.maxHp, w.hp + w.maxHp * 0.01 * Math.min(5, s));
+        if (s >= 8) isoAdd(w, 'Regeneration', 1);
+        L && lg('fx', `${nm(u)}'s ISO-8 heals ${nm(w)} → ${pc(w)}`, u.side);
+      } else if (u.iso.cls === 'fortifier') { // Barrier each turn (up to 7% of Max Health at Green 5), Minor Defense Up from Blue 3, sheds Vulnerable on Purple
+        isoBarrier(u, u.maxHp * 0.07 * Math.min(1, s / 5));
+        if (s >= 8) isoAdd(u, 'Minor Defense Up', 1);
+        if (s >= 11 && has(u, 'Vulnerable')) u.fx.delete('Vulnerable');
+      }
+    }
     if (K.passive) runSteps(u, K.passive, 'turnStart', null);
     if (!u.alive || !alive(1 - u.side).length) return;
     const primary = pickTarget(u, alive(1 - u.side));
@@ -747,12 +792,26 @@ export function fight(A, B, rnd, syn, opts = {}) {
       else if (K.special && u.en.special >= K.special.cost && !idle('special')) ab = 'special';
     }
     if (L) { lg('use', `${nm(u)} uses ${K[ab].name || ab} (${ab}) on ${nm(primary)}`, u.side, { ab }); lv++; }
+    isoAct = u.iso ? { u, primary, hit: new Set(), crits: new Set(), assisted: false } : null;
     useGave = new Set(); runSteps(u, K[ab], 'use', primary); useGave = null;
+    const ia = isoAct; isoAct = null;
+    if (ia) {
+      const s = isoS(u);
+      if (u.iso.cls === 'raider') { // every enemy crit by an active ability gets Vulnerable; from Blue 3, 20% (30% from Purple 3) per enemy hit for a 30% piercing bonus strike
+        for (const t of ia.crits) if (t.side !== u.side) isoAdd(t, 'Vulnerable', 1);
+        if (s >= 8) for (const t of ia.hit) if (t.side !== u.side && t.alive && u.alive && rnd() < (s >= 13 ? 0.3 : 0.2)) { L && lg('act', `${nm(u)}'s ISO-8 bonus strike`, u.side); hit(u, t, 0.3, true, true); }
+      } else if (u.iso.cls === 'skirmisher' && ia.hit.has(primary)) isoSkirm(u, primary);
+      else if (u.iso.cls === 'healer') {
+        if (s >= 8 && [...ia.hit].some(t => t.side !== u.side && has(t, 'Vulnerable'))) { const b = alive(u.side).filter(a => has(a, 'Bleed')).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0]; if (b) { take(b, 'Bleed'); L && lg('fx', `${nm(u)}'s ISO-8 removes a Bleed from ${nm(b)}`, u.side); } }
+        if (s >= 11 && ab === 'ultimate') for (const a of alive(u.side)) a.fx.delete('Vulnerable');
+      }
+    }
     if (L) lv--;
     if (ab === 'basic') on.allyBasic && emit('allyBasic', { subject: u });
     if (ab === 'ultimate') on.ultUsed && emit('ultUsed', { subject: u });
     for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && has(a, 'Assist Now') && primary?.alive) { take(a, 'Assist Now'); basic(a, primary, true, 'assists (Assist Now) against', SIM.counterMult); }
     for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && a.assistCh && primary?.alive && anyTr(u, a.assistCh.traits) && rnd() < a.assistCh.pct / 100) basic(a, primary, true, 'assists against', SIM.counterMult);
+    if (ia && u.iso.cls === 'striker' && (ia.hit.has(primary) || ia.assisted)) isoStrike(u, primary);
     if (ab !== 'basic') u.en[ab] = 0; // using an ability spends all its energy
     tickDown(u, held);
   };
@@ -801,6 +860,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     u.en.special = u.kit.special?.start ?? 0; u.en.ultimate = u.kit.ultimate?.start ?? 0;
     if (u.kit.passive) runSteps(u, u.kit.passive, 'battleStart', null);
   }
+  for (const u of units) if (u.iso?.cls === 'fortifier') isoBarrier(u, u.maxHp * Math.min(0.15, 0.03 * isoS(u))); // Fortifier: Barrier on spawn
 
   let actions = 0;
   while (actions < SIM.maxActions) {

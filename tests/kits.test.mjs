@@ -668,3 +668,25 @@ test('chains hop slot by slot from the last enemy hit, never repeat (Rebound can
   const rb = parseAbility('Attack primary target for 240% damage + Rebound Chain to 2 adjacent targets for 240% damage.', [], 'special');
   assert.ok(rb.steps.flatMap(x => x.ops).find(o => o.to === 'chain').rebound);
 });
+
+test('ISO-8: Skirmisher assist sets up a Striker bonus attack; Raider crits apply Vulnerable; Fortifier spawns with Barrier', () => {
+  const st = (hp, dmg, spd, crit = 0) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: crit, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const mk = (id, s, iso, extra = '') => ({ id, name: id, strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: s, isoClass: iso, kit: { basic: { name: 'B', text: 'Attack primary target for 100% damage.' + extra } } });
+  const run = (A, B) => { const log = []; fight(A, B, rng32(4), new Map(), { log, maxActions: 1 }); return log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')); };
+  // Striker calls a Skirmisher assist: the assist leaves 2 Vulnerable (Blue 3), the Striker's Blue 5 proc hits for 15% of its Max Health and the bonus attack eats 1
+  const T = run([mk('S', st(1e5, 100, 300), { cls: 'striker', tier: 1, lvl: 5 }, '\nCall a random ally to assist.'), mk('K', st(1e5, 100, 1), { cls: 'skirmisher', tier: 1, lvl: 3 })], [mk('E', st(1e7, 1, 2))]);
+  const i = T.findIndex(t => /^S uses/.test(t));
+  const turn = T.slice(i, T.findIndex((t, n) => n > i && /^[A-Z]$/.test(t)));
+  assert.ok(turn.some(t => /^E gains Vulnerable ×2/.test(t)), turn.join(' | '));
+  assert.ok(turn.some(t => /^S's ISO-8 hits E for 15,000 \(15% of Max Health/.test(t)), turn.join(' | '));
+  assert.ok(turn.some(t => /^S makes an ISO-8 bonus attack on E/.test(t)), turn.join(' | '));
+  // no ISO class: none of that
+  const N = run([mk('S', st(1e5, 100, 300), null, '\nCall a random ally to assist.'), mk('K', st(1e5, 100, 1), null)], [mk('E', st(1e7, 1, 2))]);
+  assert.ok(!N.some(t => /ISO-8|Vulnerable/.test(t)));
+  // Raider: a crit leaves Vulnerable
+  const R = run([mk('R', st(1e5, 100, 300, 100), { cls: 'raider', tier: 0, lvl: 1 })], [mk('E', st(1e7, 1, 2))]);
+  assert.ok(R.some(t => /^E gains Vulnerable/.test(t)), R.join(' | '));
+  // Fortifier: Barrier before anyone acts
+  const log = []; fight([mk('F', st(1e5, 100, 1), { cls: 'fortifier', tier: 0, lvl: 5 })], [mk('E', st(1e7, 1, 300))], rng32(4), new Map(), { log, maxActions: 1 });
+  const ft = log.find(e => e.k === 'turn' && /F/.test(e.t)); assert.ok(ft.bar, JSON.stringify(ft));
+});
