@@ -51,7 +51,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 87;
+export const ENGINE_VERSION = 88;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -64,7 +64,7 @@ export const SIM = {
   reviveHp: 0.3, /* Revive Once / revive chance with no % stated: 30% health */
   summonHp: 0.3, summonAtk: 0.25, // summons: share of the summoner's health and damage
   // effects (MSF-like values) used by real kits
-  fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.5, fxBleed: 0.5, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.1, // Speed Up/Slow ±50%; Bleed = 50% of the applier's Damage per stack (ignores armor; exact % unconfirmed); Regeneration = 10% of the applier's Max Health per stack; Vulnerable +10% damage taken
+  fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.5, fxBleed: 0.5, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.1, barrierCap: 0.3, /* Barrier tops out at 30% of the holder's Max Health */ // Speed Up/Slow ±50%; Bleed = 50% of the applier's Damage per stack (ignores armor; exact % unconfirmed); Regeneration = 10% of the applier's Max Health per stack; Vulnerable +10% damage taken
   kitPct: 300,         // a 300% attack hits as hard as a generic basic
   minDmg: 1,           // armor is subtracted per hit; a hit it swallows still does this much (flat damage)
   formReal: 0,         // no "form" roll for synced characters: MSF damage has no variance (spread 0 too)
@@ -375,7 +375,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   // "Loki Mirror Image" in an ability means the Mirror Images Loki summons
   const nameIs = (x, nm) => x.name.toLowerCase().includes(nm.replace(/\s*\(.*\)$/, '').replace(/^loki (mirror images?)$/i, '$1').replace(/images$/i, 'image').toLowerCase());
   const negN = (x) => x ? [...x.fx.keys()].filter(e => !isPositive(e)).length : 0;
-  const posN = (x) => x ? [...x.fx.keys()].filter(e => isPositive(e)).length + (x.barrier > 0 ? 1 : 0) : 0;
+  const posN = (x) => x ? [...x.fx.keys()].filter(e => isPositive(e)).length : 0; /* Barrier isn't a positive effect */
   const condOK = (c, u, primary, ev) => {
     if (!c) return 1;
     const { allies, foes } = sideOf(u);
@@ -546,7 +546,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
           if (useGave && t.side === u.side && isPositive(o.effect)) { const key = t.id + '|' + o.effect; if (useGave.has(key)) continue; useGave.add(key); } // "to self" then "to all allies" in one ability: once each
           addFx(t, o.effect, k, o.per ? 0 : o.max || 0); } } break;
         case 'heal': for (const t of R()) if (t.alive && !has(t, 'Heal Block')) t.hp = Math.min(t.maxHp, t.hp + (o.src === 'self' ? u.maxHp : t.maxHp) * (o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0)) / 100 * (o.perRemoved ? ev?.n || 1 : 1) + (o.perCleared && t === u ? u.maxHp * o.perCleared / 100 * (st.cleared || 0) : 0)) * (o.perFlipped ? (st.cleared || 0) + (st.flipped || 0) : 1); break;
-        case 'barrier': for (const t of R()) if (t.alive) t.barrier = Math.min(t.maxHp, t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
+        case 'barrier': for (const t of R()) if (t.alive) t.barrier = Math.min(Math.max(t.barrier, t.maxHp * SIM.barrierCap), t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
         case 'tm': { const p = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0); for (const t of R()) { if (p > 0 && auras.some(a => a.noTmUp && a.owner.alive && a.owner.side !== t.side)) continue; if (p < 0 && auras.some(a => a.noTmDown && a.owner.alive && a.owner.side === t.side && !(a.untilTurn && a.owner.turns))) continue; if (p < 0 && !lands(u, t, 'the Speed Bar reduction')) continue; t.tm = Math.max(0, Math.min(1000, t.tm + p * 10)); } } break;
         case 'energy': { const k = o.n * (o.per ? perN(o.per, u, primary) : 1); for (const t of R()) if (t.kit && (!o.roles || o.roles.includes(t.role)) && (!o.hasAll || o.hasAll.every(e => has(t, e)))) { const cap = (w) => t.kit[w]?.cost ?? 0;
             if (o.which || k < 0) for (const w of o.which ? [o.which] : ['special', 'ultimate']) t.en[w] = Math.max(0, Math.min(cap(w), t.en[w] + k)); /* named ability (or energy loss) */
@@ -563,7 +563,6 @@ export function fight(A, B, rnd, syn, opts = {}) {
         case 'clear': for (const t of R()) {
           if (has(t, o.kind === 'pos' ? 'Safeguard' : 'Trauma')) continue;
           let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (SPECIAL_FX.has(e)) continue; if (isPositive(e) === (o.kind === 'pos')) { if (o.kind === 'pos' && !lands(u, t, `the clear of ${e}`)) { k--; continue; } t.fx.delete(e); lost(t, e, st); k--; } }
-          if (o.kind === 'pos' && o.n >= 99) t.barrier = 0;
           if (t === u && o.kind !== 'pos') st.cleared = (st.cleared || 0) + o.n - k;
           if (o.kind !== 'pos' && o.n - k > 0) on.cleansed && emit('cleansed', { subject: t, n: Math.min(o.n, 99) - Math.max(k, 0) });
         } break;

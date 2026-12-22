@@ -620,3 +620,14 @@ test('Revive Once: back at 30%, buffs and debuffs wiped but Charged kept; a "can
   const T2 = run('Attack primary target for 300% damage.\nCharacters killed by this attack cannot be revived.').map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
   assert.ok(T2.some(t => /^B is defeated/.test(t)) && !T2.some(t => /Revive Once\)/.test(t)), T2.join(' | '));
 });
+
+test('Barrier tops out at 30% of the holder\'s Max Health and a buff clear leaves it', () => {
+  const a = { id: 'a', name: 'A', strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.\nClear all positive effects from primary target.' } } };
+  const b = { id: 'b', name: 'B', strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, passive: { name: 'P', text: 'On Spawn, gain Barrier for 80% of this character\'s Max Health.' } } };
+  const log = []; fight([a], [b], rng32(1), new Map(), { log, maxActions: 1 });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  const st = log.find(e => e.k === 'start' && /B/.test(e.t)), hp = Number(st.hp.replace(/,/g, ''));
+  const g = T.find(t => /^B gains [\d,]+ barrier/.test(t)); assert.ok(g, T.join(' | '));
+  assert.equal(Number(g.match(/gains ([\d,]+)/)[1].replace(/,/g, '')), Math.round(hp * 0.3));
+  const bt = log.find(e => e.k === 'turn' && /B/.test(e.t)); assert.ok(bt && bt.bar, JSON.stringify(bt));
+});
