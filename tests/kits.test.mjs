@@ -822,3 +822,20 @@ test('Empowered Thanos lines: flip allies\' negatives, Taunt to a named ally, al
   assert.equal(k.passive.unread.length, 0, k.passive.unread.join(' | '));
   assert.ok(k.passive.steps.flatMap(s => s.ops).filter(o => o.op === 'stat' && o.to === 'enemies' && o.pct === -10).length === 2);
 });
+
+test('summon variants: an exact variant name gets that kit; a base name picks one of the variants', async () => {
+  const { setExtras } = await import('../js/sim.js');
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  setExtras([
+    { id: 'Sentinel_Gun', name: 'Sentinel Reinforcement (Gun)', status: 'summon', traits: [], kit: { basic: { name: 'Gun Shot', text: 'Attack primary target for 100% damage.' } } },
+    { id: 'Sentinel_Sword', name: 'Sentinel Reinforcement (Sword)', status: 'summon', traits: [], kit: { basic: { name: 'Sword Slash', text: 'Attack primary target for 100% damage.' } } },
+    { id: 'LokiNPC', name: 'Loki', status: 'other', traits: [], kit: { basic: { name: 'NPC', text: 'Attack primary target for 100% damage.' } } }]);
+  const run = (txt, seed) => { const A = { id: 'A', name: 'Summoner', strength: 1e5, role: 'Controller', traits: ['Villain'], stats: st(1e6, 1000, 300), kit: { basic: { name: 'B', text: 'Attack primary target for 10% damage.' }, passive: { name: 'P', text: txt } } };
+    const E = { id: 'e', name: 'E', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
+    const log = []; fight([A], [E], rng32(seed), new Map(), { log, maxActions: 30 }); return log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')); };
+  const exact = run('On Turn, summon 1 Sentinel Reinforcement (Sword).', 1);
+  const any = [1, 2, 3, 4, 5].flatMap(s => run('On Turn, summon 1 random Sentinel Reinforcement ally.', s));
+  setExtras([]);
+  assert.ok(exact.some(t => /uses Sword Slash/.test(t)) && !exact.some(t => /uses Gun Shot/.test(t)), exact.join(' | '));
+  assert.ok(any.some(t => /uses Sword Slash/.test(t)) && any.some(t => /uses Gun Shot/.test(t)), 'both variants should appear');
+});

@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 110;
+export const ENGINE_VERSION = 111;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -113,12 +113,22 @@ export function setKnownTraits(list) { KNOWN = [...new Set(list)].filter(Boolean
 // summons and alternate forms downloaded by the sync: name → { name, traits, kit }
 let EXTRA = new Map();
 const nk = (s) => String(s || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9]/g, '');
-export function setExtras(list) { EXTRA = new Map(); for (const x of list || []) if (x?.kit && Object.values(x.kit).some(a => String(a?.text || '').trim())) { if (!EXTRA.has(nk(x.name))) EXTRA.set(nk(x.name), x); EXTRA.set('id:' + x.id, x); } }
+const nkFull = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+let EXTRA_BASE = new Map(); // "sentinelreinforcement" → [Gun, Sword]: the variants of one summon
+export function setExtras(list) {
+  EXTRA = new Map(); EXTRA_BASE = new Map();
+  const rank = (x) => (x.status === 'summon' ? 0 : 1); // a summon beats its War / NPC namesake
+  for (const x of [...(list || [])].sort((a, b) => rank(a) - rank(b))) if (x?.kit && Object.values(x.kit).some(a => String(a?.text || '').trim())) {
+    if (!EXTRA.has(nkFull(x.name))) EXTRA.set(nkFull(x.name), x);
+    EXTRA.set('id:' + x.id, x);
+    if (x.status === 'summon') { const b = nk(x.name), v = EXTRA_BASE.get(b) || []; if (!v.some(y => nkFull(y.name) === nkFull(x.name))) v.push(x); EXTRA_BASE.set(b, v); }
+  }
+}
 const extraPk = (x) => { if (!x) return null; if (x._pk === undefined) x._pk = parseKit(x.kit, KNOWN.length ? KNOWN : (x.traits || [])); return x._pk; };
-const extraFor = (name) => EXTRA.get(nk(name)) || null;
+// exact name ("Inner Demon (Dragon)"), else one of that summon's variants at random ("a random Sentinel Reinforcement")
+const extraFor = (name, rnd) => { const x = EXTRA.get(nkFull(name)); if (x) return x; const v = EXTRA_BASE.get(nk(name)); return v?.length ? v[rnd ? (rnd() * v.length) | 0 : 0] : null; };
 // "Thanos" → his Empowered form, if the sync has one
 const formOf = (name, form, id) => { const b = nk(name); for (const x of EXTRA.values()) { const n = String(x.name || '').toLowerCase() + ' ' + String(x.id || '').toLowerCase(); if (n.includes(form) && nk(x.name).replace(form, '') === b) return x; } for (const x of EXTRA.values()) { const n = (String(x.name) + ' ' + String(x.id)).toLowerCase(); if (n.includes(form) && nk(x.name).includes(b) && !/endgame/.test(n)) return x; }
-  for (const x of EXTRA.values()) if (nk(x.name) === b && x.id !== id && x.status !== 'summon') return x; /* a non-playable twin with the same name ("Thanos") */
   return null; };
 function empKitOf(c) {
   if (!c.empKit) return null;
@@ -736,8 +746,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
               const loki = /^loki\b/i.test(u.name); /* the level table is Loki's; other Mirror Images (Mysterio) use the kit's % */
               m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || (loki ? MI_HP[abLv] : 1))); m.atk = u.atk * SIM.summonAtk * (o.atk || (loki ? MI_DMG[abLv] : 1)); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
             else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
-            if (!m.kit && /^ultron minions?$/i.test(name)) { const t = MINION_TYPES[(rnd() * MINION_TYPES.length) | 0]; m.name = 'Ultron ' + t; const x = extraFor(m.name); m.kit = extraPk(x) || minionKit(t); if (x?.traits?.length) for (const tr of x.traits) m.traits.add(tr); }
-            else if (!m.kit) { const x = extraFor(name); if (x) { m.kit = extraPk(x); for (const tr of x.traits || []) m.traits.add(tr); } } /* the summon's real kit, when the sync downloaded it */
+            if (!m.kit && /^ultron minions?$/i.test(name)) { const t = MINION_TYPES[(rnd() * MINION_TYPES.length) | 0]; m.name = 'Ultron ' + t; const x = extraFor(m.name, rnd); m.kit = extraPk(x) || minionKit(t); if (x?.traits?.length) for (const tr of x.traits) m.traits.add(tr); }
+            else if (!m.kit) { const x = extraFor(name, rnd); if (x) { if (x.name !== name && /\(.*\)/.test(x.name)) m.name = x.name; m.kit = extraPk(x); for (const tr of x.traits || []) m.traits.add(tr); } } /* the summon's real kit, when the sync downloaded it */
             m.tm = 0; m.summoned = true; m.kit && listen(m);
             units.push(m); ver++;
             L && lg('summon', `${nm(u)} summons ${nm(m)}${m.clone ? ' (clone)' : ''}`, u.side);
