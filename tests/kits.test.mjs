@@ -816,7 +816,7 @@ test('Empowered Thanos lines: flip allies\' negatives, Taunt to a named ally, al
     ultimate: { name: 'U', cost: 7, text: 'Attack all targets for 150% Piercing + 50% Drain. Repeat this attack 1-2 additional times.' },
     passive: { name: 'P', text: "If this characters's Health is full at the start of a match; the first time this character or a BLACK ORDER ally drops below 50% Health, fill Speed Bar by 50% and apply 2 Regeneration to self and all BLACK ORDER allies.\n\nLower Damage and Armor by 10% for all enemies." } }, ['BLACK ORDER']);
   const sp = k.special.steps.flatMap(s => s.ops);
-  assert.ok(sp.some(o => o.op === 'flip' && o.kind === 'neg' && o.to === 'allies'));
+  assert.ok(sp.some(o => o.op === 'flip' && o.kind === 'neg' && o.to === 'otherAllies'));
   assert.ok(sp.some(o => o.op === 'apply' && o.effect === 'Taunt' && o.names?.[0] === 'Cull Obsidian'));
   const at = k.ultimate.steps[0].ops[0]; assert.equal(at.to, 'enemies'); assert.equal(at.hits, 2); assert.equal(at.hitsMaybe, 1);
   assert.equal(k.passive.unread.length, 0, k.passive.unread.join(' | '));
@@ -856,4 +856,13 @@ test('Silver Surfer focus line splits into three; Phoenix "2+ X-MEN allies, or a
   assert.equal(s.passive.unread.length, 0); assert.equal(s.passive.steps.length, 3); assert.ok(s.passive.steps[1].cond.allTraits); assert.equal(s.passive.steps[2].ops[0].to, 'otherAllies');
   const p = parseKit({ special: { name: 'S', cost: 4, text: 'If this character has 2 or more X-MEN allies, or an Omega Red (Phoenix Force) ally, attack primary target for 320% damage.' } }, ['X-MEN']);
   assert.equal(p.special.steps[0].cond.k, 'any');
+});
+
+test('"all allies" excludes the character; "self and all allies" / "this character and all allies" include it', () => {
+  const T = ['BLACK ORDER'];
+  const P = (t) => parseKit({ special: { name: 'S', cost: 1, text: t } }, T).special.steps.flatMap(s => s.ops);
+  assert.equal(P('Apply Defense Up to all allies.')[0].to, 'otherAllies');
+  assert.equal(P('Apply Defense Up to self and all allies.')[0].to, 'allies');
+  assert.equal(P('All allies gain +10% Damage.')[0].to, 'otherAllies');
+  assert.equal(P('Apply Counter to all BLACK ORDER allies.')[0].to, 'otherAllies');
 });

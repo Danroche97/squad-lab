@@ -107,7 +107,7 @@ function target(t, fallback, traits) {
     { const nm = t.match(/random ([A-Z][\w.'\-]*(?: [A-Z(][\w.'()\-]*)*) all(?:y|ies)$/); if (nm && !tr.length && !/^[A-Z.\- ]+$/.test(nm[1])) { const k = s.match(/(\d+)(?:-(\d+))?\s+random/); return { to: 'randomAlly', pick: k ? +(k[2] || k[1]) : 1, orSelf: false, names: [nm[1]] }; } } const k = s.match(/(\d+)(?:-(\d+))?\s+random/); const out = { to: 'randomAlly', pick: k ? +(k[2] || k[1]) : 1, orSelf: /or self|self or/.test(s) }; return tr.length ? { ...out, traits: tr } : out; }
   else if (/most injured|lowest health/.test(s)) to = 'injuredAlly';
   else if (/self and (?:all )?.*all(?:y|ies)/.test(s)) to = 'allies';
-  else if (/all(?:y|ies)/.test(s)) to = /other|non-self/.test(s) ? 'otherAllies' : 'allies';
+  else if (/all(?:y|ies)/.test(s)) to = /other|non-self/.test(s) || !/\b(?:self|this character|themselves|himself|herself|itself)\b/.test(s) ? 'otherAllies' : 'allies'; /* "all allies" never includes the character; "self and all allies" does */
   else if (/self|this character|themselves|himself|herself|itself/.test(s)) to = 'self';
   else if (/primary|target|them|enemy|that character/.test(s)) to = 'primary';
   const out = tr.length ? { to, traits: tr } : { to }; if (to === 'injuredAlly' && /non-summoned/.test(s)) out.nonSummoned = true; return out;
@@ -745,7 +745,7 @@ function clause(s, ctx) {
       const list = statList(tail.replace(per?.[0] || '', ''));
       if (list) {
         let who = m[1] ? { to: 'otherAllies', traits: findTraits(m[1], T) } : { to: 'self' };
-        if (m[1] && !who.traits.length) { if (/^all$/i.test(m[1])) who = { to: 'allies' }; else if (/^(?:all )?other$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^[A-Z][\w.' -]+$/.test(m[1])) who = { to: 'otherAllies', names: [m[1]] }; else return []; }
+        if (m[1] && !who.traits.length) { if (/^(?:self|this character) and all$/i.test(m[1])) who = { to: 'allies' }; else if (/^all$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^(?:all )?other$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^[A-Z][\w.' -]+$/.test(m[1])) who = { to: 'otherAllies', names: [m[1]] }; else return []; }
         const perTr = per ? findTraits(per[1], T) : null;
         if (per && !perTr.length) return [];
         return done(list.map(x => ({ op: 'stat', ...x, ...who, ...(perTr ? { per: perTr } : {}) })));
@@ -1089,7 +1089,7 @@ function tidy(s) {
     .replace(/^If ([A-Z][\w ()-]+?) is an ally or if this character has (\d+) or more ([A-Z][A-Z\- ]+?) allies, /, 'If this character has $2 or more $3 allies, ')
     .replace(/\+ (\d+)% additional damage per positive and negative effect on/i, '+ $1% damage per effect on')
     .replace(/ except by positive effects and Rage\b/i, ' except by positive effects')
-    .replace(/, this character and all allies gain (\+\d+% [A-Z][\w ]+?(?: and \+\d+% [A-Z][\w ]+?)?)\.?$/, ', all allies gain $1')
+    .replace(/, this character and all allies gain (\+\d+% [A-Z][\w ]+?(?: and \+\d+% [A-Z][\w ]+?)?)\.?$/, ', self and all allies gain $1')
     .replace(/attack the primary target of that attack for (\d+)% of that target's Max Health/i, "attack that enemy for $1% of the target's Max Health")
     .replace(/reduce the duration of ([A-Z][\w ]+?) by (\d+) for (.+?)\.?$/, 'reduce the duration of $1 by $2 on $3')
     .replace(/the summoned ([A-Z][\w ]+?) ally gains ([A-Z][\w ]+?)\.?$/, 'the $1 gains $2 when summoned')
