@@ -1110,7 +1110,7 @@ export class Tournament {
  * look, the best dozen get more fights, the best few a full evaluation.
  */
 export class Draft {
-  constructor({ chars, teams, field = [], starts = [], seed = 12345, saved = null, stages = [[1, 12], [4, 4], [16, 1]], margin = 0.01, maxSteps = 15, confirmSets = 3, confirmMargin = 0.05 }) {
+  constructor({ chars, teams, field = [], starts = [], seed = 12345, saved = null, maxTeams = 0, stages = [[1, 12], [4, 4], [16, 1]], margin = 0.01, maxSteps = 15, confirmSets = 3, confirmMargin = 0.05 }) {
     this.chars = chars.filter(c => c.strength > 0);
     setKnownTraits([...chars.flatMap(c => c.traits || []), ...teams.map(t => t.name)]);
     fitStats(this.chars);
@@ -1121,6 +1121,7 @@ export class Draft {
     this.locked = []; this.fights = 0; this.cache = new Map(); this.done = false;
     if (saved?.locked) for (const L of saved.locked) if (L.ids.every(id => this.byId.has(id))) this.locked.push(L);
     if (saved?.fights) this.fights = saved.fights;
+    this.maxTeams = maxTeams > 0 ? maxTeams : Infinity; if (this.locked.length > this.maxTeams) this.locked.length = this.maxTeams; // only the N best teams
     // continuous mode: after the first full draft, every slot is challenged in turn with fresh luck
     this.baseSeed = seed; this.challenges = saved?.challenges || 0; this.nextSlot = saved?.nextSlot || 0; this.passes = saved?.passes || 0;
     this.version = saved?.version || 0; this.changes = saved?.changes || 0; this.drafting = false;
@@ -1310,7 +1311,7 @@ export class Draft {
     this.locked.length = Math.min(this.locked.length, k);
     this.remaining = this.poolAfter(this.locked.length);
     this.drafting = true;
-    while (this.remaining.size >= 5) {
+    while (this.remaining.size >= 5 && this.locked.length < this.maxTeams) {
       this.field = this.makePeerField(); this.cache.clear();
       this.status = { phase: 'starts', step: 0, cur: null };
       const st = this.starts();
@@ -1325,6 +1326,16 @@ export class Draft {
       this.cache.clear();
     }
     this.drafting = false;
+  }
+
+  // change how many teams to draft without starting over: fewer drops the extra teams, more drafts on from the last one
+  setMax(n) {
+    this.maxTeams = n > 0 ? n : Infinity;
+    if (this.locked.length > this.maxTeams) this.locked.length = this.maxTeams;
+    if (this.nextSlot >= this.locked.length) this.nextSlot = 0;
+    this.remaining = this.poolAfter(this.locked.length);
+    this.status = { phase: 'starting', step: 0, cur: null }; this.ended = false; this.version++;
+    this.gen = this.run();
   }
 
   step(n = 100) {

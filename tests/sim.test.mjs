@@ -156,3 +156,17 @@ test('draft keeps defending its teams after the first pass, and resumes from a s
   const R = new Draft({ chars, teams: [], seed: 4, saved: D.save() }); R.step(200);
   assert.equal(R.snapshot().passes, s.passes); assert.equal(R.snapshot().locked.length, 3);
 });
+
+test('Draft max teams: stops at N, keeps the teams when N is raised, drops extras when lowered', async () => {
+  const { Draft } = await import('../js/sim.js');
+  const chars = Array.from({ length: 25 }, (_, i) => ({ id: 'c' + i, name: 'C' + i, strength: 400000 - i * 12000, role: 'Brawler', traits: [] }));
+  const D = new Draft({ chars, teams: [], seed: 4, maxTeams: 2 });
+  for (let i = 0; i < 400 && !D.done; i++) D.step(500);
+  assert.equal(D.locked.length, 2, 'a 2-team draft stops at 2');
+  const first = D.locked.map(L => L.ids.join());
+  D.setMax(3); for (let i = 0; i < 400 && D.locked.length < 3; i++) D.step(500);
+  assert.equal(D.locked.length, 3, 'raising it drafts one more');
+  assert.deepEqual(D.locked.slice(0, 2).map(L => L.ids.join()), first, 'without redoing the first two');
+  D.setMax(1); assert.equal(D.locked.length, 1);
+  const R = new Draft({ chars, teams: [], seed: 4, saved: D.save(), maxTeams: 1 }); assert.equal(R.locked.length, 1);
+});

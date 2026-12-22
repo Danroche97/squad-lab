@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 79; // bump with sw.js VERSION
+const APP_VERSION = 80; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -638,7 +638,7 @@ function draftStart() {
     const inp = simInput(), chars = draftChars(def, inp.chars);
     if (chars.length < 5) { draftRunning = false; return toast(`Only ${chars.length} characters match this draft's filter; it needs at least 5.`); }
     if (workerDraft) simWorker.postMessage({ cmd: 'draftPause' }); // saves the other draft first
-    simWorker.postMessage({ cmd: 'draftInit', id: def.id, chars, teams: inp.teams, saved: DS().saved || null, seed: DS().seed || (DS().seed = (Date.now() % 1e9) | 0) });
+    simWorker.postMessage({ cmd: 'draftInit', id: def.id, chars, teams: inp.teams, maxTeams: def.maxTeams || 0, saved: DS().saved || null, seed: DS().seed || (DS().seed = (Date.now() % 1e9) | 0) });
     workerDraft = def.id;
   }
   if (simRunning) { simPause(); state.simAuto = false; _persist(); toast('Evolution paused while drafting'); }
@@ -726,6 +726,7 @@ function draftPicker() {
   const inp = simInput(), act = activeDraft();
   const chips = draftDefs().map(d => `<span class="chip ${d.id === act.id ? 'on' : ''}" data-act="draftSwitch" data-id="${esc(d.id)}">${esc(d.name || draftLabel(d))} <span class="muted">${draftChars(d, inp.chars).length}</span></span>`).join('');
   return `<div class="chips">${chips}<span class="chip" data-act="draftNew">+ New draft</span></div>
+    <div style="display:flex;align-items:center;gap:8px;margin:6px 0"><label class="small muted" for="draftMaxSel">Max teams</label><select id="draftMaxSel" data-act="draftMax" data-on="change" style="width:auto"><option value="0">All possible</option>${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(n => `<option value="${n}" ${act.maxTeams === n ? 'selected' : ''}>Best ${n}</option>`).join('')}</select></div>
     ${act.traits?.length || act.minIso || act.minRed ? `<p class="small muted" style="margin:4px 0 8px">Only characters with ${[act.traits?.length ? `${act.mode === 'any' ? 'any' : 'all'} of: <b style="color:var(--text)">${esc(act.traits.join(', '))}</b>` : '', act.minRed ? `<b style="color:var(--text)">${act.minRed}+ red stars</b> (each backed by a yellow star)` : '', act.minIso ? `ISO-8 at <b style="color:var(--text)">${isoName(act.minIso)}</b> or higher` : ''].filter(Boolean).join(', and ')} · <a href="#" data-act="draftEdit" onclick="return false">edit filter</a> · <a href="#" data-act="draftDelete" onclick="return false">delete this draft</a></p>` : ''}`;
 }
 let nd = null; // the draft being created or edited
@@ -748,6 +749,13 @@ function draftSheet() {
     <div class="btns"><button class="btn primary block" data-act="ndSave" ${n < 5 || (!nd.traits.length && !nd.minIso && !nd.minRed) ? 'disabled' : ''}>${nd.id ? 'Save and restart this draft' : 'Create and start drafting'}</button></div>`);
   if (nd.focus) { const f = document.querySelector('#sheet input[data-act=ndFind]'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
 }
+ACTIONS.draftMax = (el) => {
+  const def = activeDraft(), n = Number(el.value) || 0; if ((def.maxTeams || 0) === n) return;
+  def.maxTeams = n; persist();
+  if (workerDraft === def.id) simWorker?.postMessage({ cmd: 'draftMax', id: def.id, n });
+  else { const d = DS(def.id); if (n && d.saved?.locked?.length > n) d.saved.locked.length = n; if (n && d.snap?.locked?.length > n) d.snap.locked.length = n; simSaveNow(); render(); }
+  toast(n ? `Drafting only the best ${n} team${n > 1 ? 's' : ''}` : 'Drafting every possible team');
+};
 ACTIONS.draftNew = () => { nd = { traits: [], mode: 'all', name: '', minIso: 0, minRed: 0 }; draftSheet(); };
 ACTIONS.draftEdit = () => { const a = activeDraft(); nd = { id: a.id, traits: [...(a.traits || [])], minIso: a.minIso || 0, minRed: a.minRed || 0, mode: a.mode || 'all', name: a.name === draftLabel(a) ? '' : a.name }; draftSheet(); };
 ACTIONS.ndTrait = (el) => { const t = el.dataset.t; nd.traits = nd.traits.includes(t) ? nd.traits.filter(x => x !== t) : [...nd.traits, t]; nd.focus = false; draftSheet(); };

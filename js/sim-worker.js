@@ -55,8 +55,11 @@ onmessage = (e) => {
     // opponents and extra starting points from the evolution sim's proven teams, if it has any
     const top = T ? T.pool.filter(L => L.games >= 30 && L.kind !== 'stack').sort((a, b) => proven(b) - proven(a)).map(L => L.ids) : [];
     drun = false; clearTimeout(dtimer); Did = m.id;
-    D = new Draft({ chars: m.chars, teams: m.teams, saved: m.saved, field: top.slice(0, 4), starts: top.slice(0, 20), seed: m.seed });
+    D = new Draft({ chars: m.chars, teams: m.teams, saved: m.saved, maxTeams: m.maxTeams || 0, field: top.slice(0, 4), starts: top.slice(0, 20), seed: m.seed });
     postMessage({ type: 'draft', id: Did, snap: D.snapshot() });
+  } else if (m.cmd === 'draftMax') {
+    if (!D || m.id !== Did) return;
+    D.setMax(m.n); postMessage({ type: 'draft', id: Did, snap: D.snapshot() }); postMessage({ type: 'draftSaved', id: Did, data: D.save() });
   } else if (m.cmd === 'draftStart') {
     if (!D || drun || D.ended) return; drun = true; dlast = 0; dloop();
   } else if (m.cmd === 'draftPause') {
