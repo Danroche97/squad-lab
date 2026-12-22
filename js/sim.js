@@ -222,7 +222,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (block && blockSubs.length) for (const a of blockSubs) if (a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))) block -= a.blockSub;
     if (block && t.blockAura) for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'block') block += st.pct / 100;
     let blockAmt = t.blockAmt; // team-wide Block auras ("while this character has Charged, all allies gain +100% Block Chance")
-    for (const a of teamBlock) if (a.owner.alive && a.owner.side === t.side && (a.owner === t || anyTr(t, a.traits)) && has(a.owner, a.ownerHas) && auraHp(a)) for (const st of a.stats) { if (st.key === 'block') block += st.pct / 100; else if (st.key === 'blockAmt') blockAmt += st.pct / 100; }
+    for (const a of teamBlock) if (a.owner.alive && a.owner.side === t.side && (a.owner === t || anyTr(t, a.traits)) && has(a.owner, a.ownerHas) && auraHp(a)) for (const st of a.stats || []) { if (st.key === 'block') block += st.pct / 100; else if (st.key === 'blockAmt') blockAmt += st.pct / 100; }
     const deflect = has(t, 'Deflect'); if (deflect) take(t, 'Deflect');
     const blocked = deflect || (!mod?.unblockable && !has(t, 'Stun') && block > 0 && rnd() < block);
     let critAdd = mod?.critAdd || 0, dmgAdd = mod?.dmgAdd || 0;
@@ -690,7 +690,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     for (const o of st.ops) {
       if (o.op === 'reviveAt' && (!o.to || o.to === 'self')) { if (times) u.reviveAt = Math.min(1, (o.pct + (o.per ? o.per.pct * perN(o.per, u, null) : 0)) / 100); continue; }
       if (o.op === 'aura' && o.noCounter) { if (times) noCounter.push({ ...o, owner: u }); continue; }
-      if (o.op === 'aura' && !o.miss) { if (times) { if (o.ownerHas) { teamBlock.push({ ...o, owner: u }); continue; } auras.push({ ...o, owner: u }); if (o.selfOnly && o.stats?.some(x => x.key === 'block')) u.blockAura = true; } continue; }
+      if (o.op === 'aura' && !o.miss) { if (times) { if (o.teamBlock) { teamBlock.push({ ...o, owner: u }); continue; } auras.push({ ...o, owner: u }); if (o.selfOnly && o.stats?.some(x => x.key === 'block')) u.blockAura = true; } continue; }
       if (o.op === 'deny') { if (times) denies.push({ ...o, owner: u }); continue; }
       if (o.op === 'perStat') { (u.perStats || (u.perStats = [])).push(o); continue; }
       if (o.op === 'vsTrait') { (u.vsTr || (u.vsTr = [])).push({ traits: o.traits, add: o.dmgAdd * times }); continue; }

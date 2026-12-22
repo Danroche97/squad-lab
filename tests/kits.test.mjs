@@ -433,3 +433,10 @@ test('"the first time" an ally drops below a threshold fires once per character,
   let acts = 0; for (let s = 1; s <= 50; s++) acts += fight([mk('a1'), mk('a2'), mk('a3')], [mk('b1'), mk('b2'), mk('b3')], rng32(s), new Map()).actions;
   assert.ok(acts / 50 < 150, `fights average ${acts / 50} actions`);
 });
+
+test('auras that depend on their owner\'s effect keep working next to team-wide Block auras (v67 crash)', () => {
+  const mk = (id, passive) => ({ id, name: id, strength: 1e5, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 200% damage.' }, ...(passive ? { passive: { name: 'P', text: passive } } : {}) } });
+  const crit = 'On Spawn, gain 3 Stealth.\nWhile this character has Stealth, lower the Crit Chance of all enemies by 50%.';
+  const block = 'On Spawn, gain 5 Charged.\nWhile this character has Charged, this character and all allies gain +100% Block Chance.';
+  for (let s = 1; s <= 40; s++) fight([mk('a1', crit), mk('a2', block), mk('a3')], [mk('b1', crit), mk('b2', block), mk('b3')], rng32(s), new Map());
+});
