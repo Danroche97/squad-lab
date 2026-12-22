@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 98; // bump with sw.js VERSION
+const APP_VERSION = 99; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -533,7 +533,7 @@ const kitText = (t) => esc(t || '').replace(/&lt;color=(#[0-9a-fA-F]{6})&gt;([\s
 function movesHTML(c) {
   if (!c.kit) return `<h3>Moves</h3><p class="small muted">Not loaded. Moves come from <b>Sync roster</b> (More → Connect account). Until then this character fights with a generic ${esc(c.role || 'Brawler')} kit in the simulator.</p>`;
   const k = parseKit(c.kit, kitTraits());
-  return `<h3>Moves <span class="tag">${Math.round(k.coverage * 100)}% understood</span></h3>` + ['basic', 'special', 'ultimate', 'passive'].filter(a => k[a]).map(a => {
+  return `<h3>Moves <span class="tag">${Math.round(k.coverage * 100)}% understood</span></h3><div class="btns"><button class="btn" data-act="copyMoves" data-id="${esc(c.id)}">Copy moves (to paste to Claude)</button></div>` + ['basic', 'special', 'ultimate', 'passive'].filter(a => k[a]).map(a => {
     const A = k[a], raw = c.kit[a];
     return `<details class="move"><summary><b>${ABIL[a]}</b> · ${esc(raw.name)}${a !== 'basic' && a !== 'passive' && raw.cost != null ? ` <span class="muted small">(${raw.cost} energy)</span>` : ''}</summary>
       <p class="small" style="white-space:pre-line">${kitText(raw.text)}</p>
@@ -542,6 +542,18 @@ function movesHTML(c) {
       ${A.skipped.length ? `<p class="small muted">Game-mode only (skipped): ${A.skipped.length} line${A.skipped.length > 1 ? 's' : ''}</p>` : ''}</details>`;
   }).join('');
 }
+// plain-text copy of a character's kit and what the sim makes of each ability, for checking it by hand
+ACTIONS.copyMoves = (el) => {
+  const c = state.chars.find(x => x.id === el.dataset.id); if (!c?.kit) return;
+  const k = parseKit(c.kit, kitTraits()), plain = (t) => String(t || '').replace(/<\/?[a-z]+[^>]*>/gi, '');
+  const txt = [`${c.name} — moves (${Math.round(k.coverage * 100)}% understood)`].concat(['basic', 'special', 'ultimate', 'passive'].filter(a => k[a]).map(a => {
+    const A = k[a], raw = c.kit[a];
+    return `\n## ${ABIL[a]}: ${raw.name}${raw.cost != null && a !== 'basic' && a !== 'passive' ? ` (${raw.cost} energy)` : ''}\n${plain(raw.text)}\n-- Sim does:\n` +
+      A.steps.map(st => `${st.ev ? EV(st.ev) : WHEN[st.when] || ''}${condText(st.cond)}${st.ops.map(o => opText(o) + (o.noResist ? ' (cannot be resisted)' : '')).join(', ')}`).join('\n') +
+      (A.unread.length ? `\n-- Not understood:\n${A.unread.join('\n')}` : '') + (A.skipped.length ? `\n-- Game-mode only (skipped): ${A.skipped.length}` : '');
+  })).join('\n');
+  navigator.clipboard?.writeText(txt).then(() => toast('Copied'), () => toast('Copy failed'));
+};
 function kitStats() {
   const withKit = owned().filter(c => c.kit); if (!withKit.length) return null;
   const T = kitTraits(), w = state.weights; let read = 0, total = 0, modeOnly = 0; const unread = [], need = [];
