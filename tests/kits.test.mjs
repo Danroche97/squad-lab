@@ -809,3 +809,16 @@ test('a character\'s own empoweredAbilityKit takes over when it gains Empowered'
   const L = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
   assert.ok(L.some(t => /^Thanos uses Infinity Blast/.test(t)), L.join(' | '));
 });
+
+test('Empowered Thanos lines: flip allies\' negatives, Taunt to a named ally, all targets, 1-2 repeats, first-time below 50%, lower enemy stats', () => {
+  const k = parseKit({
+    special: { name: 'S', cost: 5, text: 'Flip all negative effects on each ally.\nFlip all positive effects on each enemy.\n\nApply Taunt to a Cull Obsidian ally.' },
+    ultimate: { name: 'U', cost: 7, text: 'Attack all targets for 150% Piercing + 50% Drain. Repeat this attack 1-2 additional times.' },
+    passive: { name: 'P', text: "If this characters's Health is full at the start of a match; the first time this character or a BLACK ORDER ally drops below 50% Health, fill Speed Bar by 50% and apply 2 Regeneration to self and all BLACK ORDER allies.\n\nLower Damage and Armor by 10% for all enemies." } }, ['BLACK ORDER']);
+  const sp = k.special.steps.flatMap(s => s.ops);
+  assert.ok(sp.some(o => o.op === 'flip' && o.kind === 'neg' && o.to === 'allies'));
+  assert.ok(sp.some(o => o.op === 'apply' && o.effect === 'Taunt' && o.names?.[0] === 'Cull Obsidian'));
+  const at = k.ultimate.steps[0].ops[0]; assert.equal(at.to, 'enemies'); assert.equal(at.hits, 2); assert.equal(at.hitsMaybe, 1);
+  assert.equal(k.passive.unread.length, 0, k.passive.unread.join(' | '));
+  assert.ok(k.passive.steps.flatMap(s => s.ops).filter(o => o.op === 'stat' && o.to === 'enemies' && o.pct === -10).length === 2);
+});

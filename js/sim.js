@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 109;
+export const ENGINE_VERSION = 110;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -557,6 +557,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
     t.kit = { basic: k2.basic || t.kit.basic, special: k2.special || t.kit.special, ultimate: k2.ultimate || t.kit.ultimate, passive: k2.passive || t.kit.passive };
     for (const k of ['special', 'ultimate']) if (t.kit[k]) t.en[k] = Math.min(t.en[k], t.kit[k].cost);
     for (const key of Object.keys(on)) on[key] = on[key].filter(r => r.u !== t); listen(t);
+    for (const st of t.kit.passive?.steps || []) if (st.when === 'static' && (!st.cond || condOK(st.cond, t, null))) for (const o of st.ops) { /* the new passive's always-on stats apply from now */
+      if (o.op === 'stat' && STAT[o.key]) for (const x of resolve(o.to, t, null, o.traits, null, o)) if (o.to === 'self' || o.to === 'allies' || x !== t) STAT[o.key](x, o.pct / 100);
+      if (o.op === 'aura' && !o.miss && !o.noCounter && !o.teamBlock && !o.blockSub) auras.push({ ...o, owner: t }); }
     L && lg('summon', `${nm(t)} transforms: Empowered abilities from now on`, t.side); };
   const addFx = (t, e, k, max = 0) => {
     if (e === 'Empowered' && t.kit && !t.formed) empower(t);
@@ -628,7 +631,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
             const pct = Math.max(0, o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0));
             const mod = o.hp || o.critAdd ? { ...st.mod, ...(o.hp ? { hp: o.hp } : {}), critAdd: (st.mod?.critAdd || 0) + (o.critAdd || 0) * (o.critPer ? perN(o.critPer, u, primary) : 1) } : st.mod;
             const drain = o.drain || st.mod?.drain;
-            const hits = Math.min(10, (o.hits || 1) + (o.extraPer ? Math.min(o.extraMax ?? 10, perN(o.extraPer, u, primary)) : 0));
+            const hits = Math.min(10, (o.hits || 1) + (o.hitsMaybe ? Math.floor(rnd() * (o.hitsMaybe + 1)) : 0) + (o.extraPer ? Math.min(o.extraMax ?? 10, perN(o.extraPer, u, primary)) : 0));
             for (const t of R()) if ((!o.skipHas || !has(t, o.skipHas)) && (!o.onlyHas || has(t, o.onlyHas))) for (let h = 0, hh = o.hitsPerT ? Math.min(10, perN(o.hitsPerT, u, t)) : hits; h < hh; h++) {
               if (hit(u, t, pct / SIM.kitPct, o.pp ? o.pp / SIM.kitPct : o.pierce, !st.field, st.sure, mod)) st.crit = true;
               if (drain && u.alive && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + lastDmg * drain / 100);
@@ -649,6 +652,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         case 'even': { const g = [...new Set([u, ...R()])].filter(t => t.alive); const avg = g.reduce((a, t) => a + t.hp / t.maxHp, 0) / g.length; for (const t of g) t.hp = Math.max(1, t.maxHp * avg); } break;
         case 'opposite': if (primary) { const got = [...primary.fx.keys()].filter(e => !isPositive(e) && UNFLIP_FX[e]); for (const t of R()) for (const e of got) addFx(t, UNFLIP_FX[e], 1); } break;
         case 'flip': for (const t of R()) {
+          if (o.kind === 'neg') { if (has(t, 'Trauma')) continue; let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; const f = UNFLIP_FX[e]; if (!f || isPositive(e)) continue; const c = t.fx.get(e); t.fx.delete(e); addFx(t, f, c); k--; } continue; } /* an ally's negative effects become their positive opposites */
           if (has(t, 'Safeguard')) continue;
           let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e) || !FLIP_FX[e]) continue; if (!lands(u, t, `the flip of ${e}`)) { k--; continue; } const c = t.fx.get(e); t.fx.delete(e); lost(t, e, st); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; }
         } break;
