@@ -49,7 +49,7 @@ export const SIM = {
   assistChance: 0.5,   // chance = synergy × this, per teammate, per attack
   assistMult: 0.6,
   tmShare: 150,        // turn meter (of 1000) given to teammates × synergy on special/ult
-  crit: 0.25, critMult: 1.75, dodge: 0.12, blockAmt: 0.5, block: { Protector: 0.2, Brawler: 0.1 }, blockBase: 0.05, cloneHp: 0.5, cloneAtk: 0.5, spread: 0.6, spdJitter: 0.2, startTM: 600, defUp: 0.3, offUp: 0.25,
+  counterMult: 0.6, crit: 0.25, critMult: 1.75, dodge: 0.12, blockAmt: 0.5, block: { Protector: 0.2, Brawler: 0.1 }, blockBase: 0.05, cloneHp: 0.5, cloneAtk: 0.5, spread: 0.6, spdJitter: 0.2, startTM: 600, defUp: 0.3, offUp: 0.25,
   maxActions: 400,
   summonHp: 0.3, summonAtk: 0.25, // summons: share of the summoner's health and damage
   // effects (MSF-like values) used by real kits
@@ -275,18 +275,19 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (t.alive) on.below && emit('below', { subject: t, source: u, from: before, to: t.hp / t.maxHp });
     if (depth === 0) { if (blocked) on.blocked && emit('blocked', { subject: t, source: u }); on.attacked && emit('attacked', { subject: t, source: u }); if (crit) on.crit && emit('crit', { subject: u }); on.hit && emit('hit', { subject: u, source: t }); }
     if (canCounter && t.alive && !(noCounter.length && noCounter.some(a => a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))))) {
-      if (has(t, 'Counter')) { take(t, 'Counter'); basic(t, u, false, 'counterattacks (Counter)'); }
-      else if (t.counterChance && rnd() < t.counterChance) basic(t, u, false, 'counterattacks');
+      if (has(t, 'Counter')) { take(t, 'Counter'); basic(t, u, false, 'counterattacks (Counter)', SIM.counterMult); }
+      else if (t.counterChance && rnd() < t.counterChance) basic(t, u, false, 'counterattacks', SIM.counterMult);
     }
     return crit;
   };
   // a character's basic attack (used for counters and assists)
-  const basic = (u, t, canCounter = true, why = null) => {
+  // counterattacks hit for about 60% of the basic attack (community-measured); assists hit in full
+  const basic = (u, t, canCounter = true, why = null, scale = 1) => {
     if (L) { lg('act', `${nm(u)} ${why || 'attacks'} ${nm(t)}`, u.side); lv++; }
     const b = u.kit?.basic.steps.flatMap(st => st.cond ? [] : st.ops).find(o => o.op === 'attack');
     let mod = null, rep = 1, flipN = 0;
     if (u.caBonus) for (const c of u.caBonus) if (!c.cond || condOK(c.cond, u, t)) { if (c.dmgAdd) (mod || (mod = { critAdd: 0, dmgAdd: 0 })).dmgAdd += c.dmgAdd; flipN += c.flip || 0; if (c.repeat) rep = 2; }
-    for (let i = 0; i < rep && t.alive; i++) hit(u, t, b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1, b?.pp ? b.pp / SIM.kitPct * (b.hits || 1) : b?.pierce, canCounter, false, mod);
+    for (let i = 0; i < rep && t.alive; i++) hit(u, t, (b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1) * scale, b?.pp ? b.pp / SIM.kitPct * (b.hits || 1) * scale : b?.pierce, canCounter, false, mod);
     if (flipN && t.alive) { let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e)) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
     if (L) lv--;
     on.counterAssist && emit('counterAssist', { subject: u, source: t });
