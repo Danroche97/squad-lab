@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 60; // bump with sw.js VERSION
+const APP_VERSION = 61; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -290,12 +290,22 @@ ACTIONS.delChar = (el) => {
 };
 
 /* ------------------------------ More ------------------------------ */
+function realMovesCard() { const st = kitStats(); return `<div class="card"><h2>Real moves</h2>${st
+    ? `<p class="small muted">${st.n} of ${st.of} characters fight with their real moves; the simulator understands <b>${Math.round(st.coverage * 100)}%</b> of their ability lines (the rest are skipped). Tap a character in Roster to see exactly what it does with each move.</p>
+       ${st.need.length ? `<details class="move"><summary><b>Characters with lines it skips</b> <span class="muted small">(${st.need.length}, strongest first)</span></summary>
+         <div class="list">${st.need.map(({ c, pw, miss }) => `<div class="item" data-act="char" data-id="${esc(c.id)}">${avatar(c, 'sm')}<span class="grow">${esc(c.name)}</span><span class="muted small">${fmt(pw)} · ${miss} line${miss > 1 ? 's' : ''}</span></div>`).join('')}</div>
+         <p class="small muted">Tap one to see exactly which of its lines are skipped.</p></details>` : ''}
+       ${st.modeOnly ? `<p class="small muted">${st.modeOnly.toLocaleString()} game-mode-only lines (raids, war, crucible…) are skipped on purpose.</p>` : ''}
+       ${st.unread.length ? `<div class="btns"><button class="btn" data-act="copyUnread">Copy lines it didn't understand</button></div>` : ''}`
+    : `<p class="small muted">No moves loaded yet: characters fight with generic role kits. Tap <b>Sync roster</b> (More → Connect account) to load everyone's real moves.</p>`}
+    ${state.lastSync ? `<p class="small muted">Last sync ${new Date(state.lastSync.at).toLocaleString()}: ${state.lastSync.n} characters${state.lastSync.kitNote ? ' · ' + esc(state.lastSync.kitNote) : ''}</p>` : ''}</div>`; }
 function viewMore() {
   const cal = state.calibration;
   const fit = state.fit;
   const teams = allTeams(state);
   const tName = (id) => teams.find(t => t.id === id)?.name || id;
   return `
+  ${realMovesCard()}
   <div class="card"><h2>Import & export</h2>
     <p class="small muted">Paste an app backup (JSON), a roster JSON from the official API or a community tool, or CSV with header:<br><code>${CSV_HEADER}</code></p>
     <textarea id="imp" placeholder="Paste JSON or CSV here"></textarea>
@@ -530,15 +540,15 @@ function movesHTML(c) {
 }
 function kitStats() {
   const withKit = owned().filter(c => c.kit); if (!withKit.length) return null;
-  const T = kitTraits(), w = state.weights; let read = 0, total = 0; const unread = [], need = [];
+  const T = kitTraits(), w = state.weights; let read = 0, total = 0, modeOnly = 0; const unread = [], need = [];
   // strongest characters first, so the list and the copied lines start with the ones that matter most
   const byPower = withKit.map(c => ({ c, pw: strength(c, w) })).sort((a, b) => b.pw - a.pw);
   for (const { c, pw } of byPower) {
     const k = parseKit(c.kit, T); let miss = 0;
-    for (const a of ['basic', 'special', 'ultimate', 'passive']) if (k[a]) { read += k[a].steps.length; total += k[a].steps.length + k[a].unread.length; miss += k[a].unread.length; k[a].unread.forEach(l => unread.push(`${c.name} (${a}): ${l}`)); }
+    for (const a of ['basic', 'special', 'ultimate', 'passive']) if (k[a]) { read += k[a].steps.length; total += k[a].steps.length + k[a].unread.length; miss += k[a].unread.length; modeOnly += k[a].skipped?.length || 0; k[a].unread.forEach(l => unread.push(`${c.name} (${a}): ${l}`)); }
     if (miss) need.push({ c, pw, miss });
   }
-  return { n: withKit.length, of: owned().length, coverage: total ? read / total : 0, unread, need };
+  return { n: withKit.length, of: owned().length, coverage: total ? read / total : 0, unread, need, modeOnly };
 }
 ACTIONS.copyUnread = async () => {
   const st = kitStats(); if (!st) return;
@@ -675,14 +685,6 @@ function viewSim() {
 
   <div class="card" id="bracket-card">${bracketCard()}</div>
 
-  ${(() => { const st = kitStats(); return `<div class="card"><h2>Real moves</h2>${st
-    ? `<p class="small muted">${st.n} of ${st.of} characters fight with their real moves; the simulator understands <b>${Math.round(st.coverage * 100)}%</b> of their ability lines (the rest are skipped). Tap a character in Roster to see exactly what it does with each move.</p>
-       ${st.need.length ? `<details class="move"><summary><b>Characters with lines it skips</b> <span class="muted small">(${st.need.length}, strongest first)</span></summary>
-         <div class="list">${st.need.map(({ c, pw, miss }) => `<div class="item" data-act="char" data-id="${esc(c.id)}">${avatar(c, 'sm')}<span class="grow">${esc(c.name)}</span><span class="muted small">${fmt(pw)} · ${miss} line${miss > 1 ? 's' : ''}</span></div>`).join('')}</div>
-         <p class="small muted">Tap one to see exactly which of its lines are skipped.</p></details>` : ''}
-       ${st.unread.length ? `<div class="btns"><button class="btn" data-act="copyUnread">Copy lines it didn't understand</button></div>` : ''}`
-    : `<p class="small muted">No moves loaded yet: characters fight with generic role kits. Tap <b>Sync roster</b> (More → Connect account) to load everyone's real moves.</p>`}
-    ${state.lastSync ? `<p class="small muted">Last sync ${new Date(state.lastSync.at).toLocaleString()}: ${state.lastSync.n} characters${state.lastSync.kitNote ? ' · ' + esc(state.lastSync.kitNote) : ''}</p>` : ''}</div>`; })()}
   <div class="card"><h2>Matchup lab</h2>
     <p class="small muted">Pit any two lineups against each other 1,000 times, and find how much power one would need to break even with the other.</p>
     <label class="f">Team A</label><select data-act="labPick" data-side="A">${labOpts.map((o, i) => `<option value="${i}" ${i === la ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
