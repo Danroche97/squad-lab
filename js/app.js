@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 59; // bump with sw.js VERSION
+const APP_VERSION = 60; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -308,7 +308,7 @@ function viewMore() {
     ${['base:API base URL', 'authUrl:OAuth authorize URL', 'tokenUrl:OAuth token URL', 'clientId:Client id', 'apiKey:API key', 'scope:Scopes', 'token:Access token (or paste one)']
       .map(s => { const [k, l] = s.split(':'); return `<label class="f">${l}</label><input type="${k === 'apiKey' || k === 'token' ? 'password' : 'text'}" data-act="api" data-on="input" data-k="${k}" value="${esc(state.api[k] || '')}" autocomplete="off">`; }).join('')}
     <p class="small muted" id="api-saved">Saved on this device as you type.</p>
-    <div class="btns"><button class="btn" data-act="login">Log in</button><button class="btn primary" data-act="sync">Sync roster</button>
+    <div class="btns"><button class="btn" data-act="login">Log in</button><button class="btn primary" data-act="sync" ${syncing ? 'disabled' : ''}>${syncing ? '<span class="spin"></span>Syncing…' : 'Sync roster'}</button>
       <button class="btn" data-act="copyConnect">Copy settings</button></div>
     <p class="small muted">The home-screen app and Safari keep separate storage on iPhone. To move these settings across, tap <b>Copy settings</b>, open the other one, paste into <b>Import &amp; export</b> above and tap <b>Import pasted</b>. The API key and login are not included.</p></div>
 
@@ -375,15 +375,28 @@ ACTIONS.copyConnect = async () => {
   catch { $('#imp').value = text; toast('Copy blocked: the settings are in the Import box above; copy them from there.'); }
 };
 ACTIONS.login = async () => { try { await startLogin(state.api); } catch (e) { toast(e.message); } };
+let syncing = false;
+// what a sync can change on a character, to count how many actually changed
+const syncPrint = (c) => JSON.stringify([c.owned, c.level, c.gear, c.yellow, c.red, c.iso, c.power, c.abilities, c.stats || 0, c.traits, c.role, c.kit ? Object.values(c.kit).map(a => a.text) : 0]);
 ACTIONS.sync = async () => {
+  if (syncing) return;
+  syncing = true; render();
   try {
-    toast('Syncing…');
+    const before = new Map(state.chars.map(c => [c.id, syncPrint(c)]));
     const { roster, nameLookup, kitNote } = await fetchRoster(state.api);
     const r = importRosterJSON(state, roster, nameLookup);
     state.lastSync = { at: Date.now(), n: r.n, kitNote: kitNote || '' };
-    const hadDraft = !!DS().saved?.locked?.length, reset = simRosterChanged(); persist(); render();
-    toast(`Synced ${r.n} characters${kitNote ? ' · ' + kitNote : ''}${reset ? ' · changes found: the draft starts over' : hadDraft ? ' · no changes: draft kept' : ''}`);
-  } catch (e) { toast('Sync failed: ' + e.message); }
+    let added = 0, changed = 0;
+    for (const c of state.chars) { const b = before.get(c.id); if (b === undefined) { if (c.owned) added++; } else if (b !== syncPrint(c)) changed++; }
+    const hadDraft = !!DS().saved?.locked?.length, reset = simRosterChanged(); persist();
+    syncing = false; render();
+    const parts = [];
+    if (changed) parts.push(`${changed} character${changed === 1 ? '' : 's'} changed`);
+    if (added) parts.push(`${added} new`);
+    toast(parts.length || reset
+      ? `Synced: ${parts.join(', ') || 'changes found'}${reset && hadDraft ? ' · the drafts start over' : ''}`
+      : 'Already up to date: no changes');
+  } catch (e) { syncing = false; render(); toast('Sync failed: ' + e.message); }
 };
 
 ACTIONS.calibrate = () => {

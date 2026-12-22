@@ -139,3 +139,5 @@ html, body { overflow-x: hidden; }
 .bk-n { font-size: 11px; line-height: 1.3; }
 .bk-g { font-size: 11px; padding: 4px 8px; border-top: 1px solid var(--line); color: var(--accent); }
 .btn:disabled{opacity:.45;pointer-events:none}
+.spin { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
