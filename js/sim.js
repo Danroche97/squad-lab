@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 111;
+export const ENGINE_VERSION = 112;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -742,12 +742,13 @@ export function fight(A, B, rnd, syn, opts = {}) {
               m.kit = src.kit; m.clone = true; m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk;
               m.abil = { basic: abLv, special: abLv, ultimate: abLv, passive: abLv }; }
             else if (/^mirror image/i.test(name) && u.kit) { // Loki's Mirror Images: high damage, low health decoys that only use Loki's basic, with his traits
-              m.kit = { basic: u.kit.basic }; m.traits = new Set([...u.traits, 'Summon', 'Minion']); m.role = u.role;
+              const mk = extraPk(EXTRA.get('id:' + u.id + 'Minion')); /* the synced image kit (LokiMinion, MysterioMinion), else the summoner's basic */
+              m.kit = mk ? { basic: mk.basic, passive: mk.passive } : { basic: u.kit.basic }; m.traits = new Set([...u.traits, 'Summon', 'Minion']); m.role = u.role;
               const loki = /^loki\b/i.test(u.name); /* the level table is Loki's; other Mirror Images (Mysterio) use the kit's % */
               m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || (loki ? MI_HP[abLv] : 1))); m.atk = u.atk * SIM.summonAtk * (o.atk || (loki ? MI_DMG[abLv] : 1)); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
             else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
             if (!m.kit && /^ultron minions?$/i.test(name)) { const t = MINION_TYPES[(rnd() * MINION_TYPES.length) | 0]; m.name = 'Ultron ' + t; const x = extraFor(m.name, rnd); m.kit = extraPk(x) || minionKit(t); if (x?.traits?.length) for (const tr of x.traits) m.traits.add(tr); }
-            else if (!m.kit) { const x = extraFor(name, rnd); if (x) { if (x.name !== name && /\(.*\)/.test(x.name)) m.name = x.name; m.kit = extraPk(x); for (const tr of x.traits || []) m.traits.add(tr); } } /* the summon's real kit, when the sync downloaded it */
+            else if (!m.kit) { const x = extraFor(name, rnd) || EXTRA.get('id:' + u.id + 'Minion'); if (x) { if (x.name !== name && /\(.*\)/.test(x.name)) m.name = x.name; m.kit = extraPk(x); for (const tr of x.traits || []) m.traits.add(tr); } } /* the summon's real kit, when the sync downloaded it */
             m.tm = 0; m.summoned = true; m.kit && listen(m);
             units.push(m); ver++;
             L && lg('summon', `${nm(u)} summons ${nm(m)}${m.clone ? ' (clone)' : ''}`, u.side);

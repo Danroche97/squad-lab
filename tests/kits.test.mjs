@@ -839,3 +839,14 @@ test('summon variants: an exact variant name gets that kit; a base name picks on
   assert.ok(exact.some(t => /uses Sword Slash/.test(t)) && !exact.some(t => /uses Gun Shot/.test(t)), exact.join(' | '));
   assert.ok(any.some(t => /uses Sword Slash/.test(t)) && any.some(t => /uses Gun Shot/.test(t)), 'both variants should appear');
 });
+
+test('Mirror Images use the synced <summoner id>Minion kit (LokiMinion)', async () => {
+  const { setExtras } = await import('../js/sim.js');
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  setExtras([{ id: 'LokiMinion', name: 'Loki', status: 'summon', traits: [], kit: { basic: { name: 'Eldritch Bolt', text: 'Attack primary target for 260% Piercing. 50% chance to gain Evade.' } } }]);
+  const L = { id: 'Loki', name: 'Loki', strength: 1e5, role: 'Controller', traits: ['Villain'], stats: st(1e5, 10000, 300), kit: { basic: { name: 'Lokis Basic', text: 'Attack primary target for 100% damage.' }, ultimate: { name: 'U', cost: 0, text: 'Summon 2 Mirror Images.' } } };
+  const E = { id: 'e', name: 'E', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
+  const log = []; fight([L], [E], rng32(1), new Map(), { log, maxActions: 8 }); setExtras([]);
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  assert.ok(T.some(t => /^Mirror Image.* uses Eldritch Bolt/.test(t)), T.join(' | '));
+});
