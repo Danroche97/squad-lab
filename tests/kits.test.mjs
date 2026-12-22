@@ -728,3 +728,18 @@ test('Mirror Images: 10% of Loki\'s health and 70% of his damage, times the Ulti
   const L = []; const log = []; fight([mk(7)], [{ id: 'e', name: 'E', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } }], rng32(1), new Map(), { log, maxActions: 2 });
   assert.ok(log.some(e => /summons/.test(e.t || '')), log.map(e => e.t).join(' | '));
 });
+
+test('Doctor Doom: Special blows up his own Doombots (not the enemy); Ultimate targets self + the right allies; counts only summoned ACOLYTE OF DOOM allies', () => {
+  const k = parseKit({
+    special: { name: 'S', cost: 4, text: 'Attack all enemies for 300% damage + apply Heal Block.\nThis attack gains +50% damage per summoned ACOLYTE OF DOOM ally.\n\nClear all Deathproof from all Doombot allies + attack them for 5,000% damage.' },
+    ultimate: { name: 'U', cost: 10, text: 'Clear 2 negative effects from self, the most injured non-summoned ally, and the ally with the highest Damage.\nHeal self and the most injured non-summoned ally for 50% of this character\'s Max Health.\n\nFill Speed Bar by 200% for self and the ally with the highest Damage.' },
+    passive: { name: 'P', text: 'On Turn, summon a Doombot and if this character has:\n > 2 or more summoned ACOLYTE OF DOOM allies, gain Defense Up for 2 turns.' } }, ['Acolyte Of Doom']);
+  const big = k.special.steps.flatMap(s => s.ops).find(o => o.op === 'attack' && o.pct === 5000);
+  assert.equal(big.to, 'otherAllies'); assert.deepEqual(big.names, ['Doombot']);
+  assert.ok(k.special.steps.flatMap(s => s.ops).some(o => o.per?.summoned));
+  const tm = k.ultimate.steps.flatMap(s => s.ops).find(o => o.op === 'tm');
+  assert.deepEqual(tm.parts.map(p => p.to), ['self', 'topDmgAlly']);
+  const clr = k.ultimate.steps.flatMap(s => s.ops).find(o => o.op === 'clear');
+  assert.deepEqual(clr.parts.map(p => p.to), ['self', 'injuredAlly', 'topDmgAlly']);
+  assert.ok(k.passive.steps.some(s => s.cond?.summoned));
+});

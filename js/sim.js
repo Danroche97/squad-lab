@@ -55,7 +55,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 99;
+export const ENGINE_VERSION = 100;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -461,7 +461,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'selfHp': return (c.dir === 'above' ? u.hp / u.maxHp > c.pct / 100 : u.hp / u.maxHp < c.pct / 100) ? 1 : 0;
       case 'selfLacks': return c.effects.some(e => has(u, e)) ? 0 : 1;
       case 'allyName': return allies.some(a => a !== u && (c.names || [c.name]).some(nm => a.name.toLowerCase().includes(nm.toLowerCase()))) ? 1 : 0;
-      case 'ally': return allies.filter(a => a !== u && anyTr(a, c.traits)).length >= (c.min || 1) ? 1 : 0;
+      case 'ally': return allies.filter(a => a !== u && (!c.summoned || a.summoned) && anyTr(a, c.traits)).length >= (c.min || 1) ? 1 : 0;
       case 'forEach': {
         const pool = c.who === 'enemy' ? foes : allies.filter(a => a !== u);
         return Math.min(4, pool.filter(a => anyTr(a, c.traits)).length);
@@ -480,6 +480,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       return foe ? [foe] : primary?.alive ? [primary] : [];
     }
     if (code === 'subject') return ev?.subject?.alive ? [ev.subject] : [];
+    if (code === 'list') { const out = []; for (const p of o.parts) for (const x of resolve(p.to, u, primary, p.traits, ev, p)) if (!out.includes(x)) out.push(x); return out; }
     let list = resolve0(code, u, primary, o);
     if (o?.names) list = list.filter(x => o.names.some(nm => nameIs(x, nm)));
     if (o?.summoned) list = list.filter(x => x.summoned);
@@ -496,7 +497,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'topTmEnemy': return foes.length ? [foes.reduce((a, b) => (b.tm > a.tm ? b : a))] : [];
       case 'allies': return allies;
       case 'otherAllies': return allies.filter(a => a !== u);
-      case 'injuredAlly': return [...allies].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, o?.pick || 1);
+      case 'topDmgAlly': { const o2 = allies.filter(a => a !== u); return o2.length ? [o2.reduce((a, b) => (b.atk > a.atk ? b : a))] : []; }
+      case 'injuredAlly': return allies.filter(a => !o?.nonSummoned || !a.summoned).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, o?.pick || 1);
       case 'enemies': return foes;
       case 'randomEnemy': { const pool = [...foes], out = []; for (let i = 0; i < (o?.pick || 1) && pool.length; i++) out.push(pool.splice((rnd() * pool.length) | 0, 1)[0]); return out; }
       case 'adjacent': return others.slice(0, 2);
@@ -550,7 +552,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'targetFx': return primary?.fx.get(p.effect) || 0;
       case 'selfFx': return u.fx.get(p.effect) || 0;
       case 'allyNamed': return allies.filter(a => a !== u && p.names.some(nm => nameIs(a, nm))).length;
-      case 'allyTraits': return allies.filter(a => a !== u && (!p.traits.length || anyTr(a, p.traits))).length;
+      case 'allyTraits': return allies.filter(a => a !== u && (!p.summoned || a.summoned) && (!p.traits.length || anyTr(a, p.traits))).length;
       case 'enemyTraits': return foes.filter(a => !p.traits.length || anyTr(a, p.traits)).length;
       default: return 0;
     }
@@ -681,7 +683,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
             let name = o.name;
             if (o.names) { const miss = o.names.filter(nm => !alive(u.side).some(a => nameIs(a, nm))); if (!miss.length) break; name = miss[(rnd() * miss.length) | 0]; }
             const src = o.clone ? (o.clone === 'self' ? u : primary) : null; if (o.clone && !src) break;
-            const m = mkUnit({ id: u.id + '~' + units.length, name: src ? src.name : name, strength: 1000, role: src ? src.role : 'Brawler', traits: src ? [...src.traits] : ['Summon'] }, u.side, rnd);
+            const m = mkUnit({ id: u.id + '~' + units.length, name: src ? src.name : name, strength: 1000, role: src ? src.role : 'Brawler', traits: src ? [...src.traits] : [...u.traits, 'Summon', 'Minion'] }, u.side, rnd);
             if (src) { // a clone copies the target's whole kit, but its stats come from the summoner (reduced summon baseline × the kit's %) and every ability is at the summoning ability's level
               m.kit = src.kit; m.clone = true; m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk;
               m.abil = { basic: abLv, special: abLv, ultimate: abLv, passive: abLv }; }
