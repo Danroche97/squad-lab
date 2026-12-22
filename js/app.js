@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 117; // bump with sw.js VERSION
+const APP_VERSION = 118; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -636,7 +636,7 @@ function simEnsure() {
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
     else if (m.type === 'draftError') { draftFail(`Error: ${m.message}\nFight: ${m.fight}\nStep: ${m.status}\n${m.stack}`); }
     else if (m.type === 'draft') {
-      draftLastMsg = Date.now(); if (draftProblem?.stuck) draftProblem = null;
+      draftLastMsg = Date.now(); if (draftProblem?.stuck) draftProblem = null; if (m.runaways) draftRunaways = m.runaways;
       const d = DS(m.id), shown = m.id === activeDraft().id; d.snap = m.snap;
       { const lim = draftDefs().find(x => x.id === m.id)?.maxTeams || 0; if (lim && m.snap.locked.length > lim && workerDraft === m.id && Date.now() - (draftMaxSent[m.id] || 0) > 3000) { draftMaxSent[m.id] = Date.now(); simWorker.postMessage({ cmd: 'draftMax', id: m.id, n: lim }); } } // the engine missed the Max teams setting: send it again
       { const now = Date.now(); if (draftPace.id === m.id && draftPace.t && now > draftPace.t && m.snap.fights >= draftPace.f) { const r = (m.snap.fights - draftPace.f) / ((now - draftPace.t) / 1000); draftPace.rate = draftPace.rate ? draftPace.rate * 0.7 + r * 0.3 : r; } Object.assign(draftPace, { id: m.id, t: now, f: m.snap.fights }); }
@@ -840,7 +840,10 @@ function draftTeamRow(L, i) {
     <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${chars.map(c => `<span class="chip" data-act="char" data-id="${esc(c.id)}" style="display:inline-flex;align-items:center;gap:4px">${avatar(c, 'sm')}${esc(c.name)}</span>`).join('')}</div></div></div>`;
 }
 function draftBody() { return `<div id="draft-cur">${draftCur()}</div><div id="draft-list">${draftList()}</div>`; }
-function draftList() { const locked = DS().snap?.locked || []; return locked.length ? `<div class="list" style="margin-top:8px">${(() => { const nm = teamNames(locked.map(L => L.ids)); return locked.map((L, i) => draftTeamRow({ ...L, name: nm[i] }, i)).join(''); })()}</div>` : ''; }
+let draftRunaways = null;
+function runawayNote() { const r = draftRunaways; return r ? `<div class="small" style="margin:8px 0 0;color:var(--bad)">${r.count} fight${r.count === 1 ? '' : 's'} stopped early because an ability kept looping (scored on remaining health). Latest: ${esc(r.list[0])} <button class="btn" data-act="copyRunaways">Copy details</button></div>` : ''; }
+ACTIONS.copyRunaways = () => navigator.clipboard?.writeText(`Fights stopped because an ability looped (${draftRunaways?.count || 0} in all), Squad Lab v${APP_VERSION}:\n` + (draftRunaways?.list || []).join('\n')).then(() => toast('Copied'), () => toast('Copy failed'));
+function draftList() { const locked = DS().snap?.locked || []; return runawayNote() + (locked.length ? `<div class="list" style="margin-top:8px">${(() => { const nm = teamNames(locked.map(L => L.ids)); return locked.map((L, i) => draftTeamRow({ ...L, name: nm[i] }, i)).join(''); })()}</div>` : ''); }
 function draftCur() {
   if (draftProblem) return `<div class="card" style="margin:10px 0 0;border-color:var(--bad)"><b>${draftProblem.stuck ? 'The draft has stopped making progress' : 'The draft hit an error'}</b>
     <pre class="small" style="white-space:pre-wrap;margin:6px 0">${esc(draftProblem.text)}</pre>

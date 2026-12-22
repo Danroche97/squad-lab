@@ -881,3 +881,13 @@ test('"all HERO COSMIC allies" targets allies with both traits (sim filter), "al
 test('Scarlet Witch "your total squad" health redistribution includes her', () => {
   assert.equal(parseKit({ special: { name: 'S', cost: 1, text: 'Redistribute your total squad health evenly.' } }, []).special.steps[0].ops[0].to, 'allies');
 });
+
+test('a looping fight is stopped, scored on health, and reported with the move that looped', async () => {
+  const S = await import('../js/sim.js');
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const mk = (id) => ({ id, name: id, strength: 1e5, role: 'Support', traits: ['HERO'], stats: st(1e9, 1, 100), kit: { basic: { name: 'B', text: 'Apply Defense Up to self. Attack primary target for 1% damage.' } } });
+  const old = S.SIM.maxWork; S.SIM.maxWork = 200; const n0 = S.runaways.count || 0;
+  let r; try { r = S.fight([mk('Looper')], [mk('Other')], rng32(1), new Map()); } finally { S.SIM.maxWork = old; }
+  assert.ok(r && (r.winner === 0 || r.winner === 1));
+  assert.equal(S.runaways.count, n0 + 1); assert.match(S.runaways[0], /Looper vs Other — turn \d+: .*×\d+/);
+});

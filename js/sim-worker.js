@@ -1,6 +1,6 @@
 // Background simulation worker. Runs only while the app is open; the app
 // saves progress so it picks up where it left off next time.
-import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, setExtras, fitStats, proven, lastFight, ENGINE_VERSION } from './sim.js';
+import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, setExtras, fitStats, proven, lastFight, runaways, ENGINE_VERSION } from './sim.js';
 postMessage({ type: 'hello', v: ENGINE_VERSION });
 
 let D = null, Did = null, drun = false, dtimer = null, dlast = 0;
@@ -29,7 +29,7 @@ function dloop() {
     return;
   }
   const now = Date.now();
-  if (now - dlast > 600 || D.ended) { dlast = now; postMessage({ type: 'draft', id: Did, snap: D.snapshot() }); }
+  if (now - dlast > 600 || D.ended) { dlast = now; postMessage({ type: 'draft', id: Did, snap: D.snapshot(), runaways: runaways.length ? { list: [...runaways], count: runaways.count } : null }); }
   if (D.ended) { drun = false; postMessage({ type: 'draftSaved', id: Did, data: D.save() }); return; }
   dtimer = setTimeout(dloop, delay);
 }

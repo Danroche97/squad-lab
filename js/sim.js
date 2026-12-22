@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 117;
+export const ENGINE_VERSION = 118;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -75,6 +75,7 @@ export const SIM = {
   tmShare: 150,        // turn meter (of 1000) given to teammates × synergy on special/ult
   counterMult: 0.6, /* counters and assists: 60% of the Basic's damage */ crit: 0.25, critMult: 1.75, dodge: 0.12, blockAmt: 0.5, block: { Protector: 0.2, Brawler: 0.1 }, blockBase: 0.05, spread: 0, spdJitter: 0.2, startTM: 0, defUp: 0.3, offUp: 0.25, // startTM 0: everyone starts on an empty Speed Bar; unsynced (estimated) speeds still vary ±10%
   maxActions: 400,
+  maxWork: 300000, // abilities, reactions and attacks in one fight; past this an ability is looping and the fight is stopped
   resistMin: 0.05, resistMax: 0.95, // Focus vs Resistance: chance to land = Focus ÷ Resistance, kept between these (exact curve unpublished)
   reviveHp: 0.3, /* Revive Once / revive chance with no % stated: 30% health */
   boardMax: 10, summonHp: 0.1, summonAtk: 0.7, // summons: 10% of the summoner's health and 70% of its damage (armor/focus/resistance follow), times the kit's "N% normal Health/Damage"
@@ -246,8 +247,12 @@ const EVOF = { allyDeath: 'death', allyAttacked: 'attacked', allyTurnEnd: 'turnE
  */
 // the lineups of the fight in progress, so a crash can be reported with who was fighting
 export const lastFight = { A: null, B: null };
+/** Fights stopped because an ability looped: the latest few, and how many in all. */
+export const runaways = [];
 export function fight(A, B, rnd, syn, opts = {}) {
-  lastFight.A = A; lastFight.B = B; let turnWork = 0;
+  lastFight.A = A; lastFight.B = B; let turnWork = 0, work = 0, hot = null;
+  // a looping ability: count the work, and near the limit note who is doing it, so the report can name the move
+  const spend = (who, what) => { if (++work < SIM.maxWork * 0.95) return; hot = hot || new Map(); const k = `${who?.name || '?'}: ${what}`; hot.set(k, (hot.get(k) || 0) + 1); if (work > SIM.maxWork) throw { runaway: true }; };
   // optional play-by-play for one fight (opts.log = []); off in the background sim
   const L = opts.log || null; let lv = 0;
   const nm = (x) => x ? `\u0001${x.side}${x.name}\u0002` : '?';
@@ -288,7 +293,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   };
   const hit = (u, t, mult, pierce = false, canCounter = true, sure = false, mod = null) => {
     lastDmg = 0; lastLanded = false; lastCountered = false;
-    if (++turnWork > 5000) throw new Error(`One turn made over 5,000 attacks (turn ${actions}) and the fight was stopped`);
+    if (++turnWork > 5000) { hot = hot || new Map([[`${u.name}: attack`, 5000]]); throw { runaway: true }; } spend(u, 'attack');
     if (!t.alive || (!u.alive && !fieldRun)) return false;
     if (has(u, 'Blind')) { take(u, 'Blind'); L && lg('miss', `${nm(u)} is Blinded and misses ${nm(t)}`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
     if (!sure && has(t, 'Evade') && !has(t, 'Stun')) { take(t, 'Evade'); L && lg('miss', `${nm(t)} Evades ${nm(u)}'s attack`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
@@ -430,7 +435,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   function emit(type, e) {
     const list = on[type];
     if (!list || depth > 1 || reactions > 300) return;
-    for (const { u, st } of list) {
+    for (const { u, st } of list) { spend(u, `reacts to ${type}`);
       {
         const et = st.ev.type;
         if (!u.alive && et !== 'death') continue;
@@ -613,7 +618,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   // an effect was taken away (cleared, flipped, moved, run out): "When this character loses Charged", "If any Charged were cleared"
   const lost = (t, e, st) => { L && lg('fx', `${nm(t)} loses ${e}`, t.side); if (st) (st.clearedFx || (st.clearedFx = {}))[e] = 1; on.lost && emit('lost', { subject: t, effect: e, all: !t.fx.has(e) }); };
   const runOps = (u, ops, primary, st, ev) => {
-    for (const o of ops) {
+    for (const o of ops) { spend(u, o.op + (o.effect ? ' ' + o.effect : ''));
       fxSrc = u;
       if (o.chance != null && rnd() >= o.chance) continue;
       const R = () => o.to === 'lastTargets'
@@ -938,8 +943,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
   for (const u of units) if (u.iso?.cls === 'fortifier') isoBarrier(u, u.maxHp * Math.min(0.15, 0.03 * isoS(u))); // Fortifier: Barrier on spawn
 
   let actions = 0;
-  while (actions < SIM.maxActions) {
-    turnWork = 0; // counted per turn, not by the clock: a phone pausing the app mid-fight must not look like a stuck fight
+  let stopped = null;
+  try { while (actions < SIM.maxActions) {
+    turnWork = 0; reactions = 0; // counted per turn, not by the clock: a phone pausing the app mid-fight must not look like a stuck fight
     const a0 = alive(0), a1 = alive(1);
     if (!a0.length || !a1.length) break;
     // speed bar: advance to the next unit reaching 1000 turn meter
@@ -997,6 +1003,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
     }
     tickDown(actor);
     on.turnEnd && emit('turnEnd', { subject: actor });
+  } } catch (e) { // a looping ability: end the fight here, score it on health, and remember who did it
+    if (!e?.runaway) throw e;
+    const top = [...(hot || new Map())].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k} ×${n}`).join('; ');
+    stopped = `${A.map(c => c.name).join(', ')} vs ${B.map(c => c.name).join(', ')} — turn ${actions}: ${top}`;
+    runaways.unshift(stopped); runaways.length = Math.min(runaways.length, 5); runaways.count = (runaways.count || 0) + 1;
   }
   const a0 = alive(0), a1 = alive(1);
   const hpFrac = (side) => { const us = units.filter(u => u.side === side && !u.summoned); return us.reduce((s, u) => s + (u.alive ? u.hp / u.maxHp : 0), 0) / (us.length || 1); };
@@ -1006,7 +1017,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   // timeout (or simultaneous wipe): most remaining health fraction wins
   const frac = (side) => units.filter(u => u.side === side).reduce((s, u) => s + u.hp / u.maxHp, 0);
   const w = frac(0) >= frac(1) ? 0 : 1;
-  return end(w, `${a0.length || a1.length ? 'Turn limit reached' : 'Both teams fell together'}: Team ${w ? 'B' : 'A'} wins on remaining health`);
+  return end(w, `${stopped ? 'An ability looped and the fight was stopped' : a0.length || a1.length ? 'Turn limit reached' : 'Both teams fell together'}: Team ${w ? 'B' : 'A'} wins on remaining health`);
 }
 
 /** Win rate of A vs B over n fights (sides alternate seeds). */
