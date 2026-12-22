@@ -51,7 +51,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 91;
+export const ENGINE_VERSION = 92;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -62,7 +62,7 @@ export const SIM = {
   maxActions: 400,
   resistMin: 0.05, resistMax: 0.95, // Focus vs Resistance: chance to land = Focus ÷ Resistance, kept between these (exact curve unpublished)
   reviveHp: 0.3, /* Revive Once / revive chance with no % stated: 30% health */
-  summonHp: 0.1, summonAtk: 0.7, // summons: 10% of the summoner's health and 70% of its damage (armor/focus/resistance follow), times the kit's "N% normal Health/Damage"
+  boardMax: 10, summonHp: 0.1, summonAtk: 0.7, // summons: 10% of the summoner's health and 70% of its damage (armor/focus/resistance follow), times the kit's "N% normal Health/Damage"
   // effects (MSF-like values) used by real kits
   fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.5, fxBleed: 0.5, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.1, barrierCap: 0.3, /* Barrier tops out at 30% of the holder's Max Health */ // Speed Up/Slow ±50%; Bleed = 50% of the applier's Damage per stack (ignores armor; exact % unconfirmed); Regeneration = 10% of the applier's Max Health per stack; Vulnerable +10% damage taken
   kitPct: 300,         // a 300% attack hits as hard as a generic basic
@@ -633,11 +633,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
             hit(c, t, b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1, b?.pp ? b.pp / SIM.kitPct * (b.hits || 1) : b?.pierce, false, false, { critAdd: 0, dmgAdd: add });
           }
         } break;
-        case 'summon': { // summons only fill empty slots (5 per side)
+        case 'summon': { // a side holds at most SIM.boardMax: the starting 5 plus 5 extra slots for summons, clones and Mirror Images
           let made = false;
-          const k = Math.min(5, Math.round((o.nMax ? o.n + Math.floor(rnd() * (o.nMax - o.n + 1)) : (o.n || 1)) * (o.per ? perN(o.per, u, primary) : 1)));
+          const k = Math.min(SIM.boardMax, Math.round((o.nMax ? o.n + Math.floor(rnd() * (o.nMax - o.n + 1)) : (o.n || 1)) * (o.per ? perN(o.per, u, primary) : 1)));
           for (let i = 0; i < k; i++) {
-            if (alive(u.side).length >= 5) break;
+            if (alive(u.side).length >= SIM.boardMax) break;
             let name = o.name;
             if (o.names) { const miss = o.names.filter(nm => !alive(u.side).some(a => nameIs(a, nm))); if (!miss.length) break; name = miss[(rnd() * miss.length) | 0]; }
             const src = o.clone ? (o.clone === 'self' ? u : primary) : null; if (o.clone && !src) break;
@@ -739,7 +739,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     let ab = 'basic';
     // AI: Ultimate, then Special, then Basic; an ability that would do nothing (summon with no free slot, revive with nobody down) is held
     const idle = (k) => { const ops = (K[k]?.steps || []).filter(x => x.when === 'use').flatMap(x => x.ops).filter(o => o.op !== 'note'); if (!ops.length) return false;
-      if (ops.every(o => o.op === 'summon')) return alive(u.side).length >= 5;
+      if (ops.every(o => o.op === 'summon')) return alive(u.side).length >= SIM.boardMax;
       if (ops.every(o => o.op === 'revive')) return !units.some(x => x.side === u.side && !x.alive && !x.summoned);
       return false; };
     if (!has(u, 'Ability Block') && !has(u, 'Silence')) {
