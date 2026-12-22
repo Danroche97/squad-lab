@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 56; // bump with sw.js VERSION
+const APP_VERSION = 57; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -36,12 +36,21 @@ function render() {
   const o = owned();
   $('#subtitle').textContent = o.length ? `${o.length} characters` : '';
   const v = $('#view');
-  v.innerHTML = ({ teams: viewTeams, lineup: viewLineup, sim: viewSim, upgrades: viewUpgrades, roster: viewRoster, more: viewMore }[tab])();
+  try { v.innerHTML = ({ teams: viewTeams, lineup: viewLineup, sim: viewSim, upgrades: viewUpgrades, roster: viewRoster, more: viewMore }[tab] || viewSim)(); }
+  catch (e) { // never leave a tab blank: show what broke so it can be reported
+    console.error(e); lastViewError = `${TITLES[tab]} tab (v${APP_VERSION}): ${e && e.message}\n${(e && e.stack || '').split('\n').slice(0, 6).join('\n')}`;
+    v.innerHTML = `<div class="card"><h2>This tab hit an error</h2><p class="small muted">Copy the details and paste them to get it fixed.</p>
+      <pre class="small" style="white-space:pre-wrap;overflow:auto;max-height:40vh">${esc(lastViewError)}</pre>
+      <div class="btns"><button class="btn primary" data-act="copyViewError">Copy error details</button>${tab === 'sim' ? '<button class="btn" data-act="clearDraftData">Clear saved draft data</button>' : ''}</div></div>`;
+  }
   bind(v);
 }
 
 // Event delegation via data-act attributes
 const ACTIONS = {};
+let lastViewError = '';
+ACTIONS.copyViewError = () => navigator.clipboard?.writeText(lastViewError).then(() => toast('Copied'), () => toast('Copy failed'));
+ACTIONS.clearDraftData = () => { if (!confirm('Clear all saved draft and simulation results? Your roster and draft filters are kept.')) return; try { simWorker?.terminate(); } catch { /* */ } simWorker = null; draftRunning = false; simRunning = false; simStore = {}; simSaveNow(); render(); };
 function bind(root) {
   root.querySelectorAll('[data-act]').forEach(el => {
     const ev = el.dataset.on || (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' ? 'change' : 'click');
@@ -751,7 +760,8 @@ function draftCountText() {
   const d = DS().snap; if (!d) return DS().saved?.locked?.length ? `${DS().saved.locked.length} teams drafted (paused)` : 'Not started';
   const p = draftRunning ? '' : ' (paused)';
   if (!d.done || d.drafting) return `Drafting team #${d.locked.length + 1} · ${d.remaining} characters left · ${d.fights.toLocaleString()} fights${p}`;
-  return `${d.locked.length} team${d.locked.length === 1 ? '' : 's'} · ${d.checks.toLocaleString()} challenge${d.checks === 1 ? "" : "s"}, ${d.changes} change${d.changes === 1 ? '' : 's'} · ${d.fights.toLocaleString()} fights${p}`;
+  const ch = d.checks || 0, cg = d.changes || 0; // older saves don't have these
+  return `${d.locked.length} team${d.locked.length === 1 ? '' : 's'} · ${ch.toLocaleString()} challenge${ch === 1 ? '' : 's'}, ${cg} change${cg === 1 ? '' : 's'} · ${d.fights.toLocaleString()} fights${p}`;
 }
 // advertised (in-game) power of a lineup, added up
 const gamePower = (ids) => ids.reduce((s, id) => { const c = state.chars.find(x => x.id === id); return s + (c?.power || (c ? strength(c, state.weights) : 0)); }, 0);
