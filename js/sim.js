@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 106;
+export const ENGINE_VERSION = 107;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -117,7 +117,9 @@ export function setExtras(list) { EXTRA = new Map(); for (const x of list || [])
 const extraPk = (x) => { if (!x) return null; if (x._pk === undefined) x._pk = parseKit(x.kit, KNOWN.length ? KNOWN : (x.traits || [])); return x._pk; };
 const extraFor = (name) => EXTRA.get(nk(name)) || null;
 // "Thanos" → his Empowered form, if the sync has one
-const formOf = (name, form) => { const b = nk(name); for (const x of EXTRA.values()) { const n = String(x.name || '').toLowerCase() + ' ' + String(x.id || '').toLowerCase(); if (n.includes(form) && nk(x.name).replace(form, '') === b) return x; } for (const x of EXTRA.values()) { const n = (String(x.name) + ' ' + String(x.id)).toLowerCase(); if (n.includes(form) && nk(x.name).includes(b) && !/endgame/.test(n)) return x; } return null; };
+const formOf = (name, form, id) => { const b = nk(name); for (const x of EXTRA.values()) { const n = String(x.name || '').toLowerCase() + ' ' + String(x.id || '').toLowerCase(); if (n.includes(form) && nk(x.name).replace(form, '') === b) return x; } for (const x of EXTRA.values()) { const n = (String(x.name) + ' ' + String(x.id)).toLowerCase(); if (n.includes(form) && nk(x.name).includes(b) && !/endgame/.test(n)) return x; }
+  for (const x of EXTRA.values()) if (nk(x.name) === b && x.id !== id && x.status !== 'summon') return x; /* a non-playable twin with the same name ("Thanos") */
+  return null; };
 function kitOf(c) {
   if (!c.kit) return null;
   if (c._pk === undefined) c._pk = parseKit(c.kit, KNOWN.length ? KNOWN : (c.traits || []));
@@ -546,7 +548,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     L && lg('fx', `${nm(t)} resists ${what}`, t.side); return false;
   };
   // Empowered (Thanos): swap to the Empowered form's kit from the next action on, when the sync has it
-  const empower = (t) => { if (t.formed) return; t.formed = true; const x = formOf(t.name, 'empower'), k2 = extraPk(x); if (!k2) return;
+  const empower = (t) => { if (t.formed) return; t.formed = true; const x = formOf(t.name, 'empower', t.id), k2 = extraPk(x); if (!k2) return;
     t.kit = { basic: k2.basic || t.kit.basic, special: k2.special || t.kit.special, ultimate: k2.ultimate || t.kit.ultimate, passive: k2.passive || t.kit.passive };
     for (const k of ['special', 'ultimate']) if (t.kit[k]) t.en[k] = Math.min(t.en[k], t.kit[k].cost);
     for (const key of Object.keys(on)) on[key] = on[key].filter(r => r.u !== t); listen(t);

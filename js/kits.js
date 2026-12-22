@@ -1043,6 +1043,7 @@ const NO_EFFECT = new RegExp([
 ].join('|'), 'i');
 function tidy(s) {
   return s
+    .replace(/\bif this character has, (\d+ or more)/gi, 'if this character has $1')
     .replace(/^(?:gain|this character gains) (\+[\d,]+% (?:extra )?(?:resistance|focus|armor|damage|crit chance|crit damage|speed|dodge chance|block chance)) while ([A-Z][\w ]+?)\.?$/i, 'While $2, gain $1.')
     .replace(/^((?:On Spawn[:,] )?Gain .+? for \d+ turns), if this character does not gain Taunt, instead, .*$/i, '$1')
     .replace(/, Slow, and this action gains \+[\d,]+% Extra Focus instead\.?$/i, ', and Slow, instead')
