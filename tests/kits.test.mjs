@@ -771,3 +771,15 @@ test('Thanos: "+2,500% Extra Resistance while Taunting" applies while Taunting; 
   assert.ok(ops.some(o => o.op === 'aura' && o.effect === 'Taunt' && o.stats[0].key === 'resist' && o.stats[0].pct === 2500), JSON.stringify(ops));
   assert.deepEqual(ops.filter(o => o.op === 'energy').map(o => o.to), ['self', 'randomAdjAlly']);
 });
+
+test('Black Order: "a LEGENDARY VILLAIN"/"a HERO CONTROLLER" need both traits; copy positives from target to self; "Repeat this attack" repeats the steal too', () => {
+  const T = ['Villain', 'LEGENDARY', 'HERO', 'CONTROLLER', 'OMEN'];
+  const cull = parseKit({ special: { name: 'S', cost: 5, text: 'Clear 2 negative effects on self.\nIf a LEGENDARY VILLAIN is an ally, clear all negative effects on self, instead.' },
+    ultimate: { name: 'U', cost: 5, text: 'Attack primary target for 440% damage.\n\nCopy and clear all positive effects from primary target to self.' } }, T);
+  assert.ok(cull.special.steps[1].cond.allTraits);
+  assert.equal(cull.ultimate.steps[1].ops[0].from.to, 'primary');
+  const maw = parseKit({ basic: { name: 'B', text: 'Attack primary target for 130% Piercing.\n\nApply 2 Bleed. If the primary target is a HERO CONTROLLER, apply 2 Bleed for 2 turns instead.' },
+    ultimate: { name: 'U', cost: 7, text: 'Steal 3% Health from all enemies and redistribute to all allies.\nIf this character has 3 OMEN allies, flip 1 positive effect on each enemy.\nRepeat this attack 4 additional times.' } }, T);
+  assert.ok(maw.basic.steps.some(s => s.cond?.allTraits));
+  assert.equal(maw.ultimate.steps.filter(s => s.ops.some(o => o.op === 'steal')).length, 5);
+});

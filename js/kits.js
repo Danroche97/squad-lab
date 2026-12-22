@@ -202,6 +202,11 @@ function subCond(c, traits) {
 
 // Leading condition of a sentence: { cond, rest } or null.
 function condition(s, traits) {
+  const r = condition0(s, traits), c = r?.cond, ph = s.match(/\b(?:is|are) an? ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+)\b/) || s.match(/\ban? ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+) (?:is|are) an? ally\b/);
+  if (c && /^(?:ally|target|self)$/.test(c.k) && c.traits?.length > 1 && ph && !/\b(?:OR|AND)\b/.test(ph[1])) c.allTraits = true;
+  return r;
+}
+function condition0(s, traits) {
   let m;
   if ((m = s.match(/^[Ii]f ((?:[A-Z][\w.'\-]*(?: [A-Z][\w.'()\-]*)*, )*(?:[A-Z][\w.'\-]*(?: [A-Z][\w.'()\-]*)*,? )(?:or |and )[A-Z][\w.'()\- ]+? is an? (?:active )?(?:enemy|ally)),\s*(.*)$/))) { const c = subCond(m[1], traits); if (c) return { cond: c, rest: m[2] }; }
   if ((m = s.match(/^[Ii]f this character has (\d+) (?:or more )?((?:[A-Z][A-Z.\- ]+,\s*)+(?:or\s+)?[A-Z][A-Z.\- ]+) allies,\s*(.*)$/)) && findTraits(m[2], traits).length) return { cond: { k: 'ally', traits: findTraits(m[2], traits), min: +m[1] }, rest: m[3] };
@@ -444,7 +449,7 @@ function clause(s, ctx) {
   if ((m = s.match(/^repeat this attack against (.+)$/i)) && ctx.lastAttack) return done([{ ...ctx.lastAttack, ...target(m[1].replace(/\bsummoned\b/i, '').replace(/\btargets\b/i, 'enemy'), 'primary', T) }]);
   if ((m = s.match(/^attack (the enemy with the highest damage|the most injured enemy|a random enemy)$/i)) && ctx.lastAttack) return done([{ ...ctx.lastAttack, ...target(m[1], 'primary', T) }]);
   if ((m = s.match(/^assist (.+?) allies$/i)) && chance < 1 && findTraits(m[1], T).length) return [{ op: 'assistChance', pct: Math.round(chance * 100), traits: findTraits(m[1], T) }];
-  if ((m = s.match(/^copy and clear (all|\d+) positive effects?(?:,? (?:excluding|except) (.+?))?(?: from (.+))?$/i))) { const ex = m[2] ? effList(m[2]) : null; if (m[2] && !ex) return []; return done([{ op: 'move', n: /all/i.test(m[1]) ? 99 : +m[1], kind: 'pos', from: m[3] ? target(m[3], 'primary', T) : { to: ctx.last || 'primary' }, to: 'self', ...(ex ? { except: ex } : {}) }]); }
+  if ((m = s.match(/^copy and clear (all|\d+) positive effects?(?:,? (?:excluding|except) (.+?))?(?: from (.+?))?(?: to (?:self|this character))?$/i))) { const ex = m[2] ? effList(m[2]) : null; if (m[2] && !ex) return []; return done([{ op: 'move', n: /all/i.test(m[1]) ? 99 : +m[1], kind: 'pos', from: m[3] ? target(m[3], 'primary', T) : { to: ctx.last || 'primary' }, to: 'self', ...(ex ? { except: ex } : {}) }]); }
   if ((m = s.match(/^copy and clear ([A-Z][\w ]+?)(?: from (.+))?$/)) && effectAt(m[1])) return done([{ op: 'move', n: 99, kind: isPositive(effectAt(m[1])) ? 'pos' : 'neg', effects: [effectAt(m[1])], from: m[2] ? target(m[2], 'primary', T) : { to: ctx.last || 'primary' }, to: 'self' }]);
   if ((m = s.match(/^end ([A-Z][\w ]+)$/)) && effectAt(m[1])) return done([{ op: 'clearFx', effect: effectAt(m[1]), n: 99, to: 'self' }]);
   if ((m = s.match(/^clear all battlefield effects on the (enemy|allied) side$/i))) return done([{ op: 'clearFields', side: /enemy/i.test(m[1]) ? 'enemy' : 'ally' }]);
@@ -1165,7 +1170,7 @@ export function parseAbility(text, traits = [], kind = 'basic') {
       if (!hd?.ev && /^(?:while|for each|for every \d+|lower enemy|whenever any enemy has)\b/i.test(sent)) { const o = clause(sent, ctx); if (o.length && o.some(x => x.op === 'aura' || x.op === 'perStat' || x.op === 'deny')) { steps.push({ when: 'static', cond: null, ops: o }); continue; } }
       { const sp = specialSentence(sent, traits, ctx, kind); if (sp) { for (const st of sp) { if (st.when === 'react' && !st.ev) { if (ev) { st.ev = ev; } else { st.when = when; } } if (hd?.chance) for (const o of st.ops) o.chance = (o.chance ?? 1) * head.chance; steps.push(st); } continue; } }
       // sentences that change the step before them
-      if (/^(?:this can only trigger|this character can only do this|this can only (?:happen|occur|be triggered)) once per match/i.test(sent)) { const prev = steps[steps.length - 1]; if (prev && prev.ops.some(o => o.op !== 'note')) { prev.cond = prev.cond ? { k: 'all', conds: [prev.cond, { k: 'once' }] } : { k: 'once' }; steps.push({ when: prev.when, cond: null, ops: [{ op: 'note' }] }); continue; } }
+      if (/^(?:this can only trigger|this character can only do this|this can only (?:happen|occur|be triggered)) once per match/i.test(sent)) { const prev = steps[steps.length - 1]; if (prev && JSON.stringify(prev.cond || {}).includes('"once"')) { steps.push({ when: prev.when, cond: null, ops: [{ op: 'note' }] }); continue; } if (prev && prev.ops.some(o => o.op !== 'note')) { prev.cond = prev.cond ? { k: 'all', conds: [prev.cond, { k: 'once' }] } : { k: 'once' }; steps.push({ when: prev.when, cond: null, ops: [{ op: 'note' }] }); continue; } }
       if (/^this(?: attack| ability)? cannot be dodged\.?$/i.test(sent)) { const prev = [...steps].reverse().find(x => x.ops.some(o => o.op === 'attack')); if (prev) { steps.push({ when: prev.when, cond: prev.cond, ops: [{ op: 'flag', unavoidable: true }] }); continue; } }
       if (/^this(?: clear| effect| attack| ability| debuff)? cannot be resisted\.?$/i.test(sent)) { const prev = steps[steps.length - 1]; if (prev) { for (const o of prev.ops) o.noResist = true; steps.push({ when: prev.when, cond: null, ops: [{ op: 'note' }] }); continue; } }
       { const fb = sent.match(/^gain \+?(\d+)% extra focus for this (?:attack|ability)\.?$/i); if (fb) { steps.push({ when: 'use', cond: null, ops: [{ op: 'focusBoost', pct: +fb[1] }] }); continue; } }
@@ -1198,7 +1203,8 @@ export function parseAbility(text, traits = [], kind = 'basic') {
         for (const pc of q[1].match(/\d+/g)) steps.push({ ...prev, cond: { k: 'selfHp', dir: 'above', pct: Math.min(99.9, +pc - 0.1) }, ops: prev.ops.filter(o => o.op === 'attack') });
         continue;
       }
-      if ((bad || !ops.length) && (q = sent.match(/^(?:then,?\s+)?repeat (?:the above|this attack) (\d+) (?:additional |more )?times?\.?$/i)) && steps.length) { const prev = steps[steps.length - 1]; for (let k = 0; k < Math.min(5, +q[1]); k++) steps.push({ ...prev }); continue; }
+      if ((bad || !ops.length) && (q = sent.match(/^(?:then,?\s+)?repeat (?:the above|this attack) (\d+) (?:additional |more )?times?\.?$/i)) && steps.length) { let j = steps.length - 1; while (j > 0 && !steps[j].ops.some(o => /^(?:attack|steal|drain)$/.test(o.op)) && steps[j - 1].when === steps[j].when) j--; if (!steps[j].ops.some(o => /^(?:attack|steal|drain)$/.test(o.op))) j = steps.length - 1; /* "repeat this attack": the attack and what follows it */
+        const block = steps.slice(j).filter(x => x.ops.some(o => o.op !== 'note')); for (let k = 0; k < Math.min(5, +q[1]); k++) for (const b of block) steps.push({ ...b }); continue; }
       if (bad || !ops.length) { unread.push(orig); continue; }
       // "Clear all Deathproof from all Doombot allies + attack them": "them" are those allies, not the enemy
       if (/\+ attack them\b/i.test(sent)) { const k = ops.findIndex(o => o.op === 'attack' && o.to === 'primary'), prev = ops.slice(0, Math.max(0, k)).reverse().find(o => /allies/i.test(o.to || '')); if (k > 0 && prev) Object.assign(ops[k], { to: prev.to }, prev.names ? { names: prev.names } : {}, prev.traits ? { traits: prev.traits } : {}); }

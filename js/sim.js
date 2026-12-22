@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 104;
+export const ENGINE_VERSION = 105;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -161,6 +161,9 @@ const take = (u, e) => { const v = u.fx.get(e) || 0; if (v <= 1) u.fx.delete(e);
 
 // Reaction matchers, shared by every fight (built once, not per fight).
 const anyTr = (x, trs) => !trs || !trs.length || trs.some(t => x.traits.has(t));
+// every trait named ("LEGENDARY VILLAIN": both), whatever the spelling variant
+const allTr = (x, trs) => { const g = new Map(); for (const t of trs || []) { const k = t.toLowerCase().replace(/[^a-z0-9]/g, ''); (g.get(k) || g.set(k, []).get(k)).push(t); } return [...g.values()].every(v => v.some(t => x.traits.has(t))); };
+const trOk = (x, c) => c.allTraits ? allTr(x, c.traits) : anyTr(x, c.traits);
 const MATCH = {
   attacked: (u, e) => e.subject === u,
   allyAttacked: (u, e, ev) => (e.subject !== u || ev.self) && e.subject.side === u.side && (!ev.has || (ev.has === 'barrier' ? e.subject.barrier > 0 : has(e.subject, ev.has))),
@@ -431,8 +434,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (!c) return 1;
     const { allies, foes } = sideOf(u);
     switch (c.k) {
-      case 'self': return anyTr(u, c.traits) ? 1 : 0;
-      case 'target': return primary && anyTr(primary, c.traits) ? 1 : 0;
+      case 'self': return trOk(u, c) ? 1 : 0;
+      case 'target': return primary && trOk(primary, c) ? 1 : 0;
       case 'targetHas': return primary && has(primary, c.effect) ? 1 : 0;
       case 'selfHas': return (u.fx.get(c.effect) || 0) >= (c.min || 1) ? 1 : 0;
       case 'selfHasAny': return c.effects.some(e => has(u, e)) ? 1 : 0;
@@ -474,7 +477,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'selfHp': return (c.dir === 'above' ? u.hp / u.maxHp > c.pct / 100 : u.hp / u.maxHp < c.pct / 100) ? 1 : 0;
       case 'selfLacks': return c.effects.some(e => has(u, e)) ? 0 : 1;
       case 'allyName': return allies.some(a => a !== u && (c.names || [c.name]).some(nm => a.name.toLowerCase().includes(nm.toLowerCase()))) ? 1 : 0;
-      case 'ally': return allies.filter(a => a !== u && (!c.summoned || a.summoned) && anyTr(a, c.traits)).length >= (c.min || 1) ? 1 : 0;
+      case 'ally': return allies.filter(a => a !== u && (!c.summoned || a.summoned) && trOk(a, c)).length >= (c.min || 1) ? 1 : 0;
       case 'forEach': {
         const pool = c.who === 'enemy' ? foes : allies.filter(a => a !== u);
         return Math.min(4, pool.filter(a => anyTr(a, c.traits)).length);
