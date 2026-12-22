@@ -189,7 +189,7 @@ const EVOF = { allyTurnEnd: 'turnEnd', selfDodge: 'dodged', enemyCrit: 'crit', e
 // the lineups of the fight in progress, so a crash can be reported with who was fighting
 export const lastFight = { A: null, B: null };
 export function fight(A, B, rnd, syn, opts = {}) {
-  lastFight.A = A; lastFight.B = B; const tStart = Date.now();
+  lastFight.A = A; lastFight.B = B; let turnWork = 0;
   // optional play-by-play for one fight (opts.log = []); off in the background sim
   const L = opts.log || null; let lv = 0;
   const nm = (x) => x ? `\u0001${x.side}${x.name}\u0002` : '?';
@@ -210,6 +210,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const auraHp = (a) => !a.hp || (a.hp.dir === 'above' ? a.owner.hp / a.owner.maxHp > a.hp.pct / 100 : a.owner.hp / a.owner.maxHp <= a.hp.pct / 100);
   const hit = (u, t, mult, pierce = false, canCounter = true, sure = false, mod = null) => {
     lastDmg = 0;
+    if (++turnWork > 5000) throw new Error(`One turn made over 5,000 attacks (turn ${actions}) and the fight was stopped`);
     if (!t.alive || (!u.alive && !fieldRun)) return false;
     if (has(u, 'Blind')) { take(u, 'Blind'); L && lg('miss', `${nm(u)} is Blinded and misses ${nm(t)}`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
     if (!sure && has(t, 'Evade')) { take(t, 'Evade'); L && lg('miss', `${nm(t)} Evades ${nm(u)}'s attack`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
@@ -720,8 +721,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
 
   let actions = 0;
   while (actions < SIM.maxActions) {
-    // a normal fight takes milliseconds: one still going after 3 s is stuck, so stop it and let it be reported
-    if ((actions & 15) === 15 && Date.now() - tStart > 3000) throw new Error(`A fight ran for over 3 seconds (${actions} turns) and was stopped`);
+    turnWork = 0; // counted per turn, not by the clock: a phone pausing the app mid-fight must not look like a stuck fight
     const a0 = alive(0), a1 = alive(1);
     if (!a0.length || !a1.length) break;
     // speed bar: advance to the next unit reaching 1000 turn meter
