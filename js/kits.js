@@ -745,7 +745,7 @@ function clause(s, ctx) {
       const list = statList(tail.replace(per?.[0] || '', ''));
       if (list) {
         let who = m[1] ? { to: 'otherAllies', traits: findTraits(m[1], T) } : { to: 'self' };
-        if (m[1] && !who.traits.length) { if (/^all$/i.test(m[1])) who = { to: 'allies' }; else if (/^[A-Z][\w.' -]+$/.test(m[1])) who = { to: 'otherAllies', names: [m[1]] }; else return []; }
+        if (m[1] && !who.traits.length) { if (/^all$/i.test(m[1])) who = { to: 'allies' }; else if (/^(?:all )?other$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^[A-Z][\w.' -]+$/.test(m[1])) who = { to: 'otherAllies', names: [m[1]] }; else return []; }
         const perTr = per ? findTraits(per[1], T) : null;
         if (per && !perTr.length) return [];
         return done(list.map(x => ({ op: 'stat', ...x, ...who, ...(perTr ? { per: perTr } : {}) })));
@@ -1109,7 +1109,7 @@ export function parseAbility(text, traits = [], kind = 'basic') {
     const l = raw[i], bul = (x) => /^[>\-•]/.test(x || '');
     // "Gain +50% Focus, if X, gain an additional +50% Focus and all allies gain +50% Focus" → three plain sentences
     { const sm = l.match(/^(Gain \+[\d,]+% [A-Za-z ]+?), (if [^,]+?), gain an additional (\+[\d,]+% [A-Za-z ]+?) and (all allies gain \+[\d,]+% [A-Za-z ]+?)\.?$/i);
-      if (sm) { const c = sm[2][0].toUpperCase() + sm[2].slice(1); lines.push(`${sm[1]}.`, `${c}, gain ${sm[3]}.`, `${c}, ${sm[4]}.`); continue; } }
+      if (sm) { const c = sm[2][0].toUpperCase() + sm[2].slice(1); lines.push(`${sm[1]}.`, `${c}, gain ${sm[3]}.`, `${c}, ${sm[4].replace(/^all allies/i, 'all other allies')}.`); /* "all allies" here doesn't include him */ continue; } }
     // "On Turn, summon a Doombot and if this character has:" + "> 2 or more X allies, gain Y" → the summon once, then one condition per bullet
     { const dm = l.match(/^(.+?), (.+?) and if this character has:$/); if (dm && bul(raw[i + 1])) { lines.push(`${dm[1]}, ${dm[2]}.`); while (bul(raw[i + 1])) lines.push(`${dm[1]}, if this character has ${raw[++i].replace(/^[>\-•]\s*/, '')}`); continue; } }
     if (/(?:from this list|the following):$/i.test(l) && raw[i + 1] && !bul(raw[i + 1]) && effList(raw[i + 1])) { const b = []; while (raw[i + 1] && !bul(raw[i + 1]) && effList(raw[i + 1])) b.push(raw[++i]); lines.push(l.slice(0, -1) + ', ' + b.join(', ') + '.'); continue; }
