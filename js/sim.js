@@ -55,14 +55,14 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 97;
+export const ENGINE_VERSION = 98;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
   assistChance: 0.5,   // chance = synergy × this, per teammate, per attack
   assistMult: 0.6,
   tmShare: 150,        // turn meter (of 1000) given to teammates × synergy on special/ult
-  counterMult: 0.6, /* counters and assists: 60% of the Basic's damage */ crit: 0.25, critMult: 1.75, dodge: 0.12, blockAmt: 0.5, block: { Protector: 0.2, Brawler: 0.1 }, blockBase: 0.05, cloneHp: 0.5, cloneAtk: 0.5, spread: 0, spdJitter: 0.2, startTM: 0, defUp: 0.3, offUp: 0.25, // startTM 0: everyone starts on an empty Speed Bar; unsynced (estimated) speeds still vary ±10%
+  counterMult: 0.6, /* counters and assists: 60% of the Basic's damage */ crit: 0.25, critMult: 1.75, dodge: 0.12, blockAmt: 0.5, block: { Protector: 0.2, Brawler: 0.1 }, blockBase: 0.05, spread: 0, spdJitter: 0.2, startTM: 0, defUp: 0.3, offUp: 0.25, // startTM 0: everyone starts on an empty Speed Bar; unsynced (estimated) speeds still vary ±10%
   maxActions: 400,
   resistMin: 0.05, resistMax: 0.95, // Focus vs Resistance: chance to land = Focus ÷ Resistance, kept between these (exact curve unpublished)
   reviveHp: 0.3, /* Revive Once / revive chance with no % stated: 30% health */
@@ -682,10 +682,13 @@ export function fight(A, B, rnd, syn, opts = {}) {
             if (o.names) { const miss = o.names.filter(nm => !alive(u.side).some(a => nameIs(a, nm))); if (!miss.length) break; name = miss[(rnd() * miss.length) | 0]; }
             const src = o.clone ? (o.clone === 'self' ? u : primary) : null; if (o.clone && !src) break;
             const m = mkUnit({ id: u.id + '~' + units.length, name: src ? src.name : name, strength: 1000, role: src ? src.role : 'Brawler', traits: src ? [...src.traits] : ['Summon'] }, u.side, rnd);
-            if (src) { m.kit = src.kit; m.clone = true; m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.cloneHp); m.atk = u.atk * SIM.cloneAtk; m.armor = u.armor * SIM.cloneAtk; }
+            if (src) { // a clone copies the target's whole kit, but its stats come from the summoner (reduced summon baseline × the kit's %) and every ability is at the summoning ability's level
+              m.kit = src.kit; m.clone = true; m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk;
+              m.abil = { basic: abLv, special: abLv, ultimate: abLv, passive: abLv }; }
             else if (/^mirror image/i.test(name) && u.kit) { // Loki's Mirror Images: high damage, low health decoys that only use Loki's basic, with his traits
               m.kit = { basic: u.kit.basic }; m.traits = new Set([...u.traits, 'Summon', 'Minion']); m.role = u.role;
-              m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || MI_HP[abLv])); m.atk = u.atk * SIM.summonAtk * (o.atk || MI_DMG[abLv]); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
+              const loki = /^loki\b/i.test(u.name); /* the level table is Loki's; other Mirror Images (Mysterio) use the kit's % */
+              m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || (loki ? MI_HP[abLv] : 1))); m.atk = u.atk * SIM.summonAtk * (o.atk || (loki ? MI_DMG[abLv] : 1)); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
             else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
             m.tm = 0; m.summoned = true;
             units.push(m); ver++;
