@@ -51,7 +51,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 90;
+export const ENGINE_VERSION = 91;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -62,7 +62,7 @@ export const SIM = {
   maxActions: 400,
   resistMin: 0.05, resistMax: 0.95, // Focus vs Resistance: chance to land = Focus ÷ Resistance, kept between these (exact curve unpublished)
   reviveHp: 0.3, /* Revive Once / revive chance with no % stated: 30% health */
-  summonHp: 0.3, summonAtk: 0.25, // summons: share of the summoner's health and damage
+  summonHp: 0.1, summonAtk: 0.7, // summons: 10% of the summoner's health and 70% of its damage (armor/focus/resistance follow), times the kit's "N% normal Health/Damage"
   // effects (MSF-like values) used by real kits
   fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.5, fxBleed: 0.5, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.1, barrierCap: 0.3, /* Barrier tops out at 30% of the holder's Max Health */ // Speed Up/Slow ±50%; Bleed = 50% of the applier's Damage per stack (ignores armor; exact % unconfirmed); Regeneration = 10% of the applier's Max Health per stack; Vulnerable +10% damage taken
   kitPct: 300,         // a 300% attack hits as hard as a generic basic
@@ -645,8 +645,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
             if (src) { m.kit = src.kit; m.clone = true; m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.cloneHp); m.atk = u.atk * SIM.cloneAtk; m.armor = u.armor * SIM.cloneAtk; }
             else if (/^mirror image/i.test(name) && u.kit) { // Loki's Mirror Images: high damage, low health decoys that only use Loki's basic, with his traits
               m.kit = { basic: u.kit.basic }; m.traits = new Set([...u.traits, 'Summon', 'Minion']); m.role = u.role;
-              m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp); m.atk = u.atk * SIM.summonAtk * 3.4; m.armor = u.armor * SIM.summonHp; }
-            else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonHp; }
+              m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp); m.atk = u.atk * SIM.summonAtk * 1.2; m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
+            else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
             m.tm = 0; m.summoned = true;
             units.push(m); ver++;
             L && lg('summon', `${nm(u)} summons ${nm(m)}${m.clone ? ' (clone)' : ''}`, u.side);
