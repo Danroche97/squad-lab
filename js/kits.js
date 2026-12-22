@@ -427,7 +427,7 @@ function clause(s, ctx) {
   if ((m = s.match(/^(?:this character (?:gains|has) |)(\+\d+% (?:block|dodge|crit|critical|counter|damage)\b.*)$/i)) && !/\b(?:per|for each|while|if|when|on)\b/i.test(s)) { const r = clause('Gain ' + m[1], ctx); if (r.length) return r; }
   let chance = 1;
   if ((m = s.match(/^(\d+)% chance to (.*)$/i))) { chance = +m[1] / 100; s = m[2]; }
-  const done = (ops) => ops.map(o => (chance < 1 ? { ...o, chance } : o));
+  const done = (ops) => ops.map(o => { if (o.op === 'attack' && o.to === 'chain') { if (/^rebound/i.test(s)) o.rebound = true; ctx.lastChain = o; } if (chance < 1) o.chance = chance; return o; });
   s = s.replace(/(\+\d+ [A-Z][\w ]+?)(?<! up) to a max(?:imum)? of \d+$/, '$1').replace(/\btargets that had ([A-Z][\w ]+?) before the initial attack\b/i, 'targets with $1').replace(/^gain\+/i, 'gain +').replace(/ allies gain\+/i, ' allies gain +').replace(/(\+\s*\d+% (?:piercing|damage)) for each\b/i, '$1 per').replace(/\b(\d+)-(\d+) times\b/i, (x, a, b) => Math.round((+a + +b) / 2) + ' times').replace(/^(apply|gain) all of the following (?:positive |negative )?effects?( to [^:]+)?:\s*(.+)$/i, '$1 $3$2').replace(/^gain barrier for\b/i, 'Barrier self for').replace(/\bfor the next (\d+) turn\(s\)/i, 'for $1 turns').replace(/\+\s*drain for (\d+)% of (?:base )?damage$/i, '+ $1% Drain')
     .replace(/^deal (\d+)% of this character's max(?:imum)? health,? as damage,? to (.+)$/i, "attack $2 for $1% of this character's Max Health")
     .replace(/(\+ \d+% (?:additional )?damage per ([A-Z][\w ]+?)) (\+ \d+% drain)$/i, '$3 $1 on the target').replace(/^repeat this attack (once|twice)$/i, (x, w) => `repeat this attack ${w === 'once' ? 1 : 2} additional time`)
@@ -449,7 +449,9 @@ function clause(s, ctx) {
     return done([{ op: 'energy', n: -m[3], which: m[4].toLowerCase(), to: 'enemies', roles, hasAll: effList(m[2]) }]);
   }
   if ((m = s.match(/^steal up to (\d+) ability energy from (.+)$/i))) return done([{ op: 'energy', n: -m[1], ...target(m[2], 'primary', T) }, { op: 'energy', n: +m[1], to: 'self' }]);
-  if ((m = s.match(/^damage for each additional chain attack is reduced by (\d+)%$/i))) { if (ctx.lastAttack?.to === 'chain') ctx.lastAttack.decay = +m[1] / 100; return [{ op: 'note' }]; }
+  if ((m = s.match(/^damage for each additional chain attack is reduced by (\d+)%$/i))) { const c = ctx.lastChain || (ctx.lastAttack?.to === 'chain' ? ctx.lastAttack : null); if (c) c.decay = +m[1] / 100; return [{ op: 'note' }]; }
+  // chain breakers: by default a counterattack breaks a chain and a dodge doesn't; the kit can say otherwise
+  if ((m = s.match(/^(dodge|counterattack) (does not break|breaks) this chain$/i))) { if (ctx.lastChain) ctx.lastChain[/^dodge/i.test(m[1]) ? 'dodgeBreaks' : 'counterOk'] = /^dodge/i.test(m[1]) ? /^breaks/i.test(m[2]) : /not/i.test(m[2]); return [{ op: 'note' }]; }
   if ((m = s.match(/^attack (.+?),? with this character's (basic|special|ultimate)\b.*$/i))) return done([{ op: 'useAbil', which: m[2].toLowerCase(), ...target(m[1], 'primary', T) }]);
   if ((m = s.match(/^mind control that character to attack the most injured enemy$/i))) { const o = { op: 'mc', n: 1, from: 'subject', at: 'injuredEnemy', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
   if ((m = s.match(/^mind control the ally with the highest damage to attack that enemy$/i))) { const o = { op: 'mc', n: 1, own: true, at: 'source', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
@@ -599,7 +601,7 @@ function clause(s, ctx) {
   if (/^this character cannot be revived|^\+\d+% increase to |^each attack redistributes a maximum/i.test(s)) return [{ op: 'note' }];
   // stats the sim does not model: understood, no effect
   if (/^(?:(?:this attack|this ability|this character|this|[\w.\- ]+ allies)\s+)?(?:gains?\s+|has\s+)?\+?[\d,]+%?\s+(?:extra\s+|additional\s+)?(?:damage reduction|accuracy)\b/i.test(s)) return [{ op: 'note' }];
-  if (/^(?:this will not spread|repeat attacks ignore|this bypasses|dodge breaks this chain|this attack ignores (?!defense up))/i.test(s)) return [{ op: 'note' }];
+  if (/^(?:this will not spread|repeat attacks ignore|this bypasses|this attack ignores (?!defense up))/i.test(s)) return [{ op: 'note' }];
   if ((m = s.match(/^(?:clear|remove) (?:all )?barrier(?:\s+(?:on|from)\s+(.+))?$/i))) return done([{ op: 'clearBarrier', ...target(m[1], ctx.last || 'primary', T) }]);
   if ((m = s.match(/^(apply|gain)\s+(\d+|an?|one|two|three)\s+random (positive|negative) effects? from (?:this|the) list(?:[:,]\s*(.+?))?(?:\s+to\s+(.+))?$/i))) {
     const list = m[4] ? m[4].split(/\s*(?:,|\bor\b|\band\b)\s*/).filter(Boolean).map(effectAt) : ctx.list;

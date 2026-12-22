@@ -51,7 +51,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 89;
+export const ENGINE_VERSION = 90;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -219,7 +219,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const alive = (side) => { if (aliveV[side] !== ver) { aliveC[side] = units.filter(u => u.alive && u.side === side); aliveV[side] = ver; } return aliveC[side]; };
   const amp = (u) => { let a = 1; for (const { ally, s } of u.syn) if (ally.alive) a += SIM.ampPerAlly * s; return a; };
   // mod: { critAdd, dmgAdd, alwaysCrit, ignoreDefUp, vs:[{effects,critAdd,dmgAdd}], hp:{pct,of} } from the ability text
-  let lastDmg = 0, fieldRun = 0, stepSt = null, useGave = null, fxSrc = null; const auras = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []]; // fxSrc: whose ability is applying effects right now
+  let lastDmg = 0, lastLanded = false, lastCountered = false, fieldRun = 0, stepSt = null, useGave = null, fxSrc = null; const auras = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []]; // fxSrc: whose ability is applying effects right now
   const auraHp = (a) => !a.hp || (a.hp.dir === 'above' ? a.owner.hp / a.owner.maxHp > a.hp.pct / 100 : a.owner.hp / a.owner.maxHp <= a.hp.pct / 100);
   // conditional Armor / Focus / Resistance bonuses ("While Charged, gain +400% Armor"): the share to add for character x
   const statAura = (x, key) => { let add = 0;
@@ -242,7 +242,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       else { t.hp = 0; t.alive = false; ver++; L && lg('death', `${nm(t)} is defeated`, t.side); on.death && emit('death', { subject: t, source: u || t }); u && on.kill && emit('kill', { subject: u, victim: t }); }
   };
   const hit = (u, t, mult, pierce = false, canCounter = true, sure = false, mod = null) => {
-    lastDmg = 0;
+    lastDmg = 0; lastLanded = false; lastCountered = false;
     if (++turnWork > 5000) throw new Error(`One turn made over 5,000 attacks (turn ${actions}) and the fight was stopped`);
     if (!t.alive || (!u.alive && !fieldRun)) return false;
     if (has(u, 'Blind')) { take(u, 'Blind'); L && lg('miss', `${nm(u)} is Blinded and misses ${nm(t)}`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
@@ -251,6 +251,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     let dodge = t.dodge - (u.acc || 0);
     for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'dodge') dodge += st.pct / 100;
     if (!sure && !has(t, 'Stun') && rnd() < dodge) { L && lg('miss', `${nm(t)} dodges ${nm(u)}`, u.side); if (depth === 0) { on.dodged && emit('dodged', { subject: t, source: u }); on.whiffed && emit('whiffed', { subject: u, source: t }); } return false; }
+    lastLanded = true;
     // block: the hit lands but for less, and a blocked hit cannot crit
     let block = t.block;
     if (block && blockSubs.length) for (const a of blockSubs) if (a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))) block -= a.blockSub;
@@ -305,8 +306,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (depth === 0) { if (blocked) on.blocked && emit('blocked', { subject: t, source: u }); on.attacked && emit('attacked', { subject: t, source: u }); if (crit) on.crit && emit('crit', { subject: u }); on.hit && emit('hit', { subject: u, source: t }); }
     if (canCounter && t.alive && !(noCounter.length && noCounter.some(a => a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))))) {
       if (has(t, 'Stun')) { /* stunned: no counterattack */ }
-      else if (has(t, 'Counter')) { take(t, 'Counter'); basic(t, u, false, 'counterattacks (Counter)', SIM.counterMult); }
-      else if (t.counterChance && rnd() < t.counterChance) basic(t, u, false, 'counterattacks', SIM.counterMult);
+      else if (has(t, 'Counter')) { take(t, 'Counter'); lastCountered = true; basic(t, u, false, 'counterattacks (Counter)', SIM.counterMult); }
+      else if (t.counterChance && rnd() < t.counterChance) { lastCountered = true; basic(t, u, false, 'counterattacks', SIM.counterMult); }
     }
     return crit;
   };
@@ -527,10 +528,20 @@ export function fight(A, B, rnd, syn, opts = {}) {
       const snap = L && DIFF.has(o.op) ? units.map(x => [x.hp, x.barrier, x.tm, x.en.special + x.en.ultimate]) : null;
       switch (o.op) {
         case 'attack':
-          if (o.to === 'chain') { // chain bounces from the primary to other enemies
-            const rest = alive(1 - u.side).filter(f => f !== primary && (o.stealthOk || !has(f, 'Stealth') || has(f, 'Exposed'))); /* chains can't bounce onto Stealthed enemies */
+          if (o.to === 'chain') { // chain: hop to a random enemy in the next slot along (left or right) from the one just hit
+            // never twice the same enemy (a Rebound Chain may go back), stops at an edge, a gap left by a dead enemy or a Stealthed enemy,
+            // when the target counterattacks (unless the kit says it doesn't break), or a dodge if the kit says so
+            const line = units.filter(x => x.side !== u.side), done = new Set([primary]);
             const cn = o.nPer ? Math.min(10, perN(o.nPer, u, primary) * (o.nPer.mult || 1)) : (o.n || 1);
-            for (let i = 0; i < cn && rest.length; i++) if (hit(u, rest.splice((rnd() * rest.length) | 0, 1)[0], o.pct * Math.pow(1 - (o.decay || 0), i) / SIM.kitPct, o.pp ? o.pp * Math.pow(1 - (o.decay || 0), i) / SIM.kitPct : o.pierce, !st.field, st.sure, st.mod)) st.crit = true;
+            let at = primary;
+            for (let i = 0; i < cn && at; i++) {
+              const k = line.indexOf(at), next = [line[k - 1], line[k + 1]].filter(f => f && f.alive && (o.rebound ? f !== at : !done.has(f)) && (o.stealthOk || !has(f, 'Stealth') || has(f, 'Exposed')));
+              if (!next.length) break;
+              const t = next[(rnd() * next.length) | 0]; done.add(t);
+              if (hit(u, t, o.pct * Math.pow(1 - (o.decay || 0), i) / SIM.kitPct, o.pp ? o.pp * Math.pow(1 - (o.decay || 0), i) / SIM.kitPct : o.pierce, !st.field, st.sure, st.mod)) st.crit = true;
+              if ((lastCountered && !o.counterOk) || (!lastLanded && o.dodgeBreaks)) { L && lg('miss', `the chain breaks`, u.side); break; }
+              at = t;
+            }
           } else {
             const pct = Math.max(0, o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0));
             const mod = o.hp || o.critAdd ? { ...st.mod, ...(o.hp ? { hp: o.hp } : {}), critAdd: (st.mod?.critAdd || 0) + (o.critAdd || 0) * (o.critPer ? perN(o.critPer, u, primary) : 1) } : st.mod;

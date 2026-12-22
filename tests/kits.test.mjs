@@ -643,3 +643,25 @@ test('chains skip Stealthed enemies; attacks on all enemies still hit them', () 
     assert.ok(AoE.some(t => /^A hits S /.test(t)), AoE.join(' | '));
   }
 });
+
+test('chains hop slot by slot from the last enemy hit, never repeat (Rebound can), and stop at Stealth; kit breakers are read', () => {
+  const mk = (id, text, passive) => ({ id, name: id, strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text }, ...(passive ? { passive: { name: 'P', text: passive } } : {}) } });
+  const first = (atk, foes, seed) => { const log = []; fight([mk('A', atk)], foes, rng32(seed), new Map(), { log, maxActions: 1 });
+    const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')); const i = T.findIndex(t => /^A uses/.test(t)); const j = T.findIndex((t, n) => n > i && /^[A-Z]$/.test(t));
+    return T.slice(i, j < 0 ? undefined : j).filter(t => /^A hits|dodges A/.test(t)).map(t => (t.match(/^A hits (\w)/) || t.match(/^(\w) dodges/))[1]); };
+  const five = (st) => ['P', 'Q', 'R', 'S', 'T'].map(id => mk(id, 'Attack primary target for 1% damage.', st === id ? 'On Spawn, gain Stealth for 9 turns.' : null));
+  for (let seed = 1; seed < 30; seed++) {
+    const h = first('Attack primary target for 1% damage.\nChain to 4 adjacent targets for 1% damage.', five(), seed);
+    assert.equal(new Set(h).size, h.length, h.join());                       // no repeats
+    for (let i = 1; i < h.length; i++) assert.equal(Math.abs('PQRST'.indexOf(h[i]) - 'PQRST'.indexOf(h[i - 1])) <= 1 || false, true, h.join()); // neighbours only
+    const s = first('Attack primary target for 1% damage.\nChain to 4 adjacent targets for 1% damage.', five('R'), seed);
+    assert.ok(!s.includes('R'), s.join());                                    // can't hop onto (or through) the Stealthed middle
+    assert.ok(!(s.some(x => 'PQ'.includes(x)) && s.some(x => 'ST'.includes(x))), s.join());
+  }
+  const r = first('Attack primary target for 1% damage.\nRebound Chain to 4 adjacent targets for 1% damage.', [mk('P', 'Attack primary target for 1% damage.'), mk('Q', 'Attack primary target for 1% damage.')], 2);
+  assert.equal(r.length, 5, r.join()); // P Q P Q P
+  const ab = parseAbility('Attack primary target for 200% damage + Chain to 2 adjacent targets for 100% damage.\nDodge breaks this Chain.\nCounterattack does not break this Chain.', [], 'basic');
+  const ch = ab.steps.flatMap(x => x.ops).find(o => o.to === 'chain'); assert.ok(ch.dodgeBreaks && ch.counterOk, JSON.stringify(ch));
+  const rb = parseAbility('Attack primary target for 240% damage + Rebound Chain to 2 adjacent targets for 240% damage.', [], 'special');
+  assert.ok(rb.steps.flatMap(x => x.ops).find(o => o.to === 'chain').rebound);
+});
