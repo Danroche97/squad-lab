@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 107; // bump with sw.js VERSION
+const APP_VERSION = 108; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -300,7 +300,7 @@ function realMovesCard() { const st = kitStats(); return `<div class="card"><h2>
        ${st.unread.length ? `<div class="btns"><button class="btn" data-act="copyUnread">Copy lines it didn't understand</button></div>` : ''}`
     : `<p class="small muted">No moves loaded yet: characters fight with generic role kits. Tap <b>Sync roster</b> (More → Connect account) to load everyone's real moves.</p>`}
     ${state.lastSync ? `<p class="small muted">Last sync ${new Date(state.lastSync.at).toLocaleString()}: ${state.lastSync.n} characters${state.lastSync.kitNote ? ' · ' + esc(state.lastSync.kitNote) : ''}</p>` : ''}
-    ${state.extras?.length ? `<details><summary class="small">Summons &amp; forms (${state.extras.length})</summary><div class="list">${state.extras.map((x, i) => `<div class="item"><span>${esc(x.name)} <span class="muted small">${esc(x.status)} · ${esc(x.id)}</span></span><button class="btn small" data-act="copyExtra" data-i="${i}">Copy moves</button></div>`).join('')}</div></details>` : ''}</div>`; }
+    ${state.extras?.length ? `<details><summary class="small">Summons &amp; forms (${state.extras.length})</summary><div class="list">${state.extras.map((x, i) => [x, i]).sort(([a], [b]) => a.name.localeCompare(b.name)).map(([x, i]) => `<div class="item"><span>${esc(x.name)} <span class="muted small">${esc(x.status)} · ${esc(x.id)}</span></span><button class="btn small" data-act="copyExtra" data-i="${i}">Copy moves</button></div>`).join('')}</div></details>` : ''}</div>`; }
 function viewMore() {
   const cal = state.calibration;
   const fit = state.fit;

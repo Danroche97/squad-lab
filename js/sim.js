@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 107;
+export const ENGINE_VERSION = 108;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -113,7 +113,7 @@ export function setKnownTraits(list) { KNOWN = [...new Set(list)].filter(Boolean
 // summons and alternate forms downloaded by the sync: name → { name, traits, kit }
 let EXTRA = new Map();
 const nk = (s) => String(s || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9]/g, '');
-export function setExtras(list) { EXTRA = new Map(); for (const x of list || []) if (x?.kit) { if (!EXTRA.has(nk(x.name))) EXTRA.set(nk(x.name), x); EXTRA.set('id:' + x.id, x); } }
+export function setExtras(list) { EXTRA = new Map(); for (const x of list || []) if (x?.kit && Object.values(x.kit).some(a => String(a?.text || '').trim())) { if (!EXTRA.has(nk(x.name))) EXTRA.set(nk(x.name), x); EXTRA.set('id:' + x.id, x); } }
 const extraPk = (x) => { if (!x) return null; if (x._pk === undefined) x._pk = parseKit(x.kit, KNOWN.length ? KNOWN : (x.traits || [])); return x._pk; };
 const extraFor = (name) => EXTRA.get(nk(name)) || null;
 // "Thanos" → his Empowered form, if the sync has one

@@ -203,12 +203,13 @@ export async function fetchRoster(api) {
   } catch (e) { kitNote = 'moves not loaded (' + e.message + ')'; }
   // summons (Doombots, Ultron's bots…) and other non-playable forms (Empowered Thanos…): names, traits and move sets at max level
   const extras = []; let extraErr = '';
-  for (const status of ['summon', 'unplayable', 'other']) {
+  for (const status of ['summon', 'unplayable', 'other', 'war', 'operator', 'nue', 'model']) {
     try {
       const cat = await getAll(api, `/game/v1/characters?abilityKits=full&charInfo=full&itemFormat=id&lang=en&urls=none&status=${status}`, 25);
-      for (const ch of cat.data || []) { const kit = kitAt(ch.abilityKit, { basic: 7, special: 7, ultimate: 7, passive: 7 }); if (kit) extras.push({ id: ch.id, name: ch.name || ch.id, status, traits: (ch.traits || []).map(t => t.name || t.id || t).filter(x => typeof x === 'string'), kit }); }
+      for (const ch of cat.data || []) { const kit = kitAt(ch.abilityKit, { basic: 7, special: 7, ultimate: 7, passive: 7 }); if (kit && Object.values(kit).some(a => a.text.trim()) && !extras.some(x => x.id === ch.id)) extras.push({ id: ch.id, name: ch.name || ch.id, status, traits: (ch.traits || []).map(t => t.name || t.id || t).filter(x => typeof x === 'string'), kit }); }
     } catch (e) { extraErr = e.message; }
   }
+  extras.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   if (extras.length) kitNote += ` · ${extras.length} summons/forms`; else if (extraErr) kitNote += ` · summons not loaded (${extraErr})`;
   return { roster: { data: mine }, nameLookup: {}, kitNote, extras };
 }
