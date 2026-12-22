@@ -517,7 +517,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
         case 'heal': for (const t of R()) if (t.alive && !has(t, 'Heal Block')) t.hp = Math.min(t.maxHp, t.hp + (o.src === 'self' ? u.maxHp : t.maxHp) * (o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0)) / 100 * (o.perRemoved ? ev?.n || 1 : 1) + (o.perCleared && t === u ? u.maxHp * o.perCleared / 100 * (st.cleared || 0) : 0)) * (o.perFlipped ? (st.cleared || 0) + (st.flipped || 0) : 1); break;
         case 'barrier': for (const t of R()) if (t.alive) t.barrier = Math.min(t.maxHp, t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
         case 'tm': { const p = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0); for (const t of R()) { if (p > 0 && auras.some(a => a.noTmUp && a.owner.alive && a.owner.side !== t.side)) continue; if (p < 0 && auras.some(a => a.noTmDown && a.owner.alive && a.owner.side === t.side && !(a.untilTurn && a.owner.turns))) continue; if (p < 0 && !lands(u, t, 'the Speed Bar reduction')) continue; t.tm = Math.max(0, Math.min(1000, t.tm + p * 10)); } } break;
-        case 'energy': { const k = o.n * (o.per ? perN(o.per, u, primary) : 1); for (const t of R()) if (t.kit && (!o.roles || o.roles.includes(t.role)) && (!o.hasAll || o.hasAll.every(e => has(t, e)))) { for (const w of o.which ? [o.which] : ['special', 'ultimate']) t.en[w] = Math.max(0, t.en[w] + k); if (k > 0) on.energized && emit('energized', { subject: t }); } } break;
+        case 'energy': { const k = o.n * (o.per ? perN(o.per, u, primary) : 1); for (const t of R()) if (t.kit && (!o.roles || o.roles.includes(t.role)) && (!o.hasAll || o.hasAll.every(e => has(t, e)))) { const cap = (w) => t.kit[w]?.cost ?? 0;
+            if (o.which || k < 0) for (const w of o.which ? [o.which] : ['special', 'ultimate']) t.en[w] = Math.max(0, Math.min(cap(w), t.en[w] + k)); /* named ability (or energy loss) */
+            else for (let i = 0; i < k; i++) { const open = ['special', 'ultimate'].filter(w => t.kit[w] && t.en[w] < cap(w)); if (!open.length) break; const w = open[(rnd() * open.length) | 0]; t.en[w]++; } /* +1 to a random ability that isn't full */ if (k > 0) on.energized && emit('energized', { subject: t }); } } break;
         case 'share': { const give = Math.min(u.hp - 1, u.maxHp * o.pct / 100); const to = R().filter(t => t !== u && t.alive && !has(t, 'Heal Block'));
           if (give > 0 && to.length) { u.hp -= give; for (const t of to) t.hp = Math.min(t.maxHp, t.hp + give / to.length); } } break;
         case 'even': { const g = [...new Set([u, ...R()])].filter(t => t.alive); const avg = g.reduce((a, t) => a + t.hp / t.maxHp, 0) / g.length; for (const t of g) t.hp = Math.max(1, t.maxHp * avg); } break;
@@ -687,6 +689,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     const K = u.kit;
     const held = u.fx.size ? TIMED.filter(e => has(u, e)) : [];
     u.turns = (u.turns || 0) + 1;
+    // start of turn: every ability that isn't full gains 1 energy (no overfilling); a Stunned turn never gets here, so it gains none
+    for (const k of ['special', 'ultimate']) if (K[k]) u.en[k] = Math.min(K[k].cost, u.en[k] + 1);
     if (K.passive) runSteps(u, K.passive, 'turnStart', null);
     if (!u.alive || !alive(1 - u.side).length) return;
     const primary = pickTarget(u, alive(1 - u.side));
@@ -708,8 +712,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (ab === 'ultimate') on.ultUsed && emit('ultUsed', { subject: u });
     for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && has(a, 'Assist Now') && primary?.alive) { take(a, 'Assist Now'); basic(a, primary, true, 'assists (Assist Now) against'); }
     for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && a.assistCh && primary?.alive && anyTr(u, a.assistCh.traits) && rnd() < a.assistCh.pct / 100) basic(a, primary, true, 'assists against');
-    if (ab !== 'basic') u.en[ab] = 0;
-    for (const k of ['special', 'ultimate']) if (k !== ab) u.en[k]++;
+    if (ab !== 'basic') u.en[ab] = 0; // using an ability spends all its energy
     tickDown(u, held);
   };
   // effects that last N turns tick down at the end of the owner's turn

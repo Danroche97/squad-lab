@@ -535,3 +535,11 @@ test('AI holds a summon-only ability when there is no free slot', () => {
   const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
   assert.ok(T.some(t => /^s uses B \(basic\)/.test(t)) && !T.some(t => /^s uses Call/.test(t)), T.filter(t => /^s uses/.test(t)).join(' | '));
 });
+
+test('energy: +1 to each non-full ability at the start of the turn, so a 1/2 Special fires on turn 1', () => {
+  const mk = (id, k) => ({ id, name: id, strength: 1e5, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, ...k } });
+  const log = []; fight([mk('s', { special: { name: 'Spec', cost: 2, start: 1, text: 'Attack primary target for 1% damage.' } })], [mk('f')], rng32(2), new Map(), { log, maxActions: 4 });
+  const uses = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')).filter(t => /^s uses/.test(t));
+  assert.match(uses[0], /^s uses Spec/, uses.join(' | '));
+  assert.match(uses[1] || '', /^s uses B/, 'right after using it, the Special is empty again');
+});
