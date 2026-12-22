@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 66; // bump with sw.js VERSION
+const APP_VERSION = 67; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -602,12 +602,15 @@ function simEnsure() {
   if (stale) { simStore = {}; toast('Roster changed: the draft starts over with the new data'); }
   simStore.hash = inp.hash;
   simWorker = new Worker(new URL('./sim-worker.js', import.meta.url), { type: 'module' }); workerDraft = null; draftRunning = false;
+  simWorker.onerror = (e) => { if (draftRunning) draftFail(`Worker error: ${e.message || 'unknown'}${e.lineno ? ` (${(e.filename || '').split('/').pop()}:${e.lineno})` : ''}`); };
   simWorker.onmessage = (e) => {
     const m = e.data;
     if (m.type === 'progress') { simStore.snap = m.snap; simRate = m.rate; if (tab === 'sim') updateSimLive(); }
     else if (m.type === 'saved') { simStore.saved = m.data; simSaveNow(); }
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
+    else if (m.type === 'draftError') { draftFail(`Error: ${m.message}\nFight: ${m.fight}\nStep: ${m.status}\n${m.stack}`); }
     else if (m.type === 'draft') {
+      draftLastMsg = Date.now(); if (draftProblem?.stuck) draftProblem = null;
       const d = DS(m.id), shown = m.id === activeDraft().id; d.snap = m.snap;
       { const now = Date.now(); if (draftPace.id === m.id && draftPace.t && now > draftPace.t && m.snap.fights >= draftPace.f) { const r = (m.snap.fights - draftPace.f) / ((now - draftPace.t) / 1000); draftPace.rate = draftPace.rate ? draftPace.rate * 0.7 + r * 0.3 : r; } Object.assign(draftPace, { id: m.id, t: now, f: m.snap.fights }); }
       if (m.snap.done && !m.snap.drafting && m.snap.version && d.bracket?.version !== m.snap.version && !bracketPending) { bracketRun(true, m.snap.version, m.id); if (shown) refreshBracket(); }
@@ -627,6 +630,7 @@ function simStart() {
 function simPause() { simRunning = false; simWorker?.postMessage({ cmd: 'pause' }); simWorker?.postMessage({ cmd: 'save' }); clearInterval(simSaveTimer); }
 function draftStart() {
   if (!owned().length) return toast('Add characters first');
+  draftLastMsg = Date.now(); draftProblem = null;
   simEnsure();
   const def = activeDraft();
   if (workerDraft !== def.id) {
@@ -801,6 +805,9 @@ function draftTeamRow(L, i) {
 function draftBody() { return `<div id="draft-cur">${draftCur()}</div><div id="draft-list">${draftList()}</div>`; }
 function draftList() { const locked = DS().snap?.locked || []; return locked.length ? `<div class="list" style="margin-top:8px">${locked.map(draftTeamRow).join('')}</div>` : ''; }
 function draftCur() {
+  if (draftProblem) return `<div class="card" style="margin:10px 0 0;border-color:var(--bad)"><b>${draftProblem.stuck ? 'The draft has stopped making progress' : 'The draft hit an error'}</b>
+    <pre class="small" style="white-space:pre-wrap;margin:6px 0">${esc(draftProblem.text)}</pre>
+    <div class="btns"><button class="btn primary" data-act="draftRestartWorker">Restart the draft worker</button><button class="btn" data-act="copyDraftProblem">Copy details</button></div></div>`;
   const d = DS().snap;
   const locked = d?.locked || [];
   if (d?.done && !d.drafting && d.slot != null && locked[d.slot]) return `<p class="small muted" style="margin:8px 0 0">Challenging team #${d.slot + 1}: looking for a better team from the same pool${d.cur && d.cur.ids.join() !== locked[d.slot].ids.join() ? ` (trying ${esc(d.cur.names.join(', '))})` : ''}…</p>`;
@@ -847,6 +854,14 @@ ACTIONS.bracketAgain = () => { bracketRun(true); render(); };
 // live updates rewrite a part of the screen only when its content actually changed (rewriting images makes them flicker)
 function setHTML(el, html) { if (!el || el._h === html) return; el.innerHTML = html; el._h = html; bind(el); }
 function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
+// draft health: errors from the worker, and a watchdog for no progress
+let draftProblem = null, draftLastMsg = 0;
+const draftWhat = () => { const st = DS().snap; const c = st?.cur; return `Draft "${activeDraft().name || 'All characters'}", ${st?.drafting || !st?.done ? `drafting team #${(st?.locked?.length || 0) + 1}` : `challenging team #${(st?.slot ?? 0) + 1}`}, ${(st?.fights || 0).toLocaleString()} fights${c?.names ? `\nTesting: ${c.names.join(', ')}` : ''}`; };
+function draftFail(text, stuck = false) { draftProblem = { text: `${draftWhat()}\n${text}\n(Squad Lab v${APP_VERSION}, ${owned().length} characters)`, stuck }; if (!stuck) draftRunning = false; if (tab === 'sim') updateDraftLive(); }
+setInterval(() => { if (draftRunning && !draftProblem && draftLastMsg && Date.now() - draftLastMsg > 20000 && !document.hidden) draftFail(`No progress for ${Math.round((Date.now() - draftLastMsg) / 1000)} seconds: the background worker looks stuck inside one fight.`, true); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) draftLastMsg = Date.now(); }); // a phone pauses background work while the app is hidden
+ACTIONS.copyDraftProblem = () => navigator.clipboard?.writeText(draftProblem?.text || '').then(() => toast('Copied'), () => toast('Copy failed'));
+ACTIONS.draftRestartWorker = () => { draftProblem = null; draftPause(); try { simWorker?.terminate(); } catch { /* */ } simWorker = null; workerDraft = null; state.draftAuto = true; _persist(); draftStart(); render(); };
 function updateDraftLive() {
   setText($('#draft-count'), draftCountText());
   setHTML($('#draft-cur'), draftCur());

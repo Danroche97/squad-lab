@@ -186,7 +186,10 @@ const EVOF = { allyTurnEnd: 'turnEnd', selfDodge: 'dodged', enemyCrit: 'crit', e
  * One fight. A and B are arrays of { id, name, strength, role }.
  * Returns { winner: 0 (A) | 1 (B), actions }.
  */
+// the lineups of the fight in progress, so a crash can be reported with who was fighting
+export const lastFight = { A: null, B: null };
 export function fight(A, B, rnd, syn, opts = {}) {
+  lastFight.A = A; lastFight.B = B; const tStart = Date.now();
   // optional play-by-play for one fight (opts.log = []); off in the background sim
   const L = opts.log || null; let lv = 0;
   const nm = (x) => x ? `\u0001${x.side}${x.name}\u0002` : '?';
@@ -717,13 +720,16 @@ export function fight(A, B, rnd, syn, opts = {}) {
 
   let actions = 0;
   while (actions < SIM.maxActions) {
+    // a normal fight takes milliseconds: one still going after 3 s is stuck, so stop it and let it be reported
+    if ((actions & 15) === 15 && Date.now() - tStart > 3000) throw new Error(`A fight ran for over 3 seconds (${actions} turns) and was stopped`);
     const a0 = alive(0), a1 = alive(1);
     if (!a0.length || !a1.length) break;
     // speed bar: advance to the next unit reaching 1000 turn meter
     let actor = null, dt = Infinity;
     const spd = (u) => u.spd * (has(u, 'Speed Up') ? 1 + SIM.fxSpeed : 1) * (has(u, 'Slow') ? 1 - SIM.fxSpeed : 1);
-    for (const u of units) if (u.alive) { const t = Math.max(0, 1000 - u.tm) / spd(u); if (t < dt) { dt = t; actor = u; } }
-    for (const u of units) if (u.alive) u.tm += spd(u) * dt;
+    for (const u of units) if (u.alive) { const t = Math.max(0, 1000 - u.tm) / Math.max(1, spd(u) || 0); if (t < dt) { dt = t; actor = u; } }
+    if (!actor) break; // nobody can act: end the fight rather than crash
+    for (const u of units) if (u.alive) u.tm += Math.max(1, spd(u) || 0) * dt;
     actor.tm = 0;
     actions++;
     L && lg('turn', `${nm(actor)}`, actor.side, { n: actions, hp: pc(actor), fx: fxStr(actor), bar: actor.barrier > 0 ? big(actor.barrier) : '', en: actor.kit ? `${actor.en.special}/${actor.kit.special?.cost ?? '-'} · ${actor.en.ultimate}/${actor.kit.ultimate?.cost ?? '-'}` : '' });

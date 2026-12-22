@@ -1,6 +1,6 @@
 // Background simulation worker. Runs only while the app is open; the app
 // saves progress so it picks up where it left off next time.
-import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, fitStats, proven } from './sim.js';
+import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, fitStats, proven, lastFight } from './sim.js';
 
 let D = null, Did = null, drun = false, dtimer = null, dlast = 0;
 let T = null, running = false, delay = 15, batch = 150, timer = null, last = 0, lastFights = 0, rate = 0;
@@ -21,7 +21,12 @@ function loop() {
 
 function dloop() {
   if (!drun || !D) return;
-  D.step(batch);
+  try { D.step(batch); }
+  catch (e) { // report instead of dying silently: what broke, and who was fighting
+    drun = false; const names = (L) => (L || []).map(c => c.name).join(', ');
+    postMessage({ type: 'draftError', id: Did, message: String(e && e.message || e), stack: String(e && e.stack || '').split('\n').slice(0, 6).join('\n'), fight: `${names(lastFight.A)} vs ${names(lastFight.B)}`, status: JSON.stringify(D.status || {}).slice(0, 300) });
+    return;
+  }
   const now = Date.now();
   if (now - dlast > 600 || D.ended) { dlast = now; postMessage({ type: 'draft', id: Did, snap: D.snapshot() }); }
   if (D.ended) { drun = false; postMessage({ type: 'draftSaved', id: Did, data: D.save() }); return; }
