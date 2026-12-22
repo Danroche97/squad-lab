@@ -203,7 +203,9 @@ function subCond(c, traits) {
 
 // Leading condition of a sentence: { cond, rest } or null.
 function condition(s, traits) {
-  const r = condition0(s, traits), c = r?.cond, ph = s.match(/\b(?:is|are) an? ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+)\b/) || s.match(/\ban? ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+) (?:is|are) an? ally\b/);
+  // "if this character has 2 or more X-MEN allies, or an Omega Red (Phoenix Force) ally, ...": either one
+  { const m = s.match(/^if this character has (\d+) or more (.+?) allies, or an? ([A-Z][^,]+?) ally,\s*(.*)$/i), tr = m && findTraits(m[2], traits); if (tr?.length) return { cond: { k: 'any', conds: [{ k: 'ally', traits: tr, min: +m[1] }, { k: 'allyName', names: [m[3]] }] }, rest: m[4] }; }
+  const r = condition0(s, traits), c = r?.cond, ph = s.match(/\b(?:is|are) an? ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+)\b/) || s.match(/\ban? ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+) (?:is|are) an? ally\b/) || s.match(/\b\d+ or more ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+) allies\b/);
   if (c && /^(?:ally|target|self)$/.test(c.k) && c.traits?.length > 1 && ph && !/\b(?:OR|AND)\b/.test(ph[1])) c.allTraits = true;
   return r;
 }
@@ -1105,6 +1107,9 @@ export function parseAbility(text, traits = [], kind = 'basic') {
   const lines = [];
   for (let i = 0; i < raw.length; i++) {
     const l = raw[i], bul = (x) => /^[>\-•]/.test(x || '');
+    // "Gain +50% Focus, if X, gain an additional +50% Focus and all allies gain +50% Focus" → three plain sentences
+    { const sm = l.match(/^(Gain \+[\d,]+% [A-Za-z ]+?), (if [^,]+?), gain an additional (\+[\d,]+% [A-Za-z ]+?) and (all allies gain \+[\d,]+% [A-Za-z ]+?)\.?$/i);
+      if (sm) { const c = sm[2][0].toUpperCase() + sm[2].slice(1); lines.push(`${sm[1]}.`, `${c}, gain ${sm[3]}.`, `${c}, ${sm[4]}.`); continue; } }
     // "On Turn, summon a Doombot and if this character has:" + "> 2 or more X allies, gain Y" → the summon once, then one condition per bullet
     { const dm = l.match(/^(.+?), (.+?) and if this character has:$/); if (dm && bul(raw[i + 1])) { lines.push(`${dm[1]}, ${dm[2]}.`); while (bul(raw[i + 1])) lines.push(`${dm[1]}, if this character has ${raw[++i].replace(/^[>\-•]\s*/, '')}`); continue; } }
     if (/(?:from this list|the following):$/i.test(l) && raw[i + 1] && !bul(raw[i + 1]) && effList(raw[i + 1])) { const b = []; while (raw[i + 1] && !bul(raw[i + 1]) && effList(raw[i + 1])) b.push(raw[++i]); lines.push(l.slice(0, -1) + ', ' + b.join(', ') + '.'); continue; }

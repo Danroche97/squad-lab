@@ -850,3 +850,10 @@ test('Mirror Images use the synced <summoner id>Minion kit (LokiMinion)', async 
   const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
   assert.ok(T.some(t => /^Mirror Image.* uses Eldritch Bolt/.test(t)), T.join(' | '));
 });
+
+test('Silver Surfer focus line splits into three; Phoenix "2+ X-MEN allies, or an Omega Red (Phoenix Force) ally" is either one', () => {
+  const s = parseKit({ passive: { name: 'P', text: 'Gain +50% Focus, if this character has 1 or more HERO COSMIC allies, gain an additional +50% Focus and all allies gain +50% Focus.' } }, ['HERO', 'COSMIC']);
+  assert.equal(s.passive.unread.length, 0); assert.equal(s.passive.steps.length, 3); assert.ok(s.passive.steps[1].cond.allTraits);
+  const p = parseKit({ special: { name: 'S', cost: 4, text: 'If this character has 2 or more X-MEN allies, or an Omega Red (Phoenix Force) ally, attack primary target for 320% damage.' } }, ['X-MEN']);
+  assert.equal(p.special.steps[0].cond.k, 'any');
+});
