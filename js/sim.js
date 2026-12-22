@@ -24,6 +24,8 @@ import { parseKit, isPositive, isClearablePos, SPECIAL_FX } from './kits.js';
 const CA_OPS = new Set(['apply', 'clear', 'flip', 'flipFx', 'clearFx', 'tm', 'energy', 'heal', 'barrier', 'clearBarrier', 'steal', 'move', 'randFx']);
 // effects that cancel each other when applied
 const OPPOSITE_FX = { 'Offense Up': 'Offense Down', 'Offense Down': 'Offense Up', 'Defense Up': 'Defense Down', 'Defense Down': 'Defense Up', 'Minor Offense Up': 'Minor Offense Down', 'Minor Offense Down': 'Minor Offense Up', 'Minor Defense Up': 'Minor Defense Down', 'Minor Defense Down': 'Minor Defense Up', 'Speed Up': 'Slow', Slow: 'Speed Up' };
+// Bleed per stack, as a share of the applier's Damage, by the level of the ability that applied it (community-measured)
+const BLEED_LV = [0, 0.45, 0.65, 0.8, 1.0, 1.15, 1.35, 1.5];
 const TIMED_FX = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Immunity', 'Silence', 'Exposed', 'Trauma', 'Minor Defense Up', 'Minor Defense Down', 'Minor Offense Up', 'Minor Offense Down']; // Vulnerable is a stack count that never expires on its own
 
 const RAND_POS = ['Offense Up', 'Defense Up', 'Speed Up', 'Regeneration', 'Deflect', 'Evade', 'Counter', 'Immunity'];
@@ -51,7 +53,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 93;
+export const ENGINE_VERSION = 94;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -137,6 +139,7 @@ function mkUnit(c, side, rnd, scale = 1) {
   return { id: c.id, name: c.name, side, role, maxHp, hp: maxHp, atk: dmg * SIM.kitPct / 100 * form, armor, real: !!st, acc, dmgRed,
     spd, tm: rnd() * SIM.startTM, cdS: 0, cdU: 2, defUp: 0, offUp: 0, taunt: 0, alive: true, syn: [],
     traits: new Set(c.traits || []), kit: kitOf(c), fx: new Map(), barrier: 0, crit, critMult, dodge, counterChance: 0,
+    abil: c.abil || null, // ability levels (Bleed scales with the level of the ability that applied it)
     iso: c.isoClass?.cls ? { cls: c.isoClass.cls, s: Math.min(15, (c.isoClass.tier || 0) * 5 + (c.isoClass.lvl || 0)) } : null, // ISO-8 class: s = Green 1-5, Blue 6-10, Purple 11-15
     block, blockAmt, en: { special: 0, ultimate: 0 }, focus: st?.focus > 0 ? st.focus * scale : 0, resist: st?.resist > 0 ? st.resist * scale : 0 };
 }
@@ -523,7 +526,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     const cap = max || (e === 'Stun' ? 2 : e === 'Revive Once' ? 1 : e === 'Vulnerable' ? 3 : 99); /* Revive Once doesn't stack; Vulnerable: 3 stacks, +10% damage taken however many */
     t.fx.set(e, Math.max(had, Math.min(cap, had + k)));
     // Bleed and Regeneration scale with whoever applied them: keep a per-stack average over the stacks on the target
-    if (e === 'Bleed' || e === 'Regeneration') { const src = fxSrc || t, v = e === 'Bleed' ? src.atk / (SIM.kitPct / 100) : src.maxHp, /* atk is scaled ×3 for kit %; Bleed uses the real Damage stat */ key = e === 'Bleed' ? 'bleedBase' : 'regenBase', n = t.fx.get(e), add = n - had;
+    if (e === 'Bleed' || e === 'Regeneration') { const src = fxSrc || t, v = e === 'Bleed' ? src.atk / (SIM.kitPct / 100) * BLEED_LV[abLv] * Math.max(0, 1 + (has(src, 'Offense Up') ? SIM.fxOffUp : 0) - (has(src, 'Offense Down') ? SIM.fxOffDown : 0)) : src.maxHp, /* atk is scaled ×3 for kit %; Bleed: the applier's real Damage × the ability level's %, Offense Up/Down locked in when applied */ key = e === 'Bleed' ? 'bleedBase' : 'regenBase', n = t.fx.get(e), add = n - had;
       t[key] = had && t[key] ? (t[key] * had + v * add) / n : v; }
     L && lg('fx', `${nm(t)} gains ${e}${k > 1 ? ' ×' + k : ''}`, t.side);
     if (!isPositive(e)) on.debuffed && emit('debuffed', { subject: t, effect: e });
@@ -718,7 +721,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
       if (out.length) lg('fx', `${nm(x)} ${out.join(', ')}`, x.side);
     });
   };
-  const runSteps = (u, ab, when, primary) => {
+  // the level of the ability being run (Bleed scales with it); unknown levels count as maxed
+  let abLv = 7;
+  const lvOf = (u, ab) => { if (!u.abil || !u.kit) return 7; const k = ab === u.caAb ? 'basic' : ['basic', 'special', 'ultimate', 'passive'].find(x => u.kit[x] === ab); return Math.max(1, Math.min(7, Number(u.abil[k]) || 7)); };
+  const runSteps = (u, ab, when, primary) => { const p = abLv; abLv = lvOf(u, ab); try { return runSteps0(u, ab, when, primary); } finally { abLv = p; } };
+  const runSteps0 = (u, ab, when, primary) => {
     const pl = L && when !== 'use' && ab.steps.some(x => x.when === when);
     if (pl) { lg('use', `${nm(u)}: ${ab.name || 'passive'} (${{ battleStart: 'battle start', turnStart: 'start of turn', preUse: 'before acting' }[when] || when})`, u.side); lv++; }
     const n0 = pl ? L.length : 0;
@@ -882,7 +889,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     // start of turn: bleed and regeneration tick, stun skips the turn
     const bl = actor.fx.get('Bleed') || 0;
     if (bl) { // each stack ticks in turn, so each lethal stack uses up one Deathproof
-      const per = (actor.bleedBase || actor.atk / (SIM.kitPct / 100)) * SIM.fxBleed; take(actor, 'Bleed');
+      const per = actor.bleedBase || actor.atk / (SIM.kitPct / 100) * SIM.fxBleed; take(actor, 'Bleed');
       L && lg('hit', `${nm(actor)} takes ${big(per * bl)} Bleed damage (×${bl})`, actor.side); if (L) lv++;
       for (let i = 0; i < bl && actor.alive; i++) { actor.hp -= per; if (actor.hp <= 0) { const dp = has(actor, 'Deathproof'); fall(actor, null); if (!dp) break; } }
       if (L) { lv--; actor.alive && lg('fx', `${nm(actor)} → ${pc(actor)}`, actor.side); }

@@ -587,7 +587,7 @@ test('counterattacks carry the Basic\'s effects (here: Bleed) at 60% damage, and
   assert.ok(after.some(t => /^C hits A for 600\b/.test(t)), after.join(' | '));
   assert.ok(!after.some(t => /^C hits D\b/.test(t)), 'single target: ' + after.join(' | '));
   assert.ok(after.some(t => /^A gains Bleed/.test(t)), after.join(' | '));
-  assert.ok(T.some(t => /^A takes 500 Bleed damage \(×1\)/.test(t)), 'one Bleed = 50% of the 1,000 Damage stat');
+  assert.ok(T.some(t => /^A takes 1,500 Bleed damage \(×1\)/.test(t)), T.filter(t => /Bleed/.test(t)).join(" | ") + " — one Bleed from a level 7 (unknown level) ability = 150% of the 1,000 Damage stat");
 });
 
 test('opposites coexist (both icons stay) and durations have no 5-turn cap', () => {
@@ -689,4 +689,15 @@ test('ISO-8: Skirmisher assist sets up a Striker bonus attack; Raider crits appl
   // Fortifier: Barrier before anyone acts
   const log = []; fight([mk('F', st(1e5, 100, 1), { cls: 'fortifier', tier: 0, lvl: 5 })], [mk('E', st(1e7, 1, 300))], rng32(4), new Map(), { log, maxActions: 1 });
   const ft = log.find(e => e.k === 'turn' && /F/.test(e.t)); assert.ok(ft.bar, JSON.stringify(ft));
+});
+
+test('Bleed scales with the applying ability\'s level (level 2 = 65%) and locks in Offense Up when applied', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 1e9, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const run = (passive) => { const a = { id: 'a', name: 'A', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1000, 300), abil: { basic: 2, special: 1, ultimate: 1, passive: 1 },
+      kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage + apply 1 Bleed.' }, ...(passive ? { passive: { name: 'P', text: passive } } : {}) } };
+    const b = { id: 'b', name: 'B', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1, 100), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
+    const log = []; fight([a], [b], rng32(1), new Map(), { log, maxActions: 1 }); return log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')).filter(t => /Bleed damage/.test(t)); };
+  const per = (t) => { const m = t.match(/^B takes ([\d,]+) Bleed damage \(×(\d+)\)/); return m ? Number(m[1].replace(/,/g, '')) / +m[2] : NaN; };
+  assert.equal(per(run()[0] || ''), 650);
+  assert.equal(per(run('On Spawn, gain Offense Up for 9 turns.')[0] || ''), 975);
 });
