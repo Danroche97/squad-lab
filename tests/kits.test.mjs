@@ -877,3 +877,7 @@ test('"all HERO COSMIC allies" targets allies with both traits (sim filter), "al
   const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')).join(' | ');
   assert.ok(/HC gains Defense Up/.test(T) && !/\bH gains Defense Up/.test(T) && !/\bS gains Defense Up/.test(T), T);
 });
+
+test('Scarlet Witch "your total squad" health redistribution includes her', () => {
+  assert.equal(parseKit({ special: { name: 'S', cost: 1, text: 'Redistribute your total squad health evenly.' } }, []).special.steps[0].ops[0].to, 'allies');
+});
