@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 115;
+export const ENGINE_VERSION = 116;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -526,7 +526,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (o?.names) list = list.filter(x => o.names.some(nm => nameIs(x, nm)));
     if (o?.exact) list = list.filter(x => x.name.toLowerCase() === o.exact);
     if (o?.summoned) list = list.filter(x => x.summoned);
-    return trs && trs.length ? list.filter(x => x === u || x === primary || anyTr(x, trs)) : list;
+    return trs && trs.length ? list.filter(x => x === u || x === primary || (o?.allTraits ? allTr(x, trs) : anyTr(x, trs))) : list;
   };
   const resolve0 = (code, u, primary, o) => {
     const { allies, foes } = sideOf(u);

@@ -110,7 +110,9 @@ function target(t, fallback, traits) {
   else if (/all(?:y|ies)/.test(s)) to = /other|non-self/.test(s) || !/\b(?:self|this character|themselves|himself|herself|itself)\b/.test(s) ? 'otherAllies' : 'allies'; /* "all allies" never includes the character; "self and all allies" does */
   else if (/self|this character|themselves|himself|herself|itself/.test(s)) to = 'self';
   else if (/primary|target|them|enemy|that character/.test(s)) to = 'primary';
-  const out = tr.length ? { to, traits: tr } : { to }; if (to === 'injuredAlly' && /non-summoned/.test(s)) out.nonSummoned = true; return out;
+  const out = tr.length ? { to, traits: tr } : { to }; if (to === 'injuredAlly' && /non-summoned/.test(s)) out.nonSummoned = true;
+  if (tr.length > 1 && compound(t)) out.allTraits = true; /* "all HERO COSMIC allies": both traits */
+  return out;
 }
 
 // "+N% Damage and +5% Max Health" → [{ stat, pct, key }]
@@ -202,6 +204,8 @@ function subCond(c, traits) {
 }
 
 // Leading condition of a sentence: { cond, rest } or null.
+// two or more traits written together with no "and"/"or"/comma ("HERO COSMIC allies"): a character must have all of them
+const compound = (t) => { const m = String(t).match(/\b((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+) (?:all(?:y|ies)|enem(?:y|ies)|characters?)\b/); return !!m && !/\b(?:OR|AND)\b|,/.test(m[1]); };
 function condition(s, traits) {
   // "if this character has 2 or more X-MEN allies, or an Omega Red (Phoenix Force) ally, ...": either one
   { const m = s.match(/^if this character has (\d+) or more (.+?) allies, or an? ([A-Z][^,]+?) ally,\s*(.*)$/i), tr = m && findTraits(m[2], traits); if (tr?.length) return { cond: { k: 'any', conds: [{ k: 'ally', traits: tr, min: +m[1] }, { k: 'allyName', names: [m[3]] }] }, rest: m[4] }; }
@@ -744,7 +748,7 @@ function clause(s, ctx) {
     if (!/(?:against|while|when|per (?:negative|positive|defense|offense|effect|stack))/i.test(tail.replace(per?.[0] || '', ''))) {
       const list = statList(tail.replace(per?.[0] || '', ''));
       if (list) {
-        let who = m[1] ? { to: 'otherAllies', traits: findTraits(m[1], T) } : { to: 'self' };
+        let who = m[1] ? { to: 'otherAllies', traits: findTraits(m[1], T), ...(compound(m[1] + ' allies') && findTraits(m[1], T).length > 1 ? { allTraits: true } : {}) } : { to: 'self' };
         if (m[1] && !who.traits.length) { if (/^(?:self|this character) and all$/i.test(m[1])) who = { to: 'allies' }; else if (/^all$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^(?:all )?other$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^[A-Z][\w.' -]+$/.test(m[1])) who = { to: 'otherAllies', names: [m[1]] }; else return []; }
         const perTr = per ? findTraits(per[1], T) : null;
         if (per && !perTr.length) return [];

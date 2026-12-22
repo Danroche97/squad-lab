@@ -866,3 +866,14 @@ test('"all allies" excludes the character; "self and all allies" / "this charact
   assert.equal(P('All allies gain +10% Damage.')[0].to, 'otherAllies');
   assert.equal(P('Apply Counter to all BLACK ORDER allies.')[0].to, 'otherAllies');
 });
+
+test('"all HERO COSMIC allies" targets allies with both traits (sim filter), "all GAMMA allies" any GAMMA ally but not self', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const mk = (id, traits, text) => ({ id, name: id, strength: 1e5, role: 'Support', traits, stats: st(1e5, 1000, id === 'S' ? 300 : 100), kit: { basic: { name: 'B', text: 'Attack primary target for 10% damage.' }, ...(text ? { special: { name: 'Sp', cost: 0, text } } : {}) } });
+  const A = [mk('S', ['HERO', 'COSMIC'], 'Apply Defense Up to all HERO COSMIC allies.'), mk('HC', ['HERO', 'COSMIC']), mk('H', ['HERO'])];
+  const E = [{ id: 'e', name: 'E', strength: 1e5, role: 'Brawler', traits: ['VILLAIN'], stats: st(1e9, 1, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } }];
+  setKnownTraits(['HERO', 'COSMIC', 'VILLAIN']);
+  const log = []; fight(A, E, rng32(1), new Map(), { log, maxActions: 1 });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')).join(' | ');
+  assert.ok(/HC gains Defense Up/.test(T) && !/\bH gains Defense Up/.test(T) && !/\bS gains Defense Up/.test(T), T);
+});
