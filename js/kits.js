@@ -273,6 +273,7 @@ function trigger(s, traits = []) {
   if ((m = s.match(/^on any character's turn\b[,:]?\s*(.*)$/i))) return R('anyTurn', m[1]);
   if ((m = s.match(/^on (?:successful )?dodge by an? (.+?) ally\b[,:]?\s*(.*)$/i)) && tr(m[1]).length) return R('allyDodge', m[2], { traits: tr(m[1]) });
   if ((m = s.match(/^[Ww]hen an enemy becomes ([A-Z][\w ]+?)[,:]\s*(.*)$/)) && effectAt(m[1])) return R('enemyBuffed', m[2], { effect: effectAt(m[1]) });
+  if ((m = s.match(/^[Ww]hen an enemy with ([A-Z][\w ]+?) gains a positive effect[,:]\s*(.*)$/)) && effectAt(m[1])) return R('enemyBuffed', m[2], { holderHas: effectAt(m[1]) });
   if ((m = s.match(/^[Ww]hen(?:ever)? an enemy attacks an? ([A-Z][\w.' -]+?) or an? ([A-Z][\w.' -]+?) ally[,:]\s*(.*)$/)) && !tr(m[1] + ' ' + m[2]).length) return R('allyAttacked', m[3], { traits: [], names: [m[1], m[2]] });
   if ((m = s.match(/^on (.+?) ally turn end\b[,:]?\s*(.*)$/i)) && tr(m[1]).length) return R('allyTurnEnd', m[2], { traits: tr(m[1]) });
   if ((m = s.match(/^[Oo]n ally ([A-Z][\w.' -]+?),\s*(.*)$/))) { const e = EFFECTS.find(x => m[1].endsWith(' ' + x)); if (e) return R('allyGained', m[2], { effect: e, traits: [], names: [m[1].slice(0, -e.length - 1)] }); }
@@ -981,7 +982,7 @@ function sentences(line) {
   const out = []; let start = 0;
   for (const m of line.matchAll(/\.\s+/g)) {
     const before = line.slice(start, m.index + 1);
-    if (/(?:^|[\s(])(?:[A-Za-z]\.){2,}$/.test(before)) continue; // abbreviation
+    if (/(?:^|[\s(\-])(?:[A-Za-z]\.){2,}$/.test(before)) continue; // abbreviation
     out.push(line.slice(start, m.index)); start = m.index + m[0].length;
   }
   out.push(line.slice(start));
@@ -1003,11 +1004,16 @@ const NO_EFFECT = new RegExp([
   "cannot have their (?!speed\\b)[\\w ]+? (?:reduced|increased)", "can only (?:be reduced|have their [\\w ]+? (?:reduced|increased))", "(?:focus|damage|resistance)(?: and [\\w ]+?)? of this character can only be reduced",
   "cannot spawn with [A-Z][\\w ]+? or [A-Z]", "cannot gain (?:assist now|speed bar)", "\\+\\d+% max barrier",
   "^this attack redistributes a maximum of", "^this attack bypasses heal block", "the damage of that attack is piercing",
-  "have their revive chance lowered", "bomb-burst", "flip all darkness", "^enemies with taunt take an additional", "^the first time any character takes a turn, if any enemy is (?:legendary|mythic)(?! or)",
+  "^if that character drops below \\d+% health again\\b", "have their revive chance lowered", "bomb-burst", "flip all darkness", "^enemies with taunt take an additional", "^the first time any character takes a turn, if any enemy is (?:legendary|mythic)(?! or)",
 ].join('|'), 'i');
 function tidy(s) {
   return s
-    .replace(/^On Spawn[:,] Gain (.+?) for (\d+) turns, if this character does not gain Taunt, instead, .*$/i, 'On Spawn, gain $1 for $2 turns')
+    .replace(/^((?:On Spawn[:,] )?Gain .+? for \d+ turns), if this character does not gain Taunt, instead, .*$/i, '$1')
+    .replace(/, Slow, and this action gains \+[\d,]+% Extra Focus instead\.?$/i, ', and Slow, instead')
+    .replace(/\bif this character has (\d+) or more summoned ([A-Z])/g, 'if this character has $1 or more $2')
+    .replace(/^If this character successfully gained Charged, /i, '')
+    .replace(/(\battack that enemy for \d+% \w+) \+ Steal \d+% Health\.?$/i, '$1')
+    .replace(/random positive effect for \d+ turns from this list/i, 'random positive effect from this list')
     .replace(/^During ([A-Z][\w ]+?), /, 'If this character has $1, ')
     .replace(/^The (?:controlled|tricked) (?:character|enemy) gains \+(\d+)% (?:extra )?Damage/i, 'The controlled enemy gains +$1% Damage')
     .replace(/^Mind Control the enemy with the highest \w+ to attack the primary target\.?$/i, 'Mind Control 1 adjacent enemy to attack the primary target')
@@ -1051,6 +1057,9 @@ export function parseAbility(text, traits = [], kind = 'basic') {
   const lines = [];
   for (let i = 0; i < raw.length; i++) {
     const l = raw[i], bul = (x) => /^[>\-•]/.test(x || '');
+    // "On Turn, summon a Doombot and if this character has:" + "> 2 or more X allies, gain Y" → the summon once, then one condition per bullet
+    { const dm = l.match(/^(.+?), (.+?) and if this character has:$/); if (dm && bul(raw[i + 1])) { lines.push(`${dm[1]}, ${dm[2]}.`); while (bul(raw[i + 1])) lines.push(`${dm[1]}, if this character has ${raw[++i].replace(/^[>\-•]\s*/, '')}`); continue; } }
+    if (/(?:from this list|the following):$/i.test(l) && raw[i + 1] && !bul(raw[i + 1]) && effList(raw[i + 1])) { const b = []; while (raw[i + 1] && !bul(raw[i + 1]) && effList(raw[i + 1])) b.push(raw[++i]); lines.push(l.slice(0, -1) + ', ' + b.join(', ') + '.'); continue; }
     if (/:$/.test(l) && !bul(l) && bul(raw[i + 1])) {
       const h = l.slice(0, -1);
       let j = i + 1; const bare = []; while (bul(raw[j])) bare.push(raw[j++].replace(/^[>\-•]\s*/, '').replace(/\.$/, ''));
@@ -1069,8 +1078,9 @@ export function parseAbility(text, traits = [], kind = 'basic') {
     if (!bullet) head = null;
     line = line.replace(/^[>\-•]\s*/, '');
     if (/:$/.test(line)) {
-      const h = line.slice(0, -1);
-      if (MODES.test(h)) head = { skip: true };
+      const h = tidy(line.slice(0, -1));
+      if (MODES.test(h) || MODE_GATED.test(h + ':')) head = { skip: true };
+      else if (/\bchance to$|^while\b/i.test(h) || (!trigger(h, traits)?.ev && trigger(h + ', x', traits)?.ev)) head = { react: true, text: h }; // read each bullet together with this header
       else if (/randomly choose one of the following effects$/i.test(h)) head = { text: h, chance: 1 / 3 }; // usually three options, one picked each use
       else if (/^do the following to /i.test(h)) { head = { text: h, to: target(h.replace(/^do the following to /i, ''), 'primary', traits).to }; }
       else {
@@ -1084,15 +1094,15 @@ export function parseAbility(text, traits = [], kind = 'basic') {
     if (head?.skip) { skipped.push(line); continue; }
     // inline header: "On enemy Death: Attack the most injured enemy..."
     { const im = line.match(/^([^:]{6,160}):\s+(.+)$/); if (im && !head) { const tg = trigger(im[1], traits) || (/^(?:if|while|during)\b/i.test(im[1]) ? { when: null } : null); if (tg) line = im[1] + ', ' + im[2]; } }
-    if (head?.react) { unread.push((head.text ? head.text + ': ' : '') + line); continue; }
+    let hd = head; if (hd?.react) { line = hd.text + ', ' + line; hd = null; }
     for (let sent of sentences(line).map(doFollowing).flatMap(x => x.split(/\s+\+\s+(?=if\s)|,\s+(?=otherwise\s)/i).map((y, i) => (i ? y.replace(/^if/i, 'If').replace(/^otherwise\s+/i, 'Otherwise, ') : y))).flatMap(x => expandTriggers(x, traits))) {
       if (MODE_GATED.test(sent)) { skipped.push(sent); continue; }
       if (NO_EFFECT.test(sent)) { steps.push({ when: 'static', cond: null, ops: [{ op: 'note' }] }); continue; }
       if (MODES.test(sent) || /^at the start of any war\b|^(?:this action occurs|these actions occur) only once per war/i.test(sent)) { skipped.push(sent); continue; }
-      const orig = (head?.text ? head.text + ': ' : '') + sent;
-      let when = head?.when || (kind === 'passive' ? 'turnStart' : 'use');
-      let ev = head?.ev || null;
-      let cond = head?.cond || null;
+      const orig = (hd?.text ? hd.text + ': ' : '') + sent;
+      let when = hd?.when || (kind === 'passive' ? 'turnStart' : 'use');
+      let ev = hd?.ev || null;
+      let cond = hd?.cond || null;
       sent = sent.replace(new RegExp(`,\\s*(?:in|on) (?:${MODE_WORDS})\\b.*$`, 'i'), '').replace(/^if this character's health is full at the start of (?:a|the) match, (?=the first time)/i, '').replace(/ \+ on crit, reduce /i, ' + on Crit reduce ').replace(/^pull all enemies up to \d+ spaces toward the primary target, then attack primary and targets within \d+ spaces/i, 'Attack all enemies')
         .replace(/ that's not from an on spawn passive ability/i, '').replace(/^On ((?:non-[A-Z.\- ]+?(?:,| or)\s*)+)/, 'On ').replace(/(\d),(\d{3})\b/g, '$1$2')
         .replace(/^each attack has an? (\d+% chance to )/i, '$1').replace(/^[Oo]n each target with ([A-Z][\w ]+?),? (reduce|apply|clear)\b/, 'If the target has $1, $2')
@@ -1119,8 +1129,8 @@ export function parseAbility(text, traits = [], kind = 'basic') {
         .replace(/generate (\d+) Ability Energy per target hit/i, 'generate $1 Ability Energy to random allies per living enemy');
       sent = tidy(sent);
       // whole-sentence auras ("While X has Y, lower...", "For each Charged on this character, gain +5% Damage") before conditions split them
-      if (!head?.ev && /^(?:while|for each|for every \d+|lower enemy|whenever any enemy has)\b/i.test(sent)) { const o = clause(sent, ctx); if (o.length && o.some(x => x.op === 'aura' || x.op === 'perStat' || x.op === 'deny')) { steps.push({ when: 'static', cond: null, ops: o }); continue; } }
-      { const sp = specialSentence(sent, traits, ctx, kind); if (sp) { for (const st of sp) { if (st.when === 'react' && !st.ev) { if (ev) { st.ev = ev; } else { st.when = when; } } if (head?.chance) for (const o of st.ops) o.chance = (o.chance ?? 1) * head.chance; steps.push(st); } continue; } }
+      if (!hd?.ev && /^(?:while|for each|for every \d+|lower enemy|whenever any enemy has)\b/i.test(sent)) { const o = clause(sent, ctx); if (o.length && o.some(x => x.op === 'aura' || x.op === 'perStat' || x.op === 'deny')) { steps.push({ when: 'static', cond: null, ops: o }); continue; } }
+      { const sp = specialSentence(sent, traits, ctx, kind); if (sp) { for (const st of sp) { if (st.when === 'react' && !st.ev) { if (ev) { st.ev = ev; } else { st.when = when; } } if (hd?.chance) for (const o of st.ops) o.chance = (o.chance ?? 1) * head.chance; steps.push(st); } continue; } }
       const tg = trigger(sent, traits);
       if (tg) {
         if (tg.when === 'react' && !tg.ev) { unread.push(orig); continue; }
@@ -1143,14 +1153,19 @@ export function parseAbility(text, traits = [], kind = 'basic') {
       let instead = false;
       if (/,?\s+instead\.?$|^instead,?\s+/i.test(sent)) { instead = true; sent = sent.replace(/,?\s+instead\.?$/i, '').replace(/^instead,?\s+/i, ''); }
       const ops = []; let bad = false, q;
-      ctx.any = null; if (head?.to) ctx.last = head.to;
+      ctx.any = null; if (hd?.to) ctx.last = head.to;
       for (const p of splitClauses(sent)) { const o = clause(p, ctx); if (!o.length) { bad = true; break; } ops.push(...o); ctx.any = o[o.length - 1].to || ctx.any; }
+      if ((bad || !ops.length) && (q = sent.match(/^repeat this bonus attack for ((?:\d+%,?\s*(?:and\s+)?)+) health\.?$/i))) {
+        const prev = [...steps].reverse().find(st => st.ops.some(o => o.op === 'attack')); if (!prev) { unread.push(orig); continue; }
+        for (const pc of q[1].match(/\d+/g)) steps.push({ ...prev, cond: { k: 'selfHp', dir: 'above', pct: Math.min(99.9, +pc - 0.1) }, ops: prev.ops.filter(o => o.op === 'attack') });
+        continue;
+      }
       if ((bad || !ops.length) && (q = sent.match(/^(?:then,?\s+)?repeat (?:the above|this attack) (\d+) (?:additional |more )?times?\.?$/i)) && steps.length) { const prev = steps[steps.length - 1]; for (let k = 0; k < Math.min(5, +q[1]); k++) steps.push({ ...prev }); continue; }
       if (bad || !ops.length) { unread.push(orig); continue; }
       // "the controlled enemy gains +75% Damage" boosts the last mind control (when its condition holds)
       if (ops.every(o => o.op === 'mcAdd')) { if (!ctx.lastMc) { unread.push(orig); continue; } for (const o of ops) ctx.lastMc.bonus.push({ dmgAdd: o.dmgAdd, cond }); steps.push({ when, cond: null, ops: [{ op: 'note' }] }); continue; }
       if (instead) for (const o of ops) o.instead = true;
-      if (head?.chance) for (const o of ops) o.chance = (o.chance ?? 1) * head.chance;
+      if (hd?.chance) for (const o of ops) o.chance = (o.chance ?? 1) * head.chance;
       // stat bonuses always apply from the start of the fight
       if (ops.every(o => ['stat', 'reviveAt', 'vsTrait', 'reviveChance', 'aura', 'perStat', 'deny', 'reviveBonus', 'noBlock', 'caBonus', 'reviveIf', 'reviveAtAdd', 'assistChance', 'onSummonFx'].includes(o.op)) && when !== 'react') when = 'static';
       if (when === 'static' && cond?.k === 'selfHp' && ops.every(o => o.op === 'deny')) { steps.push({ when, cond: null, ops: ops.map(o => ({ ...o, [cond.dir === 'below' ? 'belowPct' : 'abovePct']: cond.pct })) }); continue; }

@@ -411,3 +411,17 @@ test('a team-wide Block aura only works while its owner has the effect', () => {
   assert.equal(win(aura), win('')); // never Charged: no change
   assert.ok(win('On Spawn, gain 5 Charged.\n' + aura) > win('On Spawn, gain 5 Charged.') + 40);
 });
+
+test('bullets under headers the reader cannot use alone are read with their header', () => {
+  const T = ['Death Seed', 'Acolyte of Doom'];
+  const psy = parseAbility('On Spawn, 50% chance to:\n> DEATH SEED allies gain Evade + Counter + Deflect.', T, 'passive');
+  assert.equal(psy.unread.length, 0); assert.equal(psy.steps[0].ops[0].chance, 0.5);
+  const doom = parseAbility('On Turn, summon a Doombot and if this character has:\n> 2 or more summoned ACOLYTE OF DOOM allies, gain Defense Up for 2 turns.\n> 3 or more summoned ACOLYTE OF DOOM allies, gain Speed Up for 2 turns.', T, 'passive');
+  assert.equal(doom.unread.length, 0); assert.equal(doom.steps.filter(s => s.ops.some(o => o.op === 'summon')).length, 1);
+  const mk = parseAbility('Attack primary target for 280% damage.\n50% chance to gain a random positive effect for 2 turns from this list:\nCounter\nOffense Up\nSpeed Up', T, 'basic');
+  assert.equal(mk.unread.length, 0); assert.deepEqual(mk.steps[1].ops[0].list, ['Counter', 'Offense Up', 'Speed Up']);
+  const sw = parseAbility('Attack primary target for 225% Piercing.\nIf this character is at or above 25% Health:\n> Bonus Attack primary target for 125% Piercing + apply Bleed.\nRepeat this Bonus Attack for 50%, 90%, and 100% Health.', T, 'basic');
+  assert.equal(sw.unread.length, 0); assert.equal(sw.steps.filter(s => s.cond?.k === 'selfHp').length, 4);
+  const jg = parseAbility('On Spawn, in RAIDS:\n> If this character has 4 or more UNCANNY AVENGER allies, reduce the Starting Ability Energy of each enemy\'s Special Ability by 10.', T, 'passive');
+  assert.equal(jg.unread.length, 0); assert.equal(jg.skipped.length, 1);
+});

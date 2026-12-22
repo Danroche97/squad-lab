@@ -165,7 +165,7 @@ const MATCH = {
   enemyTurnEnd: (u, e) => e.subject.side !== u.side,
   anyTurn: () => true,
   enemyDebuffed: (u, e, ev) => e.subject.side !== u.side && (!ev.effect || ev.effect === e.effect),
-  enemyBuffed: (u, e, ev) => e.subject.side !== u.side && (ev.effect ? ev.effect === e.effect : isPositive(e.effect)),
+  enemyBuffed: (u, e, ev) => e.subject.side !== u.side && (ev.effect ? ev.effect === e.effect : isPositive(e.effect)) && (!ev.holderHas || has(e.subject, ev.holderHas)),
   allyBasic: (u, e, ev) => (e.subject !== u || ev.self) && e.subject.side === u.side,
   enemyUlt: (u, e) => e.subject.side !== u.side,
   counterAssist: (u, e) => e.subject === u,
