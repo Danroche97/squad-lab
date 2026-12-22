@@ -47,7 +47,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 82;
+export const ENGINE_VERSION = 83;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -61,7 +61,7 @@ export const SIM = {
   // effects (MSF-like values) used by real kits
   fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.5, fxBleed: 0.5, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.25, // Speed Up/Slow ±50%; Bleed = 50% of the applier's Damage per stack (ignores armor; exact % unconfirmed); Regeneration = 10% of the applier's Max Health per stack fxDeflect: 0.5, fxVuln: 0.25,
   kitPct: 300,         // a 300% attack hits as hard as a generic basic
-  minDmg: 0.1,         // a hit that armor swallows still does this share of its damage
+  minDmg: 1,           // armor is subtracted per hit; a hit it swallows still does this much (flat damage)
   formReal: 0,         // no "form" roll for synced characters: MSF damage has no variance (spread 0 too)
   form: 0.3,           // per-fight random effectiveness (σ of log-normal): stands in for AI choices,
                        // counters and kit details the sim can't see. Bigger = more upsets.
@@ -216,6 +216,16 @@ export function fight(A, B, rnd, syn, opts = {}) {
   // mod: { critAdd, dmgAdd, alwaysCrit, ignoreDefUp, vs:[{effects,critAdd,dmgAdd}], hp:{pct,of} } from the ability text
   let lastDmg = 0, fieldRun = 0, stepSt = null, useGave = null, fxSrc = null; const auras = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []]; // fxSrc: whose ability is applying effects right now
   const auraHp = (a) => !a.hp || (a.hp.dir === 'above' ? a.owner.hp / a.owner.maxHp > a.hp.pct / 100 : a.owner.hp / a.owner.maxHp <= a.hp.pct / 100);
+  // conditional Armor / Focus / Resistance bonuses ("While Charged, gain +400% Armor"): the share to add for character x
+  const statAura = (x, key) => { let add = 0;
+    for (const a of auras) {
+      if (a.who !== 'allies' || !a.owner.alive || a.owner.side !== x.side || !a.stats?.some(st => st.key === key)) continue;
+      if ((x !== a.owner && (a.selfOnly || !anyTr(x, a.traits))) || (a.effect && !has(x, a.effect)) || !auraHp(a)) continue;
+      if (a.enemyHas && (a.enemyMin ? alive(1 - x.side).filter(f => has(f, a.enemyHas)).length < a.enemyMin : !alive(1 - x.side).some(f => has(f, a.enemyHas)))) continue;
+      const k = a.perOwner ? Math.floor((a.owner.fx.get(a.perOwner.effect) || 0) / a.perOwner.div) : 1;
+      for (const st of a.stats) if (st.key === key) add += st.pct / 100 * k;
+    }
+    return add; };
   const hit = (u, t, mult, pierce = false, canCounter = true, sure = false, mod = null) => {
     lastDmg = 0;
     if (++turnWork > 5000) throw new Error(`One turn made over 5,000 attacks (turn ${actions}) and the fight was stopped`);
@@ -263,8 +273,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     const O = 1 + (has(u, 'Offense Up') ? SIM.fxOffUp : 0) - (has(u, 'Offense Down') ? SIM.fxOffDown : 0) + (u.offUp ? SIM.offUp : 0);
     const F = u.atk * (u.kit ? 1 : amp(u)) * Math.max(0.1, 1 + dmgAdd) * (1 - SIM.spread / 2 + SIM.spread * rnd()) * (crit ? u.critMult + critDmg : 1) * (blocked ? Math.max(0, 1 - Math.min(0.9, blockAmt)) : 1) * Math.max(0, O);
     const pM = pierce === true ? mult : typeof pierce === 'number' ? pierce : 0, dM = pierce === true ? 0 : mult;
-    const N = F * dM, P = F * pM, arm = t.armor || 0;
-    let d = (N > 0 ? Math.max(N - Math.max(arm - P, 0), N * SIM.minDmg) : 0) + P + flat;
+    const N = F * dM, P = F * pM, arm = (t.armor || 0) * Math.max(0, 1 + statAura(t, 'armor'));
+    let d = (N > 0 ? Math.max(N - Math.max(arm - P, 0), Math.min(N, SIM.minDmg)) : 0) + P + flat;
     const D = 1 + (has(t, 'Defense Down') ? SIM.fxDefDown : 0) - (has(t, 'Defense Up') && !mod?.ignoreDefUp && !ignDU ? SIM.fxDefUp : 0) - (t.defUp ? SIM.defUp : 0) + (has(t, 'Vulnerable') ? SIM.fxVuln : 0);
     d *= Math.max(0, D) * (1 - (t.dmgRed || 0));
     const bar0 = t.barrier;
@@ -446,12 +456,12 @@ export function fight(A, B, rnd, syn, opts = {}) {
   // Focus vs Resistance: does the source's debuff / strip / Speed Bar rewind get through? Each effect rolls on its own.
   const lands = (src, t, what) => {
     if (!src || !t || src.side === t.side || !src.focus || !t.resist) return true; // no synced stats: always lands
-    const F = src.focus * Math.max(0, 1 + (has(src, 'Offense Up') ? 0.5 : 0) - (has(src, 'Offense Down') ? 0.5 : 0) + (has(src, 'Minor Offense Up') ? 0.25 : 0) - (has(src, 'Minor Offense Down') ? 0.25 : 0));
-    const R = t.resist * Math.max(0.01, 1 + (has(t, 'Defense Up') ? 0.5 : 0) - (has(t, 'Defense Down') ? 0.5 : 0) + (has(t, 'Minor Defense Up') ? 0.25 : 0) - (has(t, 'Minor Defense Down') ? 0.25 : 0));
+    const F = src.focus * Math.max(0, 1 + statAura(src, 'focus')) * Math.max(0, 1 + (has(src, 'Offense Up') ? 0.5 : 0) - (has(src, 'Offense Down') ? 0.5 : 0) + (has(src, 'Minor Offense Up') ? 0.25 : 0) - (has(src, 'Minor Offense Down') ? 0.25 : 0));
+    const R = t.resist * Math.max(0, 1 + statAura(t, 'resist')) * Math.max(0.01, 1 + (has(t, 'Defense Up') ? 0.5 : 0) - (has(t, 'Defense Down') ? 0.5 : 0) + (has(t, 'Minor Defense Up') ? 0.25 : 0) - (has(t, 'Minor Defense Down') ? 0.25 : 0));
     if (rnd() < Math.min(SIM.resistMax, Math.max(SIM.resistMin, F / R))) return true;
     L && lg('fx', `${nm(t)} resists ${what}`, t.side); return false;
   };
-  const addFx = (t, e, k) => {
+  const addFx = (t, e, k, max = 0) => {
     if (!t.alive) return;
     if (!isPositive(e) && fxSrc && !lands(fxSrc, t, e)) return;
     if (!isPositive(e) && has(t, 'Immunity')) { take(t, 'Immunity'); L && lg('fx', `${nm(t)}'s Immunity blocks ${e}`, t.side); return; }
@@ -459,7 +469,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
     for (const d of denies) if (d.effect === e && d.owner.alive && (!d.notTraits || !d.notTraits.some(x => t.traits.has(x))) && (!d.ownerHas || has(d.owner, d.ownerHas)) && !(d.untilTurn && d.owner.turns) && (d.own ? d.owner.side === t.side && (t === d.owner || (!d.selfOnly && anyTr(t, d.traits))) : d.owner.side !== t.side && anyTr(t, d.traits)) && (!d.belowPct || t.hp / t.maxHp < d.belowPct / 100) && (!d.abovePct || t.hp / t.maxHp > d.abovePct / 100) && (!d.whenHas || has(t, d.whenHas)) && (!d.whenBarrier || t.barrier > 0)) { L && lg('fx', `${e} on ${nm(t)} is prevented by ${nm(d.owner)}`, t.side); return; }
     if (e === 'Stealth' && t.summoned && /^mirror image/i.test(t.name)) return; // Loki's Stealth goes to his non-Mirror Image allies; the images are the decoys
     const had = t.fx.get(e) || 0;
-    t.fx.set(e, Math.min(e === 'Bleed' ? 10 : e === 'Stun' ? 2 : 5, had + k)); // Stun extends up to 2 turns at most
+    // caps: Bleed 10 stacks, Stun 2 turns, other durations 5; counters like Charged have no cap of their own, only the kit's "up to a maximum of N"
+    const cap = max || (e === 'Bleed' ? 10 : e === 'Stun' ? 2 : SPECIAL_FX.has(e) && !TIMED_FX.includes(e) ? 99 : 5);
+    t.fx.set(e, Math.max(had, Math.min(cap, had + k)));
     // Bleed and Regeneration scale with whoever applied them: keep a per-stack average over the stacks on the target
     if (e === 'Bleed' || e === 'Regeneration') { const src = fxSrc || t, v = e === 'Bleed' ? src.atk : src.maxHp, key = e === 'Bleed' ? 'bleedBase' : 'regenBase', n = t.fx.get(e), add = n - had;
       t[key] = had && t[key] ? (t[key] * had + v * add) / n : v; }
@@ -513,9 +525,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
             }
           }
           break;
-        case 'apply': { const k = (o.count || 1) * (o.per ? perN(o.per, u, primary) : 1); if (k > 0) for (const t of R()) {
+        case 'apply': { const k = Math.min(o.per && o.max ? o.max : Infinity, (o.count || 1) * (o.per ? perN(o.per, u, primary) : 1)); if (k > 0) for (const t of R()) { // "1 Bleed per Offense Up, up to a maximum of 3": at most 3 applied
           if (useGave && t.side === u.side && isPositive(o.effect)) { const key = t.id + '|' + o.effect; if (useGave.has(key)) continue; useGave.add(key); } // "to self" then "to all allies" in one ability: once each
-          addFx(t, o.effect, k); } } break;
+          addFx(t, o.effect, k, o.per ? 0 : o.max || 0); } } break;
         case 'heal': for (const t of R()) if (t.alive && !has(t, 'Heal Block')) t.hp = Math.min(t.maxHp, t.hp + (o.src === 'self' ? u.maxHp : t.maxHp) * (o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0)) / 100 * (o.perRemoved ? ev?.n || 1 : 1) + (o.perCleared && t === u ? u.maxHp * o.perCleared / 100 * (st.cleared || 0) : 0)) * (o.perFlipped ? (st.cleared || 0) + (st.flipped || 0) : 1); break;
         case 'barrier': for (const t of R()) if (t.alive) t.barrier = Math.min(t.maxHp, t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
         case 'tm': { const p = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0); for (const t of R()) { if (p > 0 && auras.some(a => a.noTmUp && a.owner.alive && a.owner.side !== t.side)) continue; if (p < 0 && auras.some(a => a.noTmDown && a.owner.alive && a.owner.side === t.side && !(a.untilTurn && a.owner.turns))) continue; if (p < 0 && !lands(u, t, 'the Speed Bar reduction')) continue; t.tm = Math.max(0, Math.min(1000, t.tm + p * 10)); } } break;
@@ -726,6 +738,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     damage: (t, p) => { t.atk *= 1 + p; }, armor: (t, p) => { t.armor *= 1 + p; }, hp: (t, p) => { t.maxHp *= 1 + p; t.hp = t.maxHp; }, speed: (t, p) => { t.spd *= 1 + p; },
     crit: (t, p) => { t.crit = Math.min(1, t.crit + p); }, critDmg: (t, p) => { t.critMult += p; }, dodge: (t, p) => { t.dodge = Math.min(0.75, t.dodge + p); },
     counter: (t, p) => { t.counterChance = Math.min(1, t.counterChance + p); },
+    focus: (t, p) => { t.focus *= 1 + p; }, resist: (t, p) => { t.resist *= 1 + p; }, // only matters when real Focus/Resistance are synced
     block: (t, p) => { if (!t.noBlock) t.block = Math.min(0.9, t.block + p); }, blockAmt: (t, p) => { t.blockAmt = Math.min(0.9, t.blockAmt + p); },
   };
   for (const u of units) if (u.kit) for (const a of ['basic', 'special', 'ultimate', 'passive']) for (const st of u.kit[a]?.steps || []) {

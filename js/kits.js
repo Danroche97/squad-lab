@@ -24,10 +24,10 @@ export const SPECIAL_FX = new Set(['Infinity Stone', 'Charged', 'Binary', 'Etern
 export const isClearablePos = (e) => POSITIVE.includes(e) && !SPECIAL_FX.has(e);
 const effectAt = (s) => EFFECTS.find(e => s.toLowerCase().startsWith(e.toLowerCase()));
 
-// Stats the sim models; others (Focus, Armor, Resistance, Drain...) are recognised but have no effect.
+// Stats the sim models; others (Drain, Accuracy...) are recognised but have no effect.
 export const STATS = { damage: 'damage', 'max health': 'hp', health: 'hp', speed: 'speed', 'crit chance': 'crit', 'crit damage': 'critDmg',
-  focus: null, resistance: null, armor: null, drain: null, 'block chance': 'block', 'block amount': 'blockAmt', 'dodge chance': 'dodge',
-  'chance to counterattack': 'counter', accuracy: null, piercing: null, 'assist chance': null, 'dodge': 'dodge', 'extra focus': null, resist: null, 'counterattack chance': 'counter', 'crit damage resistance': null };
+  focus: 'focus', resistance: 'resist', armor: 'armor', drain: null, 'block chance': 'block', 'block amount': 'blockAmt', 'dodge chance': 'dodge',
+  'chance to counterattack': 'counter', accuracy: null, piercing: null, 'assist chance': null, 'dodge': 'dodge', 'extra focus': null, resist: 'resist', 'counterattack chance': 'counter', 'crit damage resistance': null };
 
 const MODE_WORDS = 'defense(?!\\s+(?:up|down))|offense(?!\\s+(?:up|down))|war|war defense|war offense|raids?|crucible|crucible offense|crucible defense|arena|battleworld|incursion|scourge|cosmic crucible|dark dimension|blitz|campaigns?|events?|legendary|alliance war|doom|challenges?|domination';
 const MODES = new RegExp(`^(?:>\\s*)?(?:in|on|during|while in)\\s+(?:${MODE_WORDS})\\b`, 'i');
@@ -126,6 +126,8 @@ function subCond(c, traits) {
   c = c.trim().replace(/[,:]$/, '');
   let m;
   if (/exhausted/i.test(c) && /\bnot\b/i.test(c)) return { k: 'always' }; // game-mode fatigue never applies in the sim
+  // "has no Charged" / "no Charged": lacks it (must come before the "has X" rules, which would read it the other way round)
+  if ((m = c.match(/^(?:(?:this character|self|he|she|they)\s+)?(?:has\s+|have\s+)?no ([A-Z][\w ]+)$/i)) && effList(m[1])) return { k: 'selfLacks', effects: effList(m[1]) };
   if (/\sand\s/i.test(c) && !/\bor more\b.*\band\b/i.test(c)) {
     const parts = c.split(/\s+and\s+/i).map(x => subCond(x, traits));
     if (parts.every(Boolean)) return { k: 'all', conds: parts };
@@ -201,6 +203,8 @@ function condition(s, traits) {
   if ((m = s.match(/^(?:the first turn|once),\s*(.*)$/i))) return { cond: { k: 'once' }, rest: m[1] };
   if ((m = s.match(/^[Ii]f any ([A-Z][\w ]+?) (?:were|was|is|are) cleared,?\s*(.*)$/)) && effectAt(m[1])) return { cond: { k: 'clearedAny', effect: effectAt(m[1]) }, rest: m[2] };
   if ((m = s.match(/^if the primary target had any positive effects before the initial attack and no longer has any after,\s*(.*)$/i))) return { cond: { k: 'stripped' }, rest: m[1] };
+  // "If this character has 1 or more HYDRA MINION allies, and no Charged, ..." (both conditions)
+  if ((m = s.match(/^if this character has (\d+) or more (.+?) allies,? and (?:this character )?(?:has no|no|does not have) ([A-Z][\w ]+?),\s*(.*)$/i)) && effectAt(m[3])) return { cond: { k: 'all', conds: [{ k: 'ally', traits: findTraits(m[2], traits), min: +m[1] }, { k: 'selfLacks', effects: [effectAt(m[3])] }] }, rest: m[4] };
   if ((m = s.match(/^if health is full, this character has (\d+) or more (.+?) allies, and no ([A-Z][\w ]+?),\s*(.*)$/i)) && effectAt(m[3])) return { cond: { k: 'all', conds: [{ k: 'ally', traits: findTraits(m[2], traits), min: +m[1] }, { k: 'selfLacks', effects: [effectAt(m[3])] }] }, rest: m[4] };
   if ((m = s.match(/^[Ii]f ([A-Z][\w.' ]+?) is an ally and dead,\s*(.*)$/))) return { cond: { k: 'allyDeadName', names: [m[1]] }, rest: m[2] };
   if ((m = s.match(/^if this character kills the last non-summoned enemy,\s*(.*)$/i))) return { cond: { k: 'onlySummonedLeft' }, rest: m[1] };
@@ -415,6 +419,8 @@ function clause(s, ctx) {
   let m; const T = ctx.traits;
   s = s.trim().replace(/^[>\-•]\s*/, '').replace(/\.$/, '').replace(/^(?:then|and),?\s+/i, '').trim();
   if (!s) return [];
+  // "Gain 1 Charged, up to a maximum of 10": the stack limit goes on the apply
+  if ((m = s.match(/^(.+?),?\s+up to a max(?:imum)? of (\d+)(?:\s+[A-Z][\w ]*)?$/i)) && /^(?:gain|apply)\b/i.test(m[1])) { const r = clause(m[1], ctx); if (r.length && r.every(o => o.op === 'apply')) return r.map(o => ({ ...o, max: +m[2] })); }
   // "This character gains/has +20% Block Chance" and a bare "+20% Block Chance" read like "Gain +20% Block Chance"
   if ((m = s.match(/^(?:this character (?:gains|has) |)(\+\d+% (?:block|dodge|crit|critical|counter|damage)\b.*)$/i)) && !/\b(?:per|for each|while|if|when|on)\b/i.test(s)) { const r = clause('Gain ' + m[1], ctx); if (r.length) return r; }
   let chance = 1;
@@ -590,7 +596,7 @@ function clause(s, ctx) {
   if ((m = s.match(/^apply -(\d+)% (speed|crit damage|crit chance|damage) to all enemies$/i))) return [{ op: 'stat', stat: m[2].toLowerCase(), key: STATS[m[2].toLowerCase()], pct: -m[1], to: 'enemies' }];
   if (/^this character cannot be revived|^\+\d+% increase to |^each attack redistributes a maximum/i.test(s)) return [{ op: 'note' }];
   // stats the sim does not model: understood, no effect
-  if (/^(?:(?:this attack|this ability|this character|this|[\w.\- ]+ allies)\s+)?(?:gains?\s+|has\s+)?\+?[\d,]+%?\s+(?:extra\s+|additional\s+)?(?:focus|resistance|armor|damage reduction|accuracy)\b/i.test(s)) return [{ op: 'note' }];
+  if (/^(?:(?:this attack|this ability|this character|this|[\w.\- ]+ allies)\s+)?(?:gains?\s+|has\s+)?\+?[\d,]+%?\s+(?:extra\s+|additional\s+)?(?:damage reduction|accuracy)\b/i.test(s)) return [{ op: 'note' }];
   if (/^(?:this will not spread|repeat attacks ignore|this bypasses|dodge breaks this chain|this attack ignores (?!defense up))/i.test(s)) return [{ op: 'note' }];
   if ((m = s.match(/^(?:clear|remove) (?:all )?barrier(?:\s+(?:on|from)\s+(.+))?$/i))) return done([{ op: 'clearBarrier', ...target(m[1], ctx.last || 'primary', T) }]);
   if ((m = s.match(/^(apply|gain)\s+(\d+|an?|one|two|three)\s+random (positive|negative) effects? from (?:this|the) list(?:[:,]\s*(.+?))?(?:\s+to\s+(.+))?$/i))) {
@@ -855,6 +861,8 @@ function clause(s, ctx) {
   // revive
   if ((m = s.match(/^revive\s+(?:a |an |1 )?(?:dead\s+)?(.*?)\s*(?:ally|allies)?\s+with\s+(\d+)%\s+(?:base\s+|max\s+)?health/i)))
     return done([{ op: 'revive', pct: +m[2], traits: findTraits(m[1] || '', T) }]);
+  // Focus / Resistance / Armor lines the stat rules above couldn't read: understood, no effect
+  if (/^(?:(?:this attack|this ability|this character|this|[\w.\- ]+ allies)\s+)?(?:gains?\s+|has\s+)?\+?[\d,]+%?\s+(?:extra\s+|additional\s+)?(?:focus|resistance|armor)\b/i.test(s)) return [{ op: 'note' }];
   return [];
 }
 

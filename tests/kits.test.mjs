@@ -543,3 +543,31 @@ test('energy: +1 to each non-full ability at the start of the turn, so a 1/2 Spe
   assert.match(uses[0], /^s uses Spec/, uses.join(' | '));
   assert.match(uses[1] || '', /^s uses B/, 'right after using it, the Special is empty again');
 });
+
+test('armor: flat per hit, a "+X% Armor" kit bonus raises it, and a fully armored hit still does 1 damage', () => {
+  const st = (dmg, arm) => ({ health: 1e9, damage: dmg, armor: arm, speed: 100, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const hitFor = (arm, passive) => { const a = { id: 'a', name: 'A', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: { ...st(1000, 0), speed: 300 }, kit: { basic: { name: 'B', text: 'Attack primary target for 100% damage.' } } };
+    const b = { id: 'b', name: 'B', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1, arm), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, ...(passive ? { passive: { name: 'P', text: passive } } : {}) } };
+    const log = []; fight([a], [b], rng32(1), new Map(), { log, maxActions: 1 });
+    const t = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')).find(x => /^A hits B for/.test(x)); return Number(t.match(/for ([\d,.]+)/)[1].replace(/,/g, '')); };
+  assert.equal(hitFor(300), 700);
+  assert.equal(hitFor(300, 'Gain +100% Armor.'), 400);
+  assert.equal(hitFor(300, 'On Spawn, gain Charged.\nWhile Charged gain, +100% Armor and +500% Resistance.'), 400, 'conditional armor bonus counts while it applies');
+  assert.equal(hitFor(300, 'While Charged gain, +100% Armor and +500% Resistance.'), 700, 'and not when it does not');
+  assert.equal(hitFor(5000), 1);
+});
+
+test('Charged: no 5-stack cap of its own, but a kit\'s "up to a maximum of N" holds', () => {
+  const run = (text) => { const a = { id: 'a', name: 'A', strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, passive: { name: 'P', text } } };
+    const b = { id: 'b', name: 'B', strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
+    const log = []; fight([a], [b], rng32(3), new Map(), { log, maxActions: 30 }); const f = log.filter(e => e.k === 'final').map(e => JSON.stringify(e)).find(x => /A/.test(x)) || ''; const m = f.match(/Charged[^\d"]*(\d+)/) || f.match(/(\d+)[^\d"]*Charged/); return m ? +m[1] : (/Charged/.test(f) ? 1 : 0) + ' :: ' + f; };
+  const free = run('On Turn, gain 2 Charged.'), capped = run('On Turn, gain 2 Charged, up to a maximum of 3.');
+  assert.ok(free > 5, `uncapped Charged should pass 5, got ${free}`); assert.equal(capped, 3);
+});
+
+test('"has no Charged" means lacks it, also combined with an ally condition', () => {
+  const c = (t) => parseAbility(t, ['Hydra', 'Minion'], 'passive').steps[0]?.cond;
+  assert.deepEqual(c('If this character has no Charged, gain 8 Charged.'), { k: 'selfLacks', effects: ['Charged'] });
+  assert.deepEqual(c('If this character has 1 or more HYDRA MINION allies, and no Charged, gain 8 Charged.'), { k: 'all', conds: [{ k: 'ally', traits: ['Hydra', 'Minion'], min: 1 }, { k: 'selfLacks', effects: ['Charged'] }] });
+  assert.deepEqual(c('If this character has Charged, gain Speed Up.'), { k: 'selfHas', effect: 'Charged' });
+});
