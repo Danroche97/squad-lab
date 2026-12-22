@@ -203,7 +203,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const alive = (side) => { if (aliveV[side] !== ver) { aliveC[side] = units.filter(u => u.alive && u.side === side); aliveV[side] = ver; } return aliveC[side]; };
   const amp = (u) => { let a = 1; for (const { ally, s } of u.syn) if (ally.alive) a += SIM.ampPerAlly * s; return a; };
   // mod: { critAdd, dmgAdd, alwaysCrit, ignoreDefUp, vs:[{effects,critAdd,dmgAdd}], hp:{pct,of} } from the ability text
-  let lastDmg = 0, fieldRun = 0, stepSt = null; const auras = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []];
+  let lastDmg = 0, fieldRun = 0, stepSt = null; const auras = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []];
   const auraHp = (a) => !a.hp || (a.hp.dir === 'above' ? a.owner.hp / a.owner.maxHp > a.hp.pct / 100 : a.owner.hp / a.owner.maxHp <= a.hp.pct / 100);
   const hit = (u, t, mult, pierce = false, canCounter = true, sure = false, mod = null) => {
     lastDmg = 0;
@@ -218,6 +218,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     let block = t.block;
     if (block && blockSubs.length) for (const a of blockSubs) if (a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))) block -= a.blockSub;
     if (block && t.blockAura) for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'block') block += st.pct / 100;
+    let blockAmt = t.blockAmt; // team-wide Block auras ("while this character has Charged, all allies gain +100% Block Chance")
+    for (const a of teamBlock) if (a.owner.alive && a.owner.side === t.side && (a.owner === t || anyTr(t, a.traits)) && has(a.owner, a.ownerHas) && auraHp(a)) for (const st of a.stats) { if (st.key === 'block') block += st.pct / 100; else if (st.key === 'blockAmt') blockAmt += st.pct / 100; }
     const deflect = has(t, 'Deflect'); if (deflect) take(t, 'Deflect');
     const blocked = deflect || (!mod?.unblockable && !has(t, 'Stun') && block > 0 && rnd() < block);
     let critAdd = mod?.critAdd || 0, dmgAdd = mod?.dmgAdd || 0;
@@ -247,7 +249,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     // Up and Down of the same kind cancel out (+50% and −50% are added, not multiplied).
     const crit = !blocked && (!!mod?.alwaysCrit || rnd() < u.crit + critAdd);
     const O = 1 + (has(u, 'Offense Up') ? SIM.fxOffUp : 0) - (has(u, 'Offense Down') ? SIM.fxOffDown : 0) + (u.offUp ? SIM.offUp : 0);
-    const F = u.atk * (u.kit ? 1 : amp(u)) * Math.max(0.1, 1 + dmgAdd) * (1 - SIM.spread / 2 + SIM.spread * rnd()) * (crit ? u.critMult + critDmg : 1) * (blocked ? Math.max(0, 1 - t.blockAmt) : 1) * Math.max(0, O);
+    const F = u.atk * (u.kit ? 1 : amp(u)) * Math.max(0.1, 1 + dmgAdd) * (1 - SIM.spread / 2 + SIM.spread * rnd()) * (crit ? u.critMult + critDmg : 1) * (blocked ? Math.max(0, 1 - Math.min(0.9, blockAmt)) : 1) * Math.max(0, O);
     const pM = pierce === true ? mult : typeof pierce === 'number' ? pierce : 0, dM = pierce === true ? 0 : mult;
     const N = F * dM, P = F * pM, arm = t.armor || 0;
     let d = (N > 0 ? Math.max(N - Math.max(arm - P, 0), N * SIM.minDmg) : 0) + P + flat;
@@ -429,7 +431,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (!t.alive) return;
     if (!isPositive(e) && has(t, 'Immunity')) { take(t, 'Immunity'); L && lg('fx', `${nm(t)}'s Immunity blocks ${e}`, t.side); return; }
     if (isPositive(e) && has(t, 'Disrupted')) { L && lg('fx', `${nm(t)} is Disrupted, so ${e} is blocked`, t.side); return; }
-    for (const d of denies) if (d.effect === e && d.owner.alive && (!d.notTraits || !d.notTraits.some(x => t.traits.has(x))) && (!d.ownerHas || has(d.owner, d.ownerHas)) && !(d.untilTurn && d.owner.turns) && (d.own ? d.owner.side === t.side && (t === d.owner || (!d.selfOnly && anyTr(t, d.traits))) : d.owner.side !== t.side && anyTr(t, d.traits)) && (!d.belowPct || t.hp / t.maxHp < d.belowPct / 100) && (!d.whenHas || has(t, d.whenHas)) && (!d.whenBarrier || t.barrier > 0)) { L && lg('fx', `${e} on ${nm(t)} is prevented by ${nm(d.owner)}`, t.side); return; }
+    for (const d of denies) if (d.effect === e && d.owner.alive && (!d.notTraits || !d.notTraits.some(x => t.traits.has(x))) && (!d.ownerHas || has(d.owner, d.ownerHas)) && !(d.untilTurn && d.owner.turns) && (d.own ? d.owner.side === t.side && (t === d.owner || (!d.selfOnly && anyTr(t, d.traits))) : d.owner.side !== t.side && anyTr(t, d.traits)) && (!d.belowPct || t.hp / t.maxHp < d.belowPct / 100) && (!d.abovePct || t.hp / t.maxHp > d.abovePct / 100) && (!d.whenHas || has(t, d.whenHas)) && (!d.whenBarrier || t.barrier > 0)) { L && lg('fx', `${e} on ${nm(t)} is prevented by ${nm(d.owner)}`, t.side); return; }
     t.fx.set(e, Math.min(e === 'Bleed' ? 10 : 5, (t.fx.get(e) || 0) + k));
     L && lg('fx', `${nm(t)} gains ${e}${k > 1 ? ' ×' + k : ''}`, t.side);
     if (!isPositive(e)) on.debuffed && emit('debuffed', { subject: t, effect: e });
@@ -442,6 +444,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'targetNeg': return fxN(primary, false);
       case 'selfPos': return fxN(u, true);
       case 'targetPos': return fxN(primary, true);
+      case 'targetAll': return fxN(primary, true) + fxN(primary, false);
       case 'enemiesFx': return foes.filter(f => has(f, p.effect)).length;
       case 'enemiesPos': return foes.filter(f => posN(f) > 0).length;
       case 'allFxSelfTarget': return posN(u) + negN(u) + posN(primary) + negN(primary);
@@ -683,7 +686,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     for (const o of st.ops) {
       if (o.op === 'reviveAt' && (!o.to || o.to === 'self')) { if (times) u.reviveAt = Math.min(1, (o.pct + (o.per ? o.per.pct * perN(o.per, u, null) : 0)) / 100); continue; }
       if (o.op === 'aura' && o.noCounter) { if (times) noCounter.push({ ...o, owner: u }); continue; }
-      if (o.op === 'aura' && !o.miss) { if (times) { auras.push({ ...o, owner: u }); if (o.selfOnly && o.stats?.some(x => x.key === 'block')) u.blockAura = true; } continue; }
+      if (o.op === 'aura' && !o.miss) { if (times) { if (o.ownerHas) { teamBlock.push({ ...o, owner: u }); continue; } auras.push({ ...o, owner: u }); if (o.selfOnly && o.stats?.some(x => x.key === 'block')) u.blockAura = true; } continue; }
       if (o.op === 'deny') { if (times) denies.push({ ...o, owner: u }); continue; }
       if (o.op === 'perStat') { (u.perStats || (u.perStats = [])).push(o); continue; }
       if (o.op === 'vsTrait') { (u.vsTr || (u.vsTr = [])).push({ traits: o.traits, add: o.dmgAdd * times }); continue; }

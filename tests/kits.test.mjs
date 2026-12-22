@@ -387,3 +387,27 @@ test('battlefield effects, counter/assist bonuses, lost effects, conditional rev
   const summoner = [mk('s1', { special: 'Summon a Bodyguard.', passive: 'Bodyguards gain Taunt and 2 Deathproof when Summoned.' }), mk('s2', { basic: 'Attack primary target for 200% Damage.\nApply Blind to the primary target.' })];
   for (let i = 0; i < 30; i++) fight(odd, summoner, rng32(i), new Map());
 });
+
+test('mode-gated lines are skipped, unmodelled rules count as read, new phrasings parse', () => {
+  const T = ['Immortal X-Men', 'Uncanny Avenger', 'Brimstone', 'Fantastic Four', 'Thunderbolt'];
+  const raid = parseAbility('On Spawn, in RAIDS: If this character has 4 or more UNCANNY AVENGER allies, reduce the Starting Ability Energy of each enemy\'s Special Ability by 10.', T, 'passive');
+  assert.equal(raid.unread.length, 0); assert.equal(raid.skipped.length, 1);
+  const note = parseAbility('Gain +15% Max Barrier', T, 'passive');
+  assert.deepEqual(note.steps[0].ops, [{ op: 'note' }]);
+  const deny = parseAbility('While this character is above 50% Health, this character cannot gain Stun.', T, 'passive');
+  assert.equal(deny.steps[0].ops[0].op, 'deny'); assert.equal(deny.steps[0].ops[0].abovePct, 50);
+  const hood = parseAbility('This attack deals an additional +100% damage to any target with Safeguard.', T, 'ultimate');
+  assert.deepEqual(hood.steps[0].ops[0], { op: 'vs', dmgAdd: 1, effects: ['Safeguard'] });
+  const lb = parseAbility('When one or more enemies with Offense Down are attacked, attack the primary target of that attack for 5% of that target\'s Max Health.', T, 'passive');
+  assert.equal(lb.steps[0].ev.type, 'enemyAttacked'); assert.deepEqual(lb.steps[0].ops[0].hp, { pct: 5, of: 'target' });
+  const bw = parseAbility('During Stealth, copy and clear all positive effects, excluding Taunt, on primary target to self.', T, 'basic');
+  assert.equal(bw.steps[0].cond.effect, 'Stealth'); assert.equal(bw.steps[0].ops[0].op, 'move');
+});
+
+test('a team-wide Block aura only works while its owner has the effect', () => {
+  const mk = (id, passive) => ({ id, name: id, strength: 1e5, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 200% damage.' }, ...(passive ? { passive: { name: 'P', text: passive } } : {}) } });
+  const win = (p) => { let w = 0; for (let s = 1; s <= 200; s++) if (fight([mk('a1', p), mk('a2'), mk('a3')], [mk('b1'), mk('b2'), mk('b3')], rng32(s), new Map()).winner === 0) w++; return w; };
+  const aura = 'While this character has Charged, this character and all allies gain +100% Block Chance and gain +10% Block Amount.';
+  assert.equal(win(aura), win('')); // never Charged: no change
+  assert.ok(win('On Spawn, gain 5 Charged.\n' + aura) > win('On Spawn, gain 5 Charged.') + 40);
+});
