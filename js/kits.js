@@ -80,6 +80,7 @@ function target(t, fallback, traits) {
   // "self, the most injured non-summoned ally, and the ally with the highest Damage": each listed target
   if (/^self(?:,| and) /.test(s) && !/allies|adjacent/.test(s)) { const sub = t.replace(/^self(?:,\s*|\s+and\s+)/i, '').split(/,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean).map(x => target(x, traits, fallback)); if (sub.length && sub.every(x => x.to !== fallback && x.to !== 'self' && x.to !== 'primary')) return { to: 'list', parts: [{ to: 'self' }, ...sub] }; }
   if (/\bally with the (?:highest|most) damage/.test(s)) return { to: 'topDmgAlly' };
+  if (/^(?:the )?primary target and (?:self|this character)$/.test(s)) return { to: 'list', parts: [{ to: 'primary' }, { to: 'self' }] };
   if (/^[A-Z][\w.'\-]*(?: [A-Z][\w.'\-]*)*$/.test(t) && !/^(?:Self|This|That|The|All|Each|Primary)\b/.test(t) && /[a-z]/.test(t)) return { to: 'otherAllies', names: [t] };
   if (/^(?:to |on )?(?:each|all|that) targets?$/.test(s)) return { to: fallback };
   { const k = s.match(/^(?:the )?(\d+) most injured (.*?)\s*allies$/); if (k) { const tr2 = findTraits(k[2], traits); return { to: 'injuredAlly', pick: +k[1], ...(tr2.length ? { traits: tr2 } : {}) }; } }
