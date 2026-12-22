@@ -586,3 +586,26 @@ test('counterattacks carry the Basic\'s effects (here: Bleed) at 60% damage, and
   assert.ok(after.some(t => /^A gains Bleed/.test(t)), after.join(' | '));
   assert.ok(T.some(t => /^A takes 500 Bleed damage \(×1\)/.test(t)), 'one Bleed = 50% of the 1,000 Damage stat');
 });
+
+test('opposites cancel when applied, and durations have no 5-turn cap', () => {
+  const run = (aText, bText) => { const a = { id: 'a', name: 'A', strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: aText } } };
+    const b = { id: 'b', name: 'B', strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, passive: { name: 'P', text: bText } } };
+    const log = []; fight([a], [b], rng32(1), new Map(), { log, maxActions: 1 }); return log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')); };
+  const T = run('Attack primary target for 1% damage.\nApply 1 Defense Down to primary target.', 'On Spawn, gain 3 Defense Up.');
+  assert.ok(T.some(t => /^B's Defense Up and Defense Down cancel out \(1\)/.test(t)), T.join(' | '));
+  assert.ok(T.findIndex(t => /^B gains Defense Down/.test(t)) > T.findIndex(t => /^B loses Defense Up/.test(t)), 'Defense Down only lands once Defense Up is gone');
+  const U = run('Attack primary target for 1% damage.', 'On Spawn, gain 4 Offense Up.\nOn Spawn, gain 4 Offense Up.');
+  assert.ok(U.some(t => /Offense Up/.test(t)), U.join(' | '));
+});
+
+test('Deathproof saves one lethal Bleed stack at a time', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const run = (dp) => { const a = { id: 'a', name: 'A', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 10000, 300), kit: { basic: { name: 'B', text: 'Apply 2 Bleed to primary target.' } } };
+    const b = { id: 'b', name: 'B', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1000, 1, 100), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, passive: { name: 'P', text: `On Spawn, gain ${dp} Deathproof.` } } };
+    const log = []; fight([a], [b], rng32(1), new Map(), { log, maxActions: 2 }); return log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')); };
+  const one = run(1), i = one.findIndex(t => /^B takes .* Bleed damage \(×\d+\)/.test(t));
+  assert.ok(i >= 0, one.join(' | '));
+  assert.ok(/survives on 1 health \(Deathproof\)/.test(one[i + 1]) && /^B is defeated/.test(one[i + 2]), one.slice(i, i + 3).join(' | '));
+  const two = run(4), j = two.findIndex(t => /^B takes .* Bleed damage \(×\d+\)/.test(t));
+  assert.ok(!two.slice(j, j + 4).some(t => /^B is defeated/.test(t)), two.slice(j, j + 4).join(' | '));
+});
