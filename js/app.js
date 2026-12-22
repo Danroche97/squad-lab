@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 62; // bump with sw.js VERSION
+const APP_VERSION = 63; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -545,15 +545,17 @@ function kitStats() {
   const byPower = withKit.map(c => ({ c, pw: strength(c, w) })).sort((a, b) => b.pw - a.pw);
   for (const { c, pw } of byPower) {
     const k = parseKit(c.kit, T); let miss = 0;
-    for (const a of ['basic', 'special', 'ultimate', 'passive']) if (k[a]) { read += k[a].steps.length; total += k[a].steps.length + k[a].unread.length; miss += k[a].unread.length; modeOnly += k[a].skipped?.length || 0; k[a].unread.forEach(l => unread.push(`${c.name} (${a}): ${l}`)); }
+    for (const a of ['basic', 'special', 'ultimate', 'passive']) if (k[a]) { read += k[a].steps.length; total += k[a].steps.length + k[a].unread.length; miss += k[a].unread.length; modeOnly += k[a].skipped?.length || 0; k[a].unread.forEach(l => unread.push(`${c.name} (${a}): ${l}`));
+      // a line that only makes sense with the rest of its ability (a list item, "that character", "this Bonus Attack"…): add the whole ability once
+      if (k[a].unread.some(l => l.length < 45 || /^[a-z]/.test(l) || /\b(?:that character|this bonus attack|the tricked|the controlled|again|instead|the above)\b/i.test(l))) unread.push(`${c.name} (${a}) FULL TEXT: ${String(c.kit[a]?.text || '').replace(/<[^>]+>/g, '').replace(/\s*\n+\s*/g, ' / ')}`); }
     if (miss) need.push({ c, pw, miss });
   }
   return { n: withKit.length, of: owned().length, coverage: total ? read / total : 0, unread, need, modeOnly };
 }
 ACTIONS.copyUnread = async () => {
   const st = kitStats(); if (!st) return;
-  const text = st.unread.slice(0, 150).join('\n');
-  try { await navigator.clipboard.writeText(text); toast(`Copied ${Math.min(150, st.unread.length)} lines`); }
+  const text = st.unread.slice(0, 180).join('\n');
+  try { await navigator.clipboard.writeText(text); toast(`Copied ${Math.min(180, st.unread.length)} lines`); }
   catch { sheet(`<h2>Lines not understood</h2><textarea style="height:50dvh">${esc(text)}</textarea>`); }
 };
 
