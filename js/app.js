@@ -2,6 +2,7 @@ import { load, save, freshState, ensureChar, syncTeamTraits, importCSV, importRo
 import { rankTeams, bestLineup, recommendUpgrades, upgradeOptions, calibrate, fitSynergy, strength, estimatePower,
   evaluateTeam, allTeams, FEATURES, FEATURE_LABELS, DEFAULT_WEIGHTS, UPGRADE_LABELS, num } from './model.js';
 import { DEFAULT_CAPS, DEFAULT_COSTS, BASE_TRAITS, slug } from './data.js';
+import { namesFor } from './names.js';
 import { startLogin, finishLogin, fetchRoster, redirectUri } from './api.js';
 import { ROLES, fight, rng32, synergyTable, setKnownTraits, fitStats } from './sim.js';
 import { parseKit, parseAbility } from './kits.js';
@@ -17,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 69; // bump with sw.js VERSION
+const APP_VERSION = 70; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -796,14 +797,17 @@ function draftCountText() {
 }
 // advertised (in-game) power of a lineup, added up
 const gamePower = (ids) => ids.reduce((s, id) => { const c = state.chars.find(x => x.id === id); return s + (c?.power || (c ? strength(c, state.weights) : 0)); }, 0);
+// team names (A-Force, "Gamma + Kang", "Chrome Strike Force"…): see names.js
+const teamNames = (list) => namesFor(list, (id) => state.chars.find(c => c.id === id), owned());
+const teamName = (ids) => teamNames([ids])[0];
 function draftTeamRow(L, i) {
   const chars = L.ids.map(id => state.chars.find(c => c.id === id) || { id, name: id });
   const held = L.defended ? `<span class="small muted"> · held ${L.defended} challenge${L.defended === 1 ? '' : 's'}</span>` : L.replaced ? '<span class="tag">new</span>' : '';
-  return `<div class="item" style="align-items:flex-start"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><span><b>Team ${i + 1}</b>${held}</span><span class="score">${fmt(gamePower(L.ids))}</span></div>
+  return `<div class="item" style="align-items:flex-start"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><span><b>${esc(L.name || teamName(L.ids))}</b>${held}</span><span class="score">${fmt(gamePower(L.ids))}</span></div>
     <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${chars.map(c => `<span class="chip" data-act="char" data-id="${esc(c.id)}" style="display:inline-flex;align-items:center;gap:4px">${avatar(c, 'sm')}${esc(c.name)}</span>`).join('')}</div></div></div>`;
 }
 function draftBody() { return `<div id="draft-cur">${draftCur()}</div><div id="draft-list">${draftList()}</div>`; }
-function draftList() { const locked = DS().snap?.locked || []; return locked.length ? `<div class="list" style="margin-top:8px">${locked.map(draftTeamRow).join('')}</div>` : ''; }
+function draftList() { const locked = DS().snap?.locked || []; return locked.length ? `<div class="list" style="margin-top:8px">${(() => { const nm = teamNames(locked.map(L => L.ids)); return locked.map((L, i) => draftTeamRow({ ...L, name: nm[i] }, i)).join(''); })()}</div>` : ''; }
 function draftCur() {
   if (draftProblem) return `<div class="card" style="margin:10px 0 0;border-color:var(--bad)"><b>${draftProblem.stuck ? 'The draft has stopped making progress' : 'The draft hit an error'}</b>
     <pre class="small" style="white-space:pre-wrap;margin:6px 0">${esc(draftProblem.text)}</pre>
@@ -831,8 +835,9 @@ function bracketCard() {
   if (!B || bracketPending) return `<h2>Bracket</h2><p class="small muted">${bracketPending ? 'Playing the bracket…' : ''}</p>${bracketPending ? '' : '<div class="btns"><button class="btn primary" data-act="bracketRun">Play the bracket</button></div>'}`;
   const pw = (seed) => fmt(gamePower(B.lineups[seed - 1]));
   const names = (seed) => B.lineups[seed - 1].map(id => state.chars.find(c => c.id === id)?.name || id).join(', ');
+  const tnames = teamNames(B.lineups);
   const side = (seed, pct, win) => seed == null ? `<div class="bk-t muted">bye</div>`
-    : `<div class="bk-t ${win ? 'win' : 'lose'}"><div class="row between"><b>#${seed}</b>${pct != null ? `<span class="bk-p">${pct}%</span>` : ''}</div><div class="bk-n">${esc(names(seed))}</div><div class="bk-n muted">${pw(seed)}</div></div>`;
+    : `<div class="bk-t ${win ? 'win' : 'lose'}"><div class="row between"><b>#${seed} ${esc(tnames[seed - 1])}</b>${pct != null ? `<span class="bk-p">${pct}%</span>` : ''}</div><div class="bk-n">${esc(names(seed))}</div><div class="bk-n muted">${pw(seed)}</div></div>`;
   const names2 = ['Final', 'Semifinals', 'Quarterfinals'];
   const label = (i) => names2[B.rounds.length - 1 - i] || `Round ${i + 1}`;
   const cols = B.rounds.map((r, i) => {
@@ -906,7 +911,7 @@ function updateSimLive() {
 }
 function labOptions() {
   const opts = [];
-  (DS().snap?.locked || DS().saved?.locked || []).forEach((L, i) => opts.push({ label: `Draft team ${i + 1} (${fmt(gamePower(L.ids))})`, ids: L.ids }));
+  { const DL = DS().snap?.locked || DS().saved?.locked || [], nm = teamNames(DL.map(L => L.ids)); DL.forEach((L, i) => opts.push({ label: `#${i + 1} ${nm[i]} (${fmt(gamePower(L.ids))})`, ids: L.ids })); }
   for (const L of (simStore.snap?.lineups || []).slice(0, 15)) opts.push({ label: `Sim: ${L.label} (${Math.round(L.rating)})`, ids: L.ids });
   for (const r of rankTeams(state)) opts.push({ label: `Team: ${r.team.name} (${r.members.length}/5)`, ids: r.members.map(m => m.id) });
   const sorted = owned().sort((a, b) => strength(b, state.weights) - strength(a, state.weights));
