@@ -449,3 +449,14 @@ test('generic clears, flips and steals of positive effects leave Infinity Stones
   const lostTxt = log.filter(e => /loses/.test(e.t || '')).map(e => e.t).join(' | ');
   assert.ok(/loses Offense Up/.test(lostTxt), lostTxt); assert.ok(!/Infinity Stone|Charged/.test(lostTxt), lostTxt);
 });
+
+test('Mirror Images use Loki\'s basic and skip Stealth; reapplying a timed effect refreshes it instead of stacking', () => {
+  const loki = { id: 'loki', name: 'Loki', strength: 3e5, role: 'Controller', traits: ['Villain', 'Asgardian'], kit: { basic: { name: 'Eldritch Bolt', text: 'Attack primary target for 260% Piercing.' }, ultimate: { name: 'Mirror Image', cost: 0, text: 'Apply 2 Stealth to self.\nApply 2 Stealth to all allies.\nSummon 2-3 Mirror Images.\nMirror Images gain Evade.' } } };
+  const foe = { id: 'f', name: 'Foe', strength: 3e5, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
+  const log = []; fight([loki], [foe], rng32(4), new Map(), { log });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  assert.ok(T.some(t => /^Mirror Image uses Eldritch Bolt/.test(t)), 'images use Loki\'s basic');
+  assert.ok(!T.some(t => /^Mirror Image uses a generic/.test(t)), 'no generic moves');
+  assert.ok(!T.some(t => /^Mirror Image (gains|refreshes) Stealth/.test(t)), 'images do not get Stealth');
+  assert.ok(T.some(t => /^Loki refreshes Stealth/.test(t)) && !T.some(t => /Stealth ×[34]/.test(t)), 'Stealth refreshes, never stacks past the applied duration');
+});

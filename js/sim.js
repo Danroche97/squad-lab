@@ -19,6 +19,9 @@
 // in the app). Characters without synced kits use a generic kit for their role.
 // The battle log (real fights) remains the ground truth to check it against.
 import { parseKit, isPositive, isClearablePos, SPECIAL_FX } from './kits.js';
+// effects that last a number of turns: applying one again refreshes the duration (keeps the longer), it doesn't add
+const TIMED_FX = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Vulnerable', 'Immunity', 'Silence', 'Exposed', 'Trauma'];
+const TIMED_SET = new Set(TIMED_FX);
 const RAND_POS = ['Offense Up', 'Defense Up', 'Speed Up', 'Regeneration', 'Deflect', 'Evade', 'Counter', 'Immunity'];
 const RAND_NEG = ['Offense Down', 'Defense Down', 'Slow', 'Bleed', 'Blind', 'Heal Block', 'Ability Block', 'Vulnerable', 'Disrupted'];
 
@@ -438,8 +441,10 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (!isPositive(e) && has(t, 'Immunity')) { take(t, 'Immunity'); L && lg('fx', `${nm(t)}'s Immunity blocks ${e}`, t.side); return; }
     if (isPositive(e) && has(t, 'Disrupted')) { L && lg('fx', `${nm(t)} is Disrupted, so ${e} is blocked`, t.side); return; }
     for (const d of denies) if (d.effect === e && d.owner.alive && (!d.notTraits || !d.notTraits.some(x => t.traits.has(x))) && (!d.ownerHas || has(d.owner, d.ownerHas)) && !(d.untilTurn && d.owner.turns) && (d.own ? d.owner.side === t.side && (t === d.owner || (!d.selfOnly && anyTr(t, d.traits))) : d.owner.side !== t.side && anyTr(t, d.traits)) && (!d.belowPct || t.hp / t.maxHp < d.belowPct / 100) && (!d.abovePct || t.hp / t.maxHp > d.abovePct / 100) && (!d.whenHas || has(t, d.whenHas)) && (!d.whenBarrier || t.barrier > 0)) { L && lg('fx', `${e} on ${nm(t)} is prevented by ${nm(d.owner)}`, t.side); return; }
-    t.fx.set(e, Math.min(e === 'Bleed' ? 10 : 5, (t.fx.get(e) || 0) + k));
-    L && lg('fx', `${nm(t)} gains ${e}${k > 1 ? ' ×' + k : ''}`, t.side);
+    if (e === 'Stealth' && t.summoned && /^mirror image/i.test(t.name)) return; // Loki's Stealth goes to his non-Mirror Image allies; the images are the decoys
+    const had = t.fx.get(e) || 0;
+    t.fx.set(e, Math.min(e === 'Bleed' ? 10 : 5, TIMED_SET.has(e) ? Math.max(had, k) : had + k));
+    L && lg('fx', `${nm(t)} ${TIMED_SET.has(e) && had ? `refreshes ${e}${t.fx.get(e) > 1 ? ' (' + t.fx.get(e) + ' turns)' : ''}` : `gains ${e}${k > 1 ? ' ×' + k : ''}`}`, t.side);
     if (!isPositive(e)) on.debuffed && emit('debuffed', { subject: t, effect: e });
     on.gained && emit('gained', { subject: t, effect: e });
   };
@@ -563,7 +568,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         } break;
         case 'summon': { // summons only fill empty slots (5 per side)
           let made = false;
-          const k = Math.min(5, Math.round((o.n || 1) * (o.per ? perN(o.per, u, primary) : 1)));
+          const k = Math.min(5, Math.round((o.nMax ? o.n + Math.floor(rnd() * (o.nMax - o.n + 1)) : (o.n || 1)) * (o.per ? perN(o.per, u, primary) : 1)));
           for (let i = 0; i < k; i++) {
             if (alive(u.side).length >= 5) break;
             let name = o.name;
@@ -571,6 +576,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
             const src = o.clone ? (o.clone === 'self' ? u : primary) : null; if (o.clone && !src) break;
             const m = mkUnit({ id: u.id + '~' + units.length, name: src ? src.name : name, strength: 1000, role: src ? src.role : 'Brawler', traits: src ? [...src.traits] : ['Summon'] }, u.side, rnd);
             if (src) { m.kit = src.kit; m.clone = true; m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.cloneHp); m.atk = u.atk * SIM.cloneAtk; m.armor = u.armor * SIM.cloneAtk; }
+            else if (/^mirror image/i.test(name) && u.kit) { // Loki's Mirror Images: high damage, low health decoys that only use Loki's basic, with his traits
+              m.kit = { basic: u.kit.basic }; m.traits = new Set([...u.traits, 'Summon']); m.role = u.role;
+              m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp); m.atk = u.atk * SIM.summonAtk * 3.4; m.armor = u.armor * SIM.summonHp; }
             else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonHp; }
             m.tm = 0; m.summoned = true;
             units.push(m); ver++;
@@ -676,7 +684,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     tickDown(u, held);
   };
   // effects that last N turns tick down at the end of the owner's turn
-  const TIMED = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Vulnerable', 'Immunity', 'Silence', 'Exposed', 'Trauma'];
+  const TIMED = TIMED_FX;
   // effects gained during this turn (e.g. 'gain Offense Up') last until the next one
   const tickDown = (u, held = TIMED) => { if (u.fx.size) for (const e of held) if (u.fx.has(e)) { take(u, e); if (!u.fx.has(e)) lost(u, e, null); } };
   // battle start: stat bonuses from kits (own and from allies), starting energy, "on spawn" passives
