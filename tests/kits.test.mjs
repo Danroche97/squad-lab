@@ -631,3 +631,15 @@ test('Barrier tops out at 30% of the holder\'s Max Health and a buff clear leave
   assert.equal(Number(g.match(/gains ([\d,]+)/)[1].replace(/,/g, '')), Math.round(hp * 0.3));
   const bt = log.find(e => e.k === 'turn' && /B/.test(e.t)); assert.ok(bt && bt.bar, JSON.stringify(bt));
 });
+
+test('chains skip Stealthed enemies; attacks on all enemies still hit them', () => {
+  const mk = (id, text, passive) => ({ id, name: id, strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text }, ...(passive ? { passive: { name: 'P', text: passive } } : {}) } });
+  const foes = () => [mk('X', 'Attack primary target for 1% damage.'), mk('S', 'Attack primary target for 1% damage.', 'On Spawn, gain Stealth for 9 turns.'), mk('Y', 'Attack primary target for 1% damage.')];
+  const run = (text) => { const log = []; fight([mk('A', text)], foes(), rng32(3), new Map(), { log, maxActions: 1 }); const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')); const i = T.findIndex(t => /^A uses/.test(t)); return T.slice(i, i + 5).filter(t => /^A hits/.test(t)); };
+  {
+    const C = run('Attack primary target for 100% damage.\nChain to 2 targets for 100% damage.');
+    assert.ok(!C.some(t => /^A hits S /.test(t)), C.join(' | '));
+    const AoE = run('Attack all enemies for 100% damage.');
+    assert.ok(AoE.some(t => /^A hits S /.test(t)), AoE.join(' | '));
+  }
+});

@@ -51,7 +51,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 88;
+export const ENGINE_VERSION = 89;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -528,7 +528,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       switch (o.op) {
         case 'attack':
           if (o.to === 'chain') { // chain bounces from the primary to other enemies
-            const rest = alive(1 - u.side).filter(f => f !== primary);
+            const rest = alive(1 - u.side).filter(f => f !== primary && (o.stealthOk || !has(f, 'Stealth') || has(f, 'Exposed'))); /* chains can't bounce onto Stealthed enemies */
             const cn = o.nPer ? Math.min(10, perN(o.nPer, u, primary) * (o.nPer.mult || 1)) : (o.n || 1);
             for (let i = 0; i < cn && rest.length; i++) if (hit(u, rest.splice((rnd() * rest.length) | 0, 1)[0], o.pct * Math.pow(1 - (o.decay || 0), i) / SIM.kitPct, o.pp ? o.pp * Math.pow(1 - (o.decay || 0), i) / SIM.kitPct : o.pierce, !st.field, st.sure, st.mod)) st.crit = true;
           } else {
