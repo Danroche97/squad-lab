@@ -764,3 +764,10 @@ test('Speed Bar filled past 100% banks extra turns: +200% gives two turns in a r
   assert.deepEqual(two.slice(0, 3), ['Doomish', 'Doomish', 'Doomish'], two.join(','));
   assert.ok(some.slice(0, 4).includes('E'), some.join(','));
 });
+
+test('Thanos: "+2,500% Extra Resistance while Taunting" applies while Taunting; energy for self and 1 random adjacent COSMIC ally', () => {
+  const k = parseKit({ passive: { name: 'P', text: 'On enemy Death, 75% chance to generate 1 Ability Energy for self and 1 Ability Energy for 1 random adjacent COSMIC ally.\n\nGain +2,500% Extra Resistance while Taunting.' } }, ['Cosmic']);
+  const ops = k.passive.steps.flatMap(s => s.ops);
+  assert.ok(ops.some(o => o.op === 'aura' && o.effect === 'Taunt' && o.stats[0].key === 'resist' && o.stats[0].pct === 2500), JSON.stringify(ops));
+  assert.deepEqual(ops.filter(o => o.op === 'energy').map(o => o.to), ['self', 'randomAdjAlly']);
+});

@@ -80,6 +80,7 @@ function target(t, fallback, traits) {
   // "self, the most injured non-summoned ally, and the ally with the highest Damage": each listed target
   if (/^self(?:,| and) /.test(s) && !/allies|adjacent/.test(s)) { const sub = t.replace(/^self(?:,\s*|\s+and\s+)/i, '').split(/,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean).map(x => target(x, traits, fallback)); if (sub.length && sub.every(x => x.to !== fallback && x.to !== 'self' && x.to !== 'primary')) return { to: 'list', parts: [{ to: 'self' }, ...sub] }; }
   if (/\bally with the (?:highest|most) damage/.test(s)) return { to: 'topDmgAlly' };
+  { const k = s.match(/^(?:(\d+|a|one) )?random adjacent (.*?)\s*all(?:y|ies)$/); if (k) { const tr2 = findTraits(k[2], traits); return { to: 'randomAdjAlly', pick: /^\d+$/.test(k[1] || '') ? +k[1] : 1, ...(tr2.length ? { traits: tr2 } : {}) }; } }
   if (/^(?:the )?primary target and (?:self|this character)$/.test(s)) return { to: 'list', parts: [{ to: 'primary' }, { to: 'self' }] };
   if (/^[A-Z][\w.'\-]*(?: [A-Z][\w.'\-]*)*$/.test(t) && !/^(?:Self|This|That|The|All|Each|Primary)\b/.test(t) && /[a-z]/.test(t)) return { to: 'otherAllies', names: [t] };
   if (/^(?:to |on )?(?:each|all|that) targets?$/.test(s)) return { to: fallback };
@@ -797,6 +798,8 @@ function clause(s, ctx) {
     return done([{ op: m[1].toLowerCase(), ...to, pct: +m[3], src: /this character/i.test(m[4] || '') ? 'self' : 'target' }]);
   }
   // energy
+  if ((m = s.match(/^(?:gain|generate|grant)\s+(\d+|an?|one) ability energy (?:for|to) (.+?) and (\d+|an?|one) ability energy (?:for|to) (.+)$/i)))
+    return done([{ op: 'energy', n: n(m[1]), ...target(m[2], 'self', T) }, { op: 'energy', n: n(m[3]), ...target(m[4], 'self', T) }]);
   if ((m = s.match(/^(?:gain|generate|grant)\s+(?:\+?(\d+|an?|one|two|three)(?:-(\d+))?\s+)?ability energy(?:\s+(?:for|to)\s+(.+))?$/i)))
     return done([{ op: 'energy', n: m[2] ? (n(m[1]) + +m[2]) / 2 : n(m[1]), ...target(m[3], 'self', T) }]);
   // flip
@@ -1035,6 +1038,7 @@ const NO_EFFECT = new RegExp([
 ].join('|'), 'i');
 function tidy(s) {
   return s
+    .replace(/^(?:gain|this character gains) (\+[\d,]+% (?:extra )?(?:resistance|focus|armor|damage|crit chance|crit damage|speed|dodge chance|block chance)) while ([A-Z][\w ]+?)\.?$/i, 'While $2, gain $1.')
     .replace(/^((?:On Spawn[:,] )?Gain .+? for \d+ turns), if this character does not gain Taunt, instead, .*$/i, '$1')
     .replace(/, Slow, and this action gains \+[\d,]+% Extra Focus instead\.?$/i, ', and Slow, instead')
     .replace(/^(?:At the end of any character's Turn, if this character does not have Charged, )?If this character successfully gained Charged, /i, 'When this character gains Charged, ')

@@ -66,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 103;
+export const ENGINE_VERSION = 104;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -506,6 +506,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     switch (code) {
       case 'selfAdj': return [u, ...allies.filter(a => a !== u).slice(0, 2)];
       case 'adjAllies': return allies.filter(a => a !== u).slice(0, 2);
+      case 'randomAdjAlly': { const pool = allies.filter(a => a !== u).slice(0, 2).filter(a => !o?.traits?.length || anyTr(a, o.traits)), out = []; for (let i = 0; i < (o?.pick || 1) && pool.length; i++) out.push(pool.splice((rnd() * pool.length) | 0, 1)[0]); return out; }
       case 'self': return [u];
       case 'topDmgEnemy': return foes.length ? [foes.reduce((a, b) => (b.atk > a.atk ? b : a))] : [];
       case 'topTmEnemy': return foes.length ? [foes.reduce((a, b) => (b.tm > a.tm ? b : a))] : [];
