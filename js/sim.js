@@ -19,9 +19,9 @@
 // in the app). Characters without synced kits use a generic kit for their role.
 // The battle log (real fights) remains the ground truth to check it against.
 import { parseKit, isPositive, isClearablePos, SPECIAL_FX } from './kits.js';
-// effects that last a number of turns: applying one again refreshes the duration (keeps the longer), it doesn't add
+// effects that last a number of turns (reapplying extends the duration; each of the owner's turns takes 1 off)
 const TIMED_FX = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Vulnerable', 'Immunity', 'Silence', 'Exposed', 'Trauma'];
-const TIMED_SET = new Set(TIMED_FX);
+
 const RAND_POS = ['Offense Up', 'Defense Up', 'Speed Up', 'Regeneration', 'Deflect', 'Evade', 'Counter', 'Immunity'];
 const RAND_NEG = ['Offense Down', 'Defense Down', 'Slow', 'Bleed', 'Blind', 'Heal Block', 'Ability Block', 'Vulnerable', 'Disrupted'];
 
@@ -79,8 +79,10 @@ export function synergyTable(teams) {
 }
 const gauss = (rnd) => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const pairKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
-const UNFLIP_FX = { 'Offense Down': 'Offense Up', 'Defense Down': 'Defense Up', Slow: 'Speed Up', Bleed: 'Regeneration', Vulnerable: 'Deflect', Blind: 'Evade', Disrupted: 'Immunity' };
-const FLIP_FX = { 'Offense Up': 'Offense Down', 'Defense Up': 'Defense Down', 'Speed Up': 'Slow', Regeneration: 'Bleed', Deflect: 'Vulnerable', Evade: 'Blind', Immunity: 'Disrupted' };
+// what each effect turns into when flipped (community flip tables); anything not listed can't be flipped.
+// Safeguard stops buffs being cleared, flipped or stolen; Trauma does the same for debuffs.
+const UNFLIP_FX = { 'Offense Down': 'Offense Up', 'Defense Down': 'Defense Up', 'Minor Defense Down': 'Minor Defense Up', Slow: 'Speed Up', Disrupted: 'Immunity', Bleed: 'Regeneration', 'Ability Block': 'Evade', Blind: 'Stealth', 'Heal Block': 'Deathproof', Stun: 'Counter' };
+const FLIP_FX = { 'Offense Up': 'Offense Down', 'Defense Up': 'Defense Down', 'Minor Defense Up': 'Minor Defense Down', 'Speed Up': 'Slow', Immunity: 'Disrupted', Regeneration: 'Bleed', 'Minor Regeneration': 'Bleed', Counter: 'Bleed', Deathproof: 'Bleed', Deflect: 'Bleed', Evade: 'Bleed', Stealth: 'Bleed', Taunt: 'Bleed' };
 
 let KNOWN = [];
 /** Trait names the kit reader should recognise in conditions ("If an X ally..."). */
@@ -183,7 +185,7 @@ const MATCH = {
 };
 const TRAIT_EV = new Set(['allyTurnEnd', 'allyGained', 'allyDodge', 'allyBlock', 'allyArrive', 'allyWhiff', 'allyAttacked', 'allyDeath', 'crit', 'allyTurn', 'enemyTurn', 'debuffed', 'allyBelow', 'allyBasic']);
 // reaction types that listen to a more general event
-const EVOF = { allyTurnEnd: 'turnEnd', selfDodge: 'dodged', enemyCrit: 'crit', enemyAttacked: 'attacked', allyGained: 'gained', allyDodge: 'dodged', anyDeath: 'death', enemyTurnEnd: 'turnEnd', anyTurn: 'allyTurn', enemyDebuffed: 'debuffed', enemyBuffed: 'gained', enemyDodge: 'dodged', enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd', enemyMiss: 'missed', selfBlock: 'blocked', allyBlock: 'blocked', enemyBlock: 'blocked', selfLost: 'lost', enemySummon: 'summonedBy', allyArrive: 'arrived', allyWhiff: 'whiffed' };
+const EVOF = { allyDeath: 'death', allyAttacked: 'attacked', allyTurnEnd: 'turnEnd', selfDodge: 'dodged', enemyCrit: 'crit', enemyAttacked: 'attacked', allyGained: 'gained', allyDodge: 'dodged', anyDeath: 'death', enemyTurnEnd: 'turnEnd', anyTurn: 'allyTurn', enemyDebuffed: 'debuffed', enemyBuffed: 'gained', enemyDodge: 'dodged', enemyUlt: 'ultUsed', allyBelow: 'below', enemyBelow: 'below', enemyDeath: 'death', ownTurnEnd: 'turnEnd', enemyMiss: 'missed', selfBlock: 'blocked', allyBlock: 'blocked', enemyBlock: 'blocked', selfLost: 'lost', enemySummon: 'summonedBy', allyArrive: 'arrived', allyWhiff: 'whiffed' };
 
 /**
  * One fight. A and B are arrays of { id, name, strength, role }.
@@ -209,18 +211,18 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const alive = (side) => { if (aliveV[side] !== ver) { aliveC[side] = units.filter(u => u.alive && u.side === side); aliveV[side] = ver; } return aliveC[side]; };
   const amp = (u) => { let a = 1; for (const { ally, s } of u.syn) if (ally.alive) a += SIM.ampPerAlly * s; return a; };
   // mod: { critAdd, dmgAdd, alwaysCrit, ignoreDefUp, vs:[{effects,critAdd,dmgAdd}], hp:{pct,of} } from the ability text
-  let lastDmg = 0, fieldRun = 0, stepSt = null; const auras = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []];
+  let lastDmg = 0, fieldRun = 0, stepSt = null, useGave = null; const auras = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []];
   const auraHp = (a) => !a.hp || (a.hp.dir === 'above' ? a.owner.hp / a.owner.maxHp > a.hp.pct / 100 : a.owner.hp / a.owner.maxHp <= a.hp.pct / 100);
   const hit = (u, t, mult, pierce = false, canCounter = true, sure = false, mod = null) => {
     lastDmg = 0;
     if (++turnWork > 5000) throw new Error(`One turn made over 5,000 attacks (turn ${actions}) and the fight was stopped`);
     if (!t.alive || (!u.alive && !fieldRun)) return false;
     if (has(u, 'Blind')) { take(u, 'Blind'); L && lg('miss', `${nm(u)} is Blinded and misses ${nm(t)}`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
-    if (!sure && has(t, 'Evade')) { take(t, 'Evade'); L && lg('miss', `${nm(t)} Evades ${nm(u)}'s attack`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
+    if (!sure && has(t, 'Evade') && !has(t, 'Stun')) { take(t, 'Evade'); L && lg('miss', `${nm(t)} Evades ${nm(u)}'s attack`, u.side); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
     if (!sure && missAuras.length) for (const a of missAuras) if (a.owner.alive && a.owner.side !== u.side && has(a.owner, a.ownerHas)) { L && lg('miss', `${nm(u)} misses ${nm(t)} (${nm(a.owner)}'s ${a.ownerHas})`, u.side); on.missed && emit('missed', { subject: u, source: a.owner }); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
     let dodge = t.dodge - (u.acc || 0);
     for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'dodge') dodge += st.pct / 100;
-    if (!sure && rnd() < dodge) { L && lg('miss', `${nm(t)} dodges ${nm(u)}`, u.side); if (depth === 0) { on.dodged && emit('dodged', { subject: t, source: u }); on.whiffed && emit('whiffed', { subject: u, source: t }); } return false; }
+    if (!sure && !has(t, 'Stun') && rnd() < dodge) { L && lg('miss', `${nm(t)} dodges ${nm(u)}`, u.side); if (depth === 0) { on.dodged && emit('dodged', { subject: t, source: u }); on.whiffed && emit('whiffed', { subject: u, source: t }); } return false; }
     // block: the hit lands but for less, and a blocked hit cannot crit
     let block = t.block;
     if (block && blockSubs.length) for (const a of blockSubs) if (a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))) block -= a.blockSub;
@@ -278,7 +280,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (t.alive) on.below && emit('below', { subject: t, source: u, from: before, to: t.hp / t.maxHp });
     if (depth === 0) { if (blocked) on.blocked && emit('blocked', { subject: t, source: u }); on.attacked && emit('attacked', { subject: t, source: u }); if (crit) on.crit && emit('crit', { subject: u }); on.hit && emit('hit', { subject: u, source: t }); }
     if (canCounter && t.alive && !(noCounter.length && noCounter.some(a => a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))))) {
-      if (has(t, 'Counter')) { take(t, 'Counter'); basic(t, u, false, 'counterattacks (Counter)', SIM.counterMult); }
+      if (has(t, 'Stun')) { /* stunned: no counterattack */ }
+      else if (has(t, 'Counter')) { take(t, 'Counter'); basic(t, u, false, 'counterattacks (Counter)', SIM.counterMult); }
       else if (t.counterChance && rnd() < t.counterChance) basic(t, u, false, 'counterattacks', SIM.counterMult);
     }
     return crit;
@@ -291,7 +294,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     let mod = null, rep = 1, flipN = 0;
     if (u.caBonus) for (const c of u.caBonus) if (!c.cond || condOK(c.cond, u, t)) { if (c.dmgAdd) (mod || (mod = { critAdd: 0, dmgAdd: 0 })).dmgAdd += c.dmgAdd; flipN += c.flip || 0; if (c.repeat) rep = 2; }
     for (let i = 0; i < rep && t.alive; i++) hit(u, t, (b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1) * scale, b?.pp ? b.pp / SIM.kitPct * (b.hits || 1) * scale : b?.pierce, canCounter, false, mod);
-    if (flipN && t.alive) { let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e)) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
+    if (flipN && t.alive && !has(t, 'Safeguard')) { let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e) || !FLIP_FX[e]) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
     if (L) lv--;
     on.counterAssist && emit('counterAssist', { subject: u, source: t });
   };
@@ -340,7 +343,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
       }
     }
   }
-  const nameIs = (x, nm) => x.name.toLowerCase().includes(nm.replace(/\s*\(.*\)$/, '').toLowerCase());
+  // "Loki Mirror Image" in an ability means the Mirror Images Loki summons
+  const nameIs = (x, nm) => x.name.toLowerCase().includes(nm.replace(/\s*\(.*\)$/, '').replace(/^loki (mirror images?)$/i, '$1').replace(/images$/i, 'image').toLowerCase());
   const negN = (x) => x ? [...x.fx.keys()].filter(e => !isPositive(e)).length : 0;
   const posN = (x) => x ? [...x.fx.keys()].filter(e => isPositive(e)).length + (x.barrier > 0 ? 1 : 0) : 0;
   const condOK = (c, u, primary, ev) => {
@@ -442,9 +446,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (isPositive(e) && has(t, 'Disrupted')) { L && lg('fx', `${nm(t)} is Disrupted, so ${e} is blocked`, t.side); return; }
     for (const d of denies) if (d.effect === e && d.owner.alive && (!d.notTraits || !d.notTraits.some(x => t.traits.has(x))) && (!d.ownerHas || has(d.owner, d.ownerHas)) && !(d.untilTurn && d.owner.turns) && (d.own ? d.owner.side === t.side && (t === d.owner || (!d.selfOnly && anyTr(t, d.traits))) : d.owner.side !== t.side && anyTr(t, d.traits)) && (!d.belowPct || t.hp / t.maxHp < d.belowPct / 100) && (!d.abovePct || t.hp / t.maxHp > d.abovePct / 100) && (!d.whenHas || has(t, d.whenHas)) && (!d.whenBarrier || t.barrier > 0)) { L && lg('fx', `${e} on ${nm(t)} is prevented by ${nm(d.owner)}`, t.side); return; }
     if (e === 'Stealth' && t.summoned && /^mirror image/i.test(t.name)) return; // Loki's Stealth goes to his non-Mirror Image allies; the images are the decoys
-    const had = t.fx.get(e) || 0;
-    t.fx.set(e, Math.min(e === 'Bleed' ? 10 : 5, TIMED_SET.has(e) ? Math.max(had, k) : had + k));
-    L && lg('fx', `${nm(t)} ${TIMED_SET.has(e) && had ? `refreshes ${e}${t.fx.get(e) > 1 ? ' (' + t.fx.get(e) + ' turns)' : ''}` : `gains ${e}${k > 1 ? ' ×' + k : ''}`}`, t.side);
+    t.fx.set(e, Math.min(e === 'Bleed' ? 10 : e === 'Stun' ? 2 : 5, (t.fx.get(e) || 0) + k)); // Stun extends up to 2 turns at most
+    L && lg('fx', `${nm(t)} gains ${e}${k > 1 ? ' ×' + k : ''}`, t.side);
     if (!isPositive(e)) on.debuffed && emit('debuffed', { subject: t, effect: e });
     on.gained && emit('gained', { subject: t, effect: e });
   };
@@ -493,7 +496,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
             }
           }
           break;
-        case 'apply': { const k = (o.count || 1) * (o.per ? perN(o.per, u, primary) : 1); if (k > 0) for (const t of R()) addFx(t, o.effect, k); } break;
+        case 'apply': { const k = (o.count || 1) * (o.per ? perN(o.per, u, primary) : 1); if (k > 0) for (const t of R()) {
+          if (useGave && t.side === u.side && isPositive(o.effect)) { const key = t.id + '|' + o.effect; if (useGave.has(key)) continue; useGave.add(key); } // "to self" then "to all allies" in one ability: once each
+          addFx(t, o.effect, k); } } break;
         case 'heal': for (const t of R()) if (t.alive && !has(t, 'Heal Block')) t.hp = Math.min(t.maxHp, t.hp + (o.src === 'self' ? u.maxHp : t.maxHp) * (o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0)) / 100 * (o.perRemoved ? ev?.n || 1 : 1) + (o.perCleared && t === u ? u.maxHp * o.perCleared / 100 * (st.cleared || 0) : 0)) * (o.perFlipped ? (st.cleared || 0) + (st.flipped || 0) : 1); break;
         case 'barrier': for (const t of R()) if (t.alive) t.barrier = Math.min(t.maxHp, t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
         case 'tm': { const p = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0); for (const t of R()) { if (p > 0 && auras.some(a => a.noTmUp && a.owner.alive && a.owner.side !== t.side)) continue; if (p < 0 && auras.some(a => a.noTmDown && a.owner.alive && a.owner.side === t.side && !(a.untilTurn && a.owner.turns))) continue; t.tm = Math.max(0, Math.min(1000, t.tm + p * 10)); } } break;
@@ -503,10 +508,12 @@ export function fight(A, B, rnd, syn, opts = {}) {
         case 'even': { const g = [...new Set([u, ...R()])].filter(t => t.alive); const avg = g.reduce((a, t) => a + t.hp / t.maxHp, 0) / g.length; for (const t of g) t.hp = Math.max(1, t.maxHp * avg); } break;
         case 'opposite': if (primary) { const got = [...primary.fx.keys()].filter(e => !isPositive(e) && UNFLIP_FX[e]); for (const t of R()) for (const e of got) addFx(t, UNFLIP_FX[e], 1); } break;
         case 'flip': for (const t of R()) {
-          let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e)) continue; const c = t.fx.get(e); t.fx.delete(e); lost(t, e, st); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; }
+          if (has(t, 'Safeguard')) continue;
+          let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e) || !FLIP_FX[e]) continue; const c = t.fx.get(e); t.fx.delete(e); lost(t, e, st); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; }
         } break;
-        case 'flipFx': for (const t of R()) if (has(t, o.effect)) { const c = t.fx.get(o.effect); t.fx.delete(o.effect); const f = o.into || FLIP_FX[o.effect] || UNFLIP_FX[o.effect]; if (f) t.fx.set(f, c); if (!isPositive(o.effect)) st.flipped = (st.flipped || 0) + 1; } break;
+        case 'flipFx': for (const t of R()) if (has(t, o.effect) && !has(t, isPositive(o.effect) ? 'Safeguard' : 'Trauma') && (o.into || FLIP_FX[o.effect] || UNFLIP_FX[o.effect])) { const c = t.fx.get(o.effect); t.fx.delete(o.effect); const f = o.into || FLIP_FX[o.effect] || UNFLIP_FX[o.effect]; if (f) t.fx.set(f, c); if (!isPositive(o.effect)) st.flipped = (st.flipped || 0) + 1; } break;
         case 'clear': for (const t of R()) {
+          if (has(t, o.kind === 'pos' ? 'Safeguard' : 'Trauma')) continue;
           let k = o.n; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (SPECIAL_FX.has(e)) continue; if (isPositive(e) === (o.kind === 'pos')) { t.fx.delete(e); lost(t, e, st); k--; } }
           if (o.kind === 'pos' && o.n >= 99) t.barrier = 0;
           if (t === u && o.kind !== 'pos') st.cleared = (st.cleared || 0) + o.n - k;
@@ -514,6 +521,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         } break;
         case 'clearFx': for (const t of R()) {
           if (!t.fx.has(o.effect)) continue;
+          if (o.effect !== 'Trauma' && (isPositive(o.effect) ? t.side !== u.side && has(t, 'Safeguard') : has(t, 'Trauma'))) continue; // Safeguard / Trauma
           (st.clearedFx || (st.clearedFx = {}))[o.effect] = 1;
           if (o.keep != null) { if (t.fx.get(o.effect) > o.keep) { if (o.keep > 0) t.fx.set(o.effect, o.keep); else t.fx.delete(o.effect); lost(t, o.effect, st); } continue; }
           const v = (t.fx.get(o.effect) || 0) - (o.n || 99) * (o.per ? perN(o.per, u, primary) : 1);
@@ -527,6 +535,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
             let k = o.n;
             for (const e of [...f.fx.keys()]) {
               if (k <= 0) break; if (isPositive(e) !== (o.kind === 'pos')) continue; if (o.effects ? !o.effects.includes(e) : SPECIAL_FX.has(e)) continue; if (o.except && o.except.includes(e)) continue;
+              if (!o.copy && has(f, o.kind === 'pos' ? 'Safeguard' : 'Trauma')) break; // can't be taken away; copying still works
               got.push([e, f.fx.get(e)]); if (!o.copy) { f.fx.delete(e); lost(f, e, st); } k--;
             }
           }
@@ -577,7 +586,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
             const m = mkUnit({ id: u.id + '~' + units.length, name: src ? src.name : name, strength: 1000, role: src ? src.role : 'Brawler', traits: src ? [...src.traits] : ['Summon'] }, u.side, rnd);
             if (src) { m.kit = src.kit; m.clone = true; m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.cloneHp); m.atk = u.atk * SIM.cloneAtk; m.armor = u.armor * SIM.cloneAtk; }
             else if (/^mirror image/i.test(name) && u.kit) { // Loki's Mirror Images: high damage, low health decoys that only use Loki's basic, with his traits
-              m.kit = { basic: u.kit.basic }; m.traits = new Set([...u.traits, 'Summon']); m.role = u.role;
+              m.kit = { basic: u.kit.basic }; m.traits = new Set([...u.traits, 'Summon', 'Minion']); m.role = u.role;
               m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp); m.atk = u.atk * SIM.summonAtk * 3.4; m.armor = u.armor * SIM.summonHp; }
             else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonHp; }
             m.tm = 0; m.summoned = true;
@@ -673,12 +682,12 @@ export function fight(A, B, rnd, syn, opts = {}) {
       else if (K.special && u.en.special >= K.special.cost) ab = 'special';
     }
     if (L) { lg('use', `${nm(u)} uses ${K[ab].name || ab} (${ab}) on ${nm(primary)}`, u.side, { ab }); lv++; }
-    runSteps(u, K[ab], 'use', primary);
+    useGave = new Set(); runSteps(u, K[ab], 'use', primary); useGave = null;
     if (L) lv--;
     if (ab === 'basic') on.allyBasic && emit('allyBasic', { subject: u });
     if (ab === 'ultimate') on.ultUsed && emit('ultUsed', { subject: u });
-    for (const a of alive(u.side)) if (a !== u && has(a, 'Assist Now') && primary?.alive) { take(a, 'Assist Now'); basic(a, primary, true, 'assists (Assist Now) against'); }
-    for (const a of alive(u.side)) if (a !== u && a.assistCh && primary?.alive && anyTr(u, a.assistCh.traits) && rnd() < a.assistCh.pct / 100) basic(a, primary, true, 'assists against');
+    for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && has(a, 'Assist Now') && primary?.alive) { take(a, 'Assist Now'); basic(a, primary, true, 'assists (Assist Now) against'); }
+    for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && a.assistCh && primary?.alive && anyTr(u, a.assistCh.traits) && rnd() < a.assistCh.pct / 100) basic(a, primary, true, 'assists against');
     if (ab !== 'basic') u.en[ab] = 0;
     for (const k of ['special', 'ultimate']) if (k !== ab) u.en[k]++;
     tickDown(u, held);
@@ -749,7 +758,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     const bl = actor.fx.get('Bleed') || 0;
     if (bl) { actor.hp -= actor.maxHp * SIM.fxBleed * bl; take(actor, 'Bleed'); L && lg('hit', `${nm(actor)} takes Bleed damage (×${bl}) → ${pc(actor)}${actor.hp <= 0 ? ', defeated' : ''}`, actor.side); on.bleedHit && emit('bleedHit', { subject: actor }); if (actor.hp <= 0) { actor.hp = 0; actor.alive = false; ver++; continue; } }
     if (has(actor, 'Regeneration') && !has(actor, 'Heal Block')) { actor.hp = Math.min(actor.maxHp, actor.hp + actor.maxHp * SIM.fxRegen); take(actor, 'Regeneration'); L && lg('fx', `${nm(actor)} regenerates → ${pc(actor)}`, actor.side); }
-    if (has(actor, 'Stun')) { take(actor, 'Stun'); L && lg('miss', `${nm(actor)} is Stunned and loses the turn`, actor.side); continue; }
+    // Stun skips the turn, but it still counts as a turn: 1 turn of Stun is used up, and every other timed effect ticks down by 1
+    if (has(actor, 'Stun')) { take(actor, 'Stun'); L && lg('miss', `${nm(actor)} is Stunned and loses the turn`, actor.side); if (!has(actor, 'Stun')) lost(actor, 'Stun', null); tickDown(actor); on.turnEnd && emit('turnEnd', { subject: actor }); continue; }
     if (actor.kit) { kitTurn(actor); on.turnEnd && emit('turnEnd', { subject: actor }); continue; }
     if (actor.cdS) actor.cdS--; if (actor.cdU) actor.cdU--;
     if (actor.defUp) actor.defUp--; if (actor.offUp) actor.offUp--; if (actor.taunt) actor.taunt--;

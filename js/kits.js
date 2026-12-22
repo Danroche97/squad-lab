@@ -20,7 +20,7 @@ const EFFECTS = [...new Set([...POSITIVE, ...NEGATIVE])].sort((a, b) => b.length
 export const isPositive = (e) => POSITIVE.includes(e);
 // special effects: listed as positive so they count as buffs, but generic "clear / flip / steal / copy positive effects"
 // can't touch them (Infinity Stones, Charged…); only abilities that name them can
-export const SPECIAL_FX = new Set(['Infinity Stone', 'Charged', 'Binary', 'Eternal Saga', 'Anti-Sound Mode', 'Stealth Mode']);
+export const SPECIAL_FX = new Set(['Infinity Stone', 'Charged', 'Binary', 'Eternal Saga', 'Anti-Sound Mode', 'Stealth Mode', 'Revive Once', 'Vulnerable', 'Exposed']);
 export const isClearablePos = (e) => POSITIVE.includes(e) && !SPECIAL_FX.has(e);
 const effectAt = (s) => EFFECTS.find(e => s.toLowerCase().startsWith(e.toLowerCase()));
 

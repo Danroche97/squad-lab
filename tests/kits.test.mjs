@@ -450,7 +450,7 @@ test('generic clears, flips and steals of positive effects leave Infinity Stones
   assert.ok(/loses Offense Up/.test(lostTxt), lostTxt); assert.ok(!/Infinity Stone|Charged/.test(lostTxt), lostTxt);
 });
 
-test('Mirror Images use Loki\'s basic and skip Stealth; reapplying a timed effect refreshes it instead of stacking', () => {
+test('Mirror Images use Loki\'s basic and skip Stealth; one ability gives Loki its Stealth once, not via both "self" and "all allies"', () => {
   const loki = { id: 'loki', name: 'Loki', strength: 3e5, role: 'Controller', traits: ['Villain', 'Asgardian'], kit: { basic: { name: 'Eldritch Bolt', text: 'Attack primary target for 260% Piercing.' }, ultimate: { name: 'Mirror Image', cost: 0, text: 'Apply 2 Stealth to self.\nApply 2 Stealth to all allies.\nSummon 2-3 Mirror Images.\nMirror Images gain Evade.' } } };
   const foe = { id: 'f', name: 'Foe', strength: 3e5, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
   const log = []; fight([loki], [foe], rng32(4), new Map(), { log });
@@ -458,5 +458,41 @@ test('Mirror Images use Loki\'s basic and skip Stealth; reapplying a timed effec
   assert.ok(T.some(t => /^Mirror Image uses Eldritch Bolt/.test(t)), 'images use Loki\'s basic');
   assert.ok(!T.some(t => /^Mirror Image uses a generic/.test(t)), 'no generic moves');
   assert.ok(!T.some(t => /^Mirror Image (gains|refreshes) Stealth/.test(t)), 'images do not get Stealth');
-  assert.ok(T.some(t => /^Loki refreshes Stealth/.test(t)) && !T.some(t => /Stealth ×[34]/.test(t)), 'Stealth refreshes, never stacks past the applied duration');
+  const first = T.findIndex(t => /^Loki summons/.test(t)); const before = T.slice(0, first).filter(t => /^Loki gains Stealth/.test(t));
+  assert.equal(before.length, 1, 'first ultimate gives Loki Stealth once: ' + before.join(' | '));
+});
+
+test('Stun extends up to 2 turns, each skipped turn uses 1, other effects tick down, and a stunned character cannot dodge or counter', () => {
+  const st = (spd) => ({ health: 1e7, damage: 1000, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const a = { id: 'a', name: 'Stunner', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(300), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.\nApply 2 Stun to the primary target.\nApply Stun to the primary target.' } } };
+  const b = { id: 'b', name: 'Target', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(100), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, passive: { name: 'P', text: 'On Spawn, apply 5 Counter and 3 Evade and 1 Offense Up to self.' } } };
+  const log = []; fight([a], [b], rng32(1), new Map(), { log, maxActions: 8 });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  let stunned = false, bad = [];
+  for (const t of T) { if (/^Target gains Stun/.test(t)) stunned = true; else if (/^Target loses Stun/.test(t)) stunned = false; else if (stunned && /Target (counterattacks|Evades|dodges)/.test(t)) bad.push(t); }
+  assert.deepEqual(bad, [], 'a stunned target countered or dodged');
+  assert.ok(T.some(t => /Target is Stunned/.test(t)));
+  assert.ok(!T.some(t => /Turn \d+: Target.*Stun ×[3-9]/.test(t)), 'Stun capped at 2');
+  const i = T.findIndex(t => /Target is Stunned/.test(t)); assert.ok(i >= 0);
+  assert.ok(T.slice(i, i + 4).some(t => /Target loses Offense Up/.test(t)), 'the skipped turn ticks Offense Up down: ' + T.slice(i, i + 4).join(' | '));
+});
+
+test('every reaction type the parser can produce is actually sent by the simulator', async () => {
+  const fs = await import('node:fs'); const s = fs.readFileSync(new URL('../js/sim.js', import.meta.url), 'utf8');
+  const mb = s.slice(s.indexOf('const MATCH = {'), s.indexOf('const EVOF'));
+  const keys = [...mb.matchAll(/^\s{2}(\w+): \(/gm)].map(m => m[1]);
+  const evof = Object.fromEntries([...s.match(/const EVOF = \{([^}]*)\}/)[1].matchAll(/(\w+): '(\w+)'/g)].map(m => [m[1], m[2]]));
+  const emitted = new Set([...s.matchAll(/emit\('(\w+)'/g)].map(m => m[1]));
+  assert.deepEqual(keys.filter(k => !emitted.has(evof[k] || k)), []);
+});
+
+test('flips follow the game\'s table, and Safeguard / Trauma stop buffs / debuffs being cleared or flipped', () => {
+  const mk = (id, k) => ({ id, name: id, strength: 1e5, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, ...k } });
+  const run = (passive, basic) => { const log = []; fight([mk('s', { basic: { name: 'B', text: 'Attack primary target for 1% damage.\n' + basic } })], [mk('h', { passive: { name: 'P', text: passive } })], rng32(3), new Map(), { log, maxActions: 3 }); return log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')); };
+  let T = run('On Spawn, apply 2 Evade and 2 Taunt to self.', 'Flip 5 positive effects on the primary target into negative effects.');
+  assert.ok(T.some(t => /^h gains Bleed/.test(t)) && !T.some(t => /^h gains (Blind|Vulnerable)/.test(t)), T.filter(t => /^h /.test(t)).join(' | '));
+  T = run('On Spawn, apply 5 Safeguard and 2 Deathproof to self.', 'Flip 5 positive effects on the primary target into negative effects.\nClear 5 positive effects from the primary target.');
+  assert.ok(!T.some(t => /^h loses Deathproof|^h gains Bleed/.test(t)), 'Safeguard: ' + T.filter(t => /^h /.test(t)).join(' | '));
+  T = run('On Spawn, apply 2 Deathproof to self.', 'Flip 5 positive effects on the primary target into negative effects.');
+  assert.ok(T.some(t => /^h gains Bleed/.test(t)), 'without Safeguard Deathproof flips to Bleed');
 });
