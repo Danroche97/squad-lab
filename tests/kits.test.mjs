@@ -711,3 +711,10 @@ test('Red Hulk: "once per match" limits the 5-Charged burst, "cannot be resisted
   const U = parseAbility('Attack all enemies for 450% damage.\nGain 500% Extra Focus for this attack.', [], 'ultimate');
   assert.ok(U.steps.some(x => x.ops.some(o => o.op === 'focusBoost' && o.pct === 500)) && !U.unread.length, JSON.stringify(U));
 });
+
+test('"This cannot be dodged" makes the attack unavoidable; "This character can only do this once per match" limits the step before', () => {
+  const A = parseAbility('Attack primary target for 300% damage.\nThis cannot be dodged.', [], 'special');
+  assert.ok(A.steps.some(x => x.ops.some(o => o.op === 'flag' && o.unavoidable)), JSON.stringify(A.steps));
+  const B = parseAbility('On Turn, if this character is below 50% Health, heal self for 30% of this character\'s Max Health.\nThis character can only do this once per match.', [], 'passive');
+  assert.ok(JSON.stringify(B.steps[0].cond).includes('"once"'), JSON.stringify(B.steps));
+});
