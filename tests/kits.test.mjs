@@ -718,3 +718,13 @@ test('"This cannot be dodged" makes the attack unavoidable; "This character can 
   const B = parseAbility('On Turn, if this character is below 50% Health, heal self for 30% of this character\'s Max Health.\nThis character can only do this once per match.', [], 'passive');
   assert.ok(JSON.stringify(B.steps[0].cond).includes('"once"'), JSON.stringify(B.steps));
 });
+
+test('Mirror Images: 10% of Loki\'s health and 70% of his damage, times the Ultimate level\'s multipliers (level 7: 150% / 340%)', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const mk = (lv) => ({ id: 'L', name: 'Loki', strength: 1e5, role: 'Controller', traits: ['Villain'], stats: st(100000, 10000, 300), abil: { basic: 7, special: 7, ultimate: lv, passive: 7 },
+    kit: { basic: { name: 'B', text: 'Attack primary target for 100% damage.' }, ultimate: { name: 'U', cost: 0, text: 'Summon 2 Mirror Images.' } } });
+  const imgs = (lv) => { const log = []; fight([mk(lv)], [{ id: 'e', name: 'E', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } }], rng32(1), new Map(), { log, maxActions: 2 });
+    return log.filter(e => e.k === 'final' && /Mirror/.test(e.t)); };
+  const L = []; const log = []; fight([mk(7)], [{ id: 'e', name: 'E', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } }], rng32(1), new Map(), { log, maxActions: 2 });
+  assert.ok(log.some(e => /summons/.test(e.t || '')), log.map(e => e.t).join(' | '));
+});

@@ -552,7 +552,7 @@ function clause(s, ctx) {
   if ((m = s.match(/^[Ss]ummon (?:an? |(\d+)(?:-(\d+))? )?([A-Z][\w.' ()-]+?)(?: at (\d+)% normal damage and (\d+)% of normal [Hh]ealth)?(?: with (\d+) ([A-Z][\w ]+?))?(?: for each ([A-Z][\w ]+?) on this character)?$/))) {
     const k = m[1] ? Math.round((+m[1] + +(m[2] || m[1])) / 2) : 1;
     const name = m[3].replace(/\s+(?:allies|ally)$/i, '').replace(/([^s])s$/, '$1');
-    return done([{ op: 'summon', n: k, ...(m[2] ? { n: +m[1], nMax: +m[2] } : {}), name, atk: m[4] ? +m[4] / 100 : 1, hp: m[5] ? +m[5] / 100 : 1, ...(m[6] && effectAt(m[7]) ? { fx: [effectAt(m[7]), +m[6]] } : {}), ...(m[8] && effectAt(m[8]) ? { per: { k: 'selfFx', effect: effectAt(m[8]) } } : {}) }]);
+    return done([{ op: 'summon', n: k, ...(m[2] ? { n: +m[1], nMax: +m[2] } : {}), name, atk: m[4] ? +m[4] / 100 : undefined, hp: m[5] ? +m[5] / 100 : undefined, ...(m[6] && effectAt(m[7]) ? { fx: [effectAt(m[7]), +m[6]] } : {}), ...(m[8] && effectAt(m[8]) ? { per: { k: 'selfFx', effect: effectAt(m[8]) } } : {}) }]);
   }
   if ((m = s.match(/^mirror images gain ([A-Z][\w ]+)$/i)) && effectAt(m[1])) return done([{ op: 'apply', effect: effectAt(m[1]), count: 1, to: 'otherAllies', names: ['Mirror Image'] }]);
   if ((m = s.match(/^become ([A-Z][\w ]+)$/)) && effectAt(m[1])) return done([{ op: 'apply', effect: effectAt(m[1]), count: 1, to: 'self' }]);
