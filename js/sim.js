@@ -26,6 +26,17 @@ const CA_OPS = new Set(['apply', 'clear', 'flip', 'flipFx', 'clearFx', 'tm', 'en
 const OPPOSITE_FX = { 'Offense Up': 'Offense Down', 'Offense Down': 'Offense Up', 'Defense Up': 'Defense Down', 'Defense Down': 'Defense Up', 'Minor Offense Up': 'Minor Offense Down', 'Minor Offense Down': 'Minor Offense Up', 'Minor Defense Up': 'Minor Defense Down', 'Minor Defense Down': 'Minor Defense Up', 'Speed Up': 'Slow', Slow: 'Speed Up' };
 // Bleed per stack, as a share of the applier's Damage, by the level of the ability that applied it (community-measured)
 // Loki's Mirror Images: "normal summon" health and damage multipliers by the level of the ability that summons them
+// Ultron's minions (from community guides; the game picks one of the three types per summon)
+const MINION_TYPES = ['Incinerator', 'Accelerator', 'Fabricator'], MINION_TEXT = {
+  Incinerator: ['Attack primary target for 370% damage + clear 1 positive effect, excluding Taunt.', 'On Death, apply Counter to all Ultron allies.'],
+  Accelerator: ['Attack primary target for 340% damage + reduce Speed Bar by 30%.', 'On Death, fill Speed Bar of all Ultron allies by 25%.'],
+  Fabricator: ['Attack primary target for 340% damage.\nGenerate +1 Ability Energy for all Ultron allies.', 'On Death, apply Deathproof to all Ultron allies.'] };
+const MINION_KIT = {}, minionKit = (t) => {
+  if (MINION_KIT[t]) return MINION_KIT[t];
+  const k = parseKit({ basic: { name: 'Attack', text: MINION_TEXT[t][0] }, passive: { name: 'Ultron ' + t, text: MINION_TEXT[t][1] } }, []);
+  for (const a of ['basic', 'passive']) for (const st of k[a]?.steps || []) for (const o of st.ops) if (o.names?.length === 1 && o.names[0] === 'Ultron') { delete o.names; o.exact = 'ultron'; } /* Ultron himself, not the other minions */
+  return (MINION_KIT[t] = k);
+};
 const MI_HP = [0, 1, 1.4, 1.8, 1.5, 1.5, 1.5, 1.5], MI_DMG = [0, 1, 1, 1, 2.2, 2.6, 3.0, 3.4];
 const BLEED_LV = [0, 0.45, 0.65, 0.8, 1.0, 1.15, 1.35, 1.5];
 const TIMED_FX = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Immunity', 'Silence', 'Exposed', 'Trauma', 'Minor Defense Up', 'Minor Defense Down', 'Minor Offense Up', 'Minor Offense Down']; // Vulnerable is a stack count that never expires on its own
@@ -55,7 +66,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 101;
+export const ENGINE_VERSION = 102;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -386,6 +397,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const stAb = new Map(); if (L) for (const u of units) if (u.kit) for (const a of ['basic', 'special', 'ultimate', 'passive']) for (const x of u.kit[a]?.steps || []) stAb.set(x, u.kit[a].name || a);
   const on = {}; // event type → [{ u, st }] in the same order as before
   for (const { u, steps } of reactors) for (const st of steps) { const k = EVOF[st.ev.type] || st.ev.type; if (MATCH[st.ev.type]) (on[k] || (on[k] = [])).push({ u, st }); }
+  // a unit that arrives mid-fight (summon, clone) reacts to events too
+  const listen = (u) => { for (const a of ['basic', 'special', 'ultimate', 'passive']) for (const st of u.kit?.[a]?.steps || []) if (st.when === 'react' && st.ev && MATCH[st.ev.type]) { const k = EVOF[st.ev.type] || st.ev.type; (on[k] || (on[k] = [])).push({ u: u, st }); } };
   function emit(type, e) {
     const list = on[type];
     if (!list || depth > 1 || reactions > 300) return;
@@ -483,6 +496,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (code === 'list') { const out = []; for (const p of o.parts) for (const x of resolve(p.to, u, primary, p.traits, ev, p)) if (!out.includes(x)) out.push(x); return out; }
     let list = resolve0(code, u, primary, o);
     if (o?.names) list = list.filter(x => o.names.some(nm => nameIs(x, nm)));
+    if (o?.exact) list = list.filter(x => x.name.toLowerCase() === o.exact);
     if (o?.summoned) list = list.filter(x => x.summoned);
     return trs && trs.length ? list.filter(x => x === u || x === primary || anyTr(x, trs)) : list;
   };
@@ -692,7 +706,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
               const loki = /^loki\b/i.test(u.name); /* the level table is Loki's; other Mirror Images (Mysterio) use the kit's % */
               m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || (loki ? MI_HP[abLv] : 1))); m.atk = u.atk * SIM.summonAtk * (o.atk || (loki ? MI_DMG[abLv] : 1)); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
             else { m.maxHp = m.hp = Math.max(1, u.maxHp * SIM.summonHp * (o.hp || 1)); m.atk = u.atk * SIM.summonAtk * (o.atk || 1); m.armor = u.armor * SIM.summonAtk; m.focus = u.focus * SIM.summonAtk; m.resist = u.resist * SIM.summonAtk; }
-            m.tm = 0; m.summoned = true;
+            if (!m.kit && /^ultron minions?$/i.test(name)) { const t = MINION_TYPES[(rnd() * MINION_TYPES.length) | 0]; m.name = 'Ultron ' + t; m.kit = minionKit(t); }
+            m.tm = 0; m.summoned = true; m.kit && listen(m);
             units.push(m); ver++;
             L && lg('summon', `${nm(u)} summons ${nm(m)}${m.clone ? ' (clone)' : ''}`, u.side);
             if (o.fx) addFx(m, o.fx[0], o.fx[1]);

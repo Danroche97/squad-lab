@@ -743,3 +743,14 @@ test('Doctor Doom: Special blows up his own Doombots (not the enemy); Ultimate t
   assert.deepEqual(clr.parts.map(p => p.to), ['self', 'injuredAlly', 'topDmgAlly']);
   assert.ok(k.passive.steps.some(s => s.cond?.summoned));
 });
+
+test('Ultron Minions become Incinerator/Accelerator/Fabricator with their own kits, and a summon\'s On Death fires (Accelerator fills only Ultron\'s Speed Bar)', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const U = { id: 'U', name: 'Ultron', strength: 1e5, role: 'Blaster', traits: ['Villain'], stats: st(200000, 10000, 300), kit: { basic: { name: 'B', text: 'Attack primary target for 340% damage.' }, special: { name: 'S', cost: 0, text: 'Summon 3 Ultron Minions at 340% normal damage and 100% of normal Health.' } } };
+  const E = (i) => ({ id: 'e' + i, name: 'Enemy ' + i, strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(3e5, 6000, 200), kit: { basic: { name: 'B', text: 'Attack primary target for 300% damage.' } } });
+  const log = []; fight([U], [E(1), E(2)], rng32(5), new Map(), { log, maxActions: 30 });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  assert.ok(T.some(t => /summons Ultron (Incinerator|Accelerator|Fabricator)/.test(t)), T.join(' | '));
+  const i = T.findIndex(t => /Ultron Accelerator reacts/.test(t));
+  assert.ok(i >= 0 && /^Ultron Speed Bar \+25%/.test(T[i + 1]) && !/^Ultron \w+ Speed Bar/.test(T[i + 2]), T.slice(i, i + 3).join(' | '));
+});
