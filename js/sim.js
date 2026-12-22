@@ -692,9 +692,14 @@ export function fight(A, B, rnd, syn, opts = {}) {
     const primary = pickTarget(u, alive(1 - u.side));
     if (K.passive) runSteps(u, K.passive, 'preUse', primary);
     let ab = 'basic';
+    // AI: Ultimate, then Special, then Basic; an ability that would do nothing (summon with no free slot, revive with nobody down) is held
+    const idle = (k) => { const ops = (K[k]?.steps || []).filter(x => x.when === 'use').flatMap(x => x.ops).filter(o => o.op !== 'note'); if (!ops.length) return false;
+      if (ops.every(o => o.op === 'summon')) return alive(u.side).length >= 5;
+      if (ops.every(o => o.op === 'revive')) return !units.some(x => x.side === u.side && !x.alive && !x.summoned);
+      return false; };
     if (!has(u, 'Ability Block') && !has(u, 'Silence')) {
-      if (K.ultimate && u.en.ultimate >= K.ultimate.cost) ab = 'ultimate';
-      else if (K.special && u.en.special >= K.special.cost) ab = 'special';
+      if (K.ultimate && u.en.ultimate >= K.ultimate.cost && !idle('ultimate')) ab = 'ultimate';
+      else if (K.special && u.en.special >= K.special.cost && !idle('special')) ab = 'special';
     }
     if (L) { lg('use', `${nm(u)} uses ${K[ab].name || ab} (${ab}) on ${nm(primary)}`, u.side, { ab }); lv++; }
     useGave = new Set(); runSteps(u, K[ab], 'use', primary); useGave = null;

@@ -527,3 +527,11 @@ test('Focus vs Resistance: debuffs land often against low Resistance, rarely aga
   assert.ok(even > 0.85, `even stats should mostly land, got ${even}`);
   assert.ok(wall < 0.15, `20x Resistance should mostly resist, got ${wall}`);
 });
+
+test('AI holds a summon-only ability when there is no free slot', () => {
+  const mk = (id, k) => ({ id, name: id, strength: 1e5, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, ...k } });
+  const team = [mk('s', { ultimate: { name: 'Call', cost: 0, text: 'Summon 2 Mirror Images.' } }), mk('a2'), mk('a3'), mk('a4'), mk('a5')];
+  const log = []; fight(team, [mk('f')], rng32(2), new Map(), { log, maxActions: 6 });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  assert.ok(T.some(t => /^s uses B \(basic\)/.test(t)) && !T.some(t => /^s uses Call/.test(t)), T.filter(t => /^s uses/.test(t)).join(' | '));
+});
