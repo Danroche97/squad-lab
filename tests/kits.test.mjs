@@ -513,3 +513,17 @@ test('every SIM setting the simulator reads exists', async () => {
   const used = new Set([...fs.readFileSync(new URL('../js/sim.js', import.meta.url), 'utf8').matchAll(/\bSIM\.(\w+)/g)].map(m => m[1]));
   assert.deepEqual([...used].filter(k => SIM[k] === undefined), []);
 });
+
+test('Focus vs Resistance: debuffs land often against low Resistance, rarely against very high Resistance', () => {
+  const st = (spd, focus, resist) => ({ health: 1e8, damage: 1000, armor: 0, speed: spd, focus, resist, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const rate = (resist) => { let landed = 0, tried = 0;
+    for (let s = 1; s <= 30; s++) {
+      const a = { id: 'a', name: 'A', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(300, 1000, 1000), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.\nApply Offense Down to the primary target.' } } };
+      const b = { id: 'b', name: 'B', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(100, 1000, resist), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
+      const log = []; fight([a], [b], rng32(s), new Map(), { log, maxActions: 6 });
+      for (const e of log) { const t = (e.t || '').replace(/[\u0001\u0002]\d?/g, ''); if (/^B gains Offense Down/.test(t)) { landed++; tried++; } else if (/^B resists Offense Down/.test(t)) tried++; } }
+    return landed / tried; };
+  const even = rate(1000), wall = rate(20000);
+  assert.ok(even > 0.85, `even stats should mostly land, got ${even}`);
+  assert.ok(wall < 0.15, `20x Resistance should mostly resist, got ${wall}`);
+});
