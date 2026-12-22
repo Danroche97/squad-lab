@@ -51,7 +51,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 85;
+export const ENGINE_VERSION = 86;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -61,6 +61,7 @@ export const SIM = {
   counterMult: 0.6, /* counters and assists: 60% of the Basic's damage */ crit: 0.25, critMult: 1.75, dodge: 0.12, blockAmt: 0.5, block: { Protector: 0.2, Brawler: 0.1 }, blockBase: 0.05, cloneHp: 0.5, cloneAtk: 0.5, spread: 0, spdJitter: 0.2, startTM: 0, defUp: 0.3, offUp: 0.25, // startTM 0: everyone starts on an empty Speed Bar; unsynced (estimated) speeds still vary ±10%
   maxActions: 400,
   resistMin: 0.05, resistMax: 0.95, // Focus vs Resistance: chance to land = Focus ÷ Resistance, kept between these (exact curve unpublished)
+  reviveHp: 0.3, /* Revive Once / revive chance with no % stated: 30% health */
   summonHp: 0.3, summonAtk: 0.25, // summons: share of the summoner's health and damage
   // effects (MSF-like values) used by real kits
   fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.5, fxBleed: 0.5, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.25, // Speed Up/Slow ±50%; Bleed = 50% of the applier's Damage per stack (ignores armor; exact % unconfirmed); Regeneration = 10% of the applier's Max Health per stack fxDeflect: 0.5, fxVuln: 0.25,
@@ -231,11 +232,13 @@ export function fight(A, B, rnd, syn, opts = {}) {
     }
     return add; };
   // a character at 0 health: Deathproof (stays on 1), Revive Once, own revive, revive chance, or defeated. Used by hits and by Bleed
-  const fall = (t, u) => {
+  // dying and coming back wipes every buff and debuff; counters like Charged stay (energy and Speed Bar are untouched)
+  const wipeOnRevive = (t) => { for (const e of [...t.fx.keys()]) if (!SPECIAL_FX.has(e) || TIMED_FX.includes(e)) t.fx.delete(e); t.fx.delete('Revive Once'); };
+  const fall = (t, u, noRevive = false) => {
       if (has(t, 'Deathproof')) { take(t, 'Deathproof'); t.hp = 1; L && lg('revive', `${nm(t)} survives on 1 health (Deathproof)`, t.side); }
-      else if (has(t, 'Revive Once')) { take(t, 'Revive Once'); L && lg('revive', `${nm(t)} falls and comes back (Revive Once)`, t.side); t.hp = t.maxHp * Math.min(1, (t.reviveAt || 0.5) + (t.reviveBonus ? t.reviveBonus.pct / 100 * (t.fx.get(t.reviveBonus.effect) || 0) : 0)); for (const e of [...t.fx.keys()]) if (!isPositive(e)) t.fx.delete(e); on.revived && emit('revived', { subject: t }); on.arrived && emit('arrived', { subject: t }); }
-      else if (t.reviveIf && condOK(t.reviveIf.cond, t, null)) { L && lg('revive', `${nm(t)} falls and revives (own ability)`, t.side); t.hp = t.maxHp * Math.min(1, (t.reviveIf.pct + (t.reviveIf.per ? t.reviveIf.per.pct * perN(t.reviveIf.per, t, null) : 0)) / 100); if (t.reviveIf.lose) { const v = (t.fx.get(t.reviveIf.lose.effect) || 0) - t.reviveIf.lose.n; if (v > 0) t.fx.set(t.reviveIf.lose.effect, v); else t.fx.delete(t.reviveIf.lose.effect); } for (const e of [...t.fx.keys()]) if (!isPositive(e)) t.fx.delete(e); on.revived && emit('revived', { subject: t }); on.arrived && emit('arrived', { subject: t }); }
-      else if (t.reviveChance && rnd() < t.reviveChance) { L && lg('revive', `${nm(t)} falls and revives (revive chance)`, t.side); t.hp = t.maxHp * Math.min(1, (t.reviveAt || 0.5) + (t.reviveBonus ? t.reviveBonus.pct / 100 * (t.fx.get(t.reviveBonus.effect) || 0) : 0)); for (const e of [...t.fx.keys()]) if (!isPositive(e)) t.fx.delete(e); on.revived && emit('revived', { subject: t }); on.arrived && emit('arrived', { subject: t }); }
+      else if (!noRevive && has(t, 'Revive Once')) { take(t, 'Revive Once'); t.hp = t.maxHp * Math.min(1, (t.reviveAt || SIM.reviveHp) + (t.reviveBonus ? t.reviveBonus.pct / 100 * (t.fx.get(t.reviveBonus.effect) || 0) : 0)); wipeOnRevive(t); L && lg('revive', `${nm(t)} falls and comes back (Revive Once) at ${pc(t)}${t.fx.size ? ', keeping ' + fxStr(t) : ''}`, t.side); on.revived && emit('revived', { subject: t }); on.arrived && emit('arrived', { subject: t }); }
+      else if (!noRevive && t.reviveIf && condOK(t.reviveIf.cond, t, null)) { L && lg('revive', `${nm(t)} falls and revives (own ability)`, t.side); t.hp = t.maxHp * Math.min(1, (t.reviveIf.pct + (t.reviveIf.per ? t.reviveIf.per.pct * perN(t.reviveIf.per, t, null) : 0)) / 100); if (t.reviveIf.lose) { const v = (t.fx.get(t.reviveIf.lose.effect) || 0) - t.reviveIf.lose.n; if (v > 0) t.fx.set(t.reviveIf.lose.effect, v); else t.fx.delete(t.reviveIf.lose.effect); } wipeOnRevive(t); on.revived && emit('revived', { subject: t }); on.arrived && emit('arrived', { subject: t }); }
+      else if (!noRevive && t.reviveChance && rnd() < t.reviveChance) { L && lg('revive', `${nm(t)} falls and revives (revive chance)`, t.side); t.hp = t.maxHp * Math.min(1, (t.reviveAt || SIM.reviveHp) + (t.reviveBonus ? t.reviveBonus.pct / 100 * (t.fx.get(t.reviveBonus.effect) || 0) : 0)); wipeOnRevive(t); on.revived && emit('revived', { subject: t }); on.arrived && emit('arrived', { subject: t }); }
       else { t.hp = 0; t.alive = false; ver++; L && lg('death', `${nm(t)} is defeated`, t.side); on.death && emit('death', { subject: t, source: u || t }); u && on.kill && emit('kill', { subject: u, victim: t }); }
   };
   const hit = (u, t, mult, pierce = false, canCounter = true, sure = false, mod = null) => {
@@ -296,7 +299,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     L && lg('hit', `${nm(u)} hits ${nm(t)} for ${big(d)}${pM && dM ? ' (split piercing)' : pM ? ' (piercing)' : ''}${crit ? ' (crit)' : ''}${blocked ? (deflect ? ' (Deflect: blocked)' : ' (blocked)') : ''}${bar0 > t.barrier ? `, barrier soaks ${big(bar0 - t.barrier)}` : ''} → ${pc(t)}`, u.side);
     if (drainF > 0 && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + d * drainF);
     if (t.hp <= 0) {
-      fall(t, u);
+      fall(t, u, !!mod?.noRevive);
     }
     if (t.alive) on.below && emit('below', { subject: t, source: u, from: before, to: t.hp / t.maxHp });
     if (depth === 0) { if (blocked) on.blocked && emit('blocked', { subject: t, source: u }); on.attacked && emit('attacked', { subject: t, source: u }); if (crit) on.crit && emit('crit', { subject: u }); on.hit && emit('hit', { subject: u, source: t }); }
@@ -481,13 +484,10 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (isPositive(e) && has(t, 'Disrupted')) { L && lg('fx', `${nm(t)} is Disrupted, so ${e} is blocked`, t.side); return; }
     for (const d of denies) if (d.effect === e && d.owner.alive && (!d.notTraits || !d.notTraits.some(x => t.traits.has(x))) && (!d.ownerHas || has(d.owner, d.ownerHas)) && !(d.untilTurn && d.owner.turns) && (d.own ? d.owner.side === t.side && (t === d.owner || (!d.selfOnly && anyTr(t, d.traits))) : d.owner.side !== t.side && anyTr(t, d.traits)) && (!d.belowPct || t.hp / t.maxHp < d.belowPct / 100) && (!d.abovePct || t.hp / t.maxHp > d.abovePct / 100) && (!d.whenHas || has(t, d.whenHas)) && (!d.whenBarrier || t.barrier > 0)) { L && lg('fx', `${e} on ${nm(t)} is prevented by ${nm(d.owner)}`, t.side); return; }
     if (e === 'Stealth' && t.summoned && /^mirror image/i.test(t.name)) return; // Loki's Stealth goes to his non-Mirror Image allies; the images are the decoys
-    // opposites cancel instead of coexisting: Defense Down on a character with 3 Defense Up removes turns of Defense Up first
-    const opp = OPPOSITE_FX[e];
-    if (opp && has(t, opp)) { const c = t.fx.get(opp), use = Math.min(c, k); if (use >= c) { t.fx.delete(opp); lost(t, opp, null); } else t.fx.set(opp, c - use); k -= use;
-      L && lg('fx', `${nm(t)}'s ${opp} and ${e} cancel out (${use})`, t.side); if (k <= 0) return; }
+    // opposites (Offense Up and Offense Down...) both stay on; their +50% / -50% add up to neutral where they're used
     const had = t.fx.get(e) || 0;
     // no general cap (MSF has none): Stun is the one hard limit (2 turns); otherwise only a kit's "up to a maximum of N"; 99 just keeps numbers sane
-    const cap = max || (e === 'Stun' ? 2 : 99);
+    const cap = max || (e === 'Stun' ? 2 : e === 'Revive Once' ? 1 : 99); /* Revive Once doesn't stack */
     t.fx.set(e, Math.max(had, Math.min(cap, had + k)));
     // Bleed and Regeneration scale with whoever applied them: keep a per-stack average over the stacks on the target
     if (e === 'Bleed' || e === 'Regeneration') { const src = fxSrc || t, v = e === 'Bleed' ? src.atk / (SIM.kitPct / 100) : src.maxHp, /* atk is scaled ×3 for kit %; Bleed uses the real Damage stat */ key = e === 'Bleed' ? 'bleedBase' : 'regenBase', n = t.fx.get(e), add = n - had;
@@ -691,7 +691,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       const times = condOK(step.cond, u, primary); if (!times) continue;
       const m = st.mod || (st.mod = { critAdd: 0, dmgAdd: 0 });
       for (const o of mods) {
-        if (o.op === 'flag') { if (o.unavoidable) st.sure = true; if (o.ignoreDefUp) m.ignoreDefUp = true; if (o.unblockable) m.unblockable = true; continue; }
+        if (o.op === 'flag') { if (o.unavoidable) st.sure = true; if (o.ignoreDefUp) m.ignoreDefUp = true; if (o.unblockable) m.unblockable = true; if (o.noRevive) m.noRevive = true; continue; }
         if (o.op === 'vs') { (m.vs || (m.vs = [])).push(o); continue; }
         if (o.alwaysCrit) m.alwaysCrit = true;
         if (o.drain) m.drain = (m.drain || 0) + o.drain;

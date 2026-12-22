@@ -587,15 +587,13 @@ test('counterattacks carry the Basic\'s effects (here: Bleed) at 60% damage, and
   assert.ok(T.some(t => /^A takes 500 Bleed damage \(×1\)/.test(t)), 'one Bleed = 50% of the 1,000 Damage stat');
 });
 
-test('opposites cancel when applied, and durations have no 5-turn cap', () => {
+test('opposites coexist (both icons stay) and durations have no 5-turn cap', () => {
   const run = (aText, bText) => { const a = { id: 'a', name: 'A', strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: aText } } };
     const b = { id: 'b', name: 'B', strength: 1e9, role: 'Brawler', traits: ['Hero'], kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, passive: { name: 'P', text: bText } } };
     const log = []; fight([a], [b], rng32(1), new Map(), { log, maxActions: 1 }); return log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')); };
   const T = run('Attack primary target for 1% damage.\nApply 1 Defense Down to primary target.', 'On Spawn, gain 3 Defense Up.');
-  assert.ok(T.some(t => /^B's Defense Up and Defense Down cancel out \(1\)/.test(t)), T.join(' | '));
-  assert.ok(T.findIndex(t => /^B gains Defense Down/.test(t)) > T.findIndex(t => /^B loses Defense Up/.test(t)), 'Defense Down only lands once Defense Up is gone');
-  const U = run('Attack primary target for 1% damage.', 'On Spawn, gain 4 Offense Up.\nOn Spawn, gain 4 Offense Up.');
-  assert.ok(U.some(t => /Offense Up/.test(t)), U.join(' | '));
+  const i = T.findIndex(t => /^B gains Defense Down/.test(t)), j = T.findIndex(t => /^B loses Defense Up/.test(t));
+  assert.ok(i >= 0 && (j < 0 || j > i), T.join(' | '));
 });
 
 test('Deathproof saves one lethal Bleed stack at a time', () => {
@@ -608,4 +606,17 @@ test('Deathproof saves one lethal Bleed stack at a time', () => {
   assert.ok(/survives on 1 health \(Deathproof\)/.test(one[i + 1]) && /^B is defeated/.test(one[i + 2]), one.slice(i, i + 3).join(' | '));
   const two = run(4), j = two.findIndex(t => /^B takes .* Bleed damage \(×\d+\)/.test(t));
   assert.ok(!two.slice(j, j + 4).some(t => /^B is defeated/.test(t)), two.slice(j, j + 4).join(' | '));
+});
+
+test('Revive Once: back at 30%, buffs and debuffs wiped but Charged kept; a "cannot be revived" kill skips it', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const run = (atk) => { const a = { id: 'a', name: 'A', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e9, 1e6, 300), kit: { basic: { name: 'B', text: atk } } };
+    const b = { id: 'b', name: 'B', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1000, 1, 100), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, passive: { name: 'P', text: 'On Spawn, gain Revive Once.\nOn Spawn, gain 2 Offense Up.\nOn Spawn, gain 3 Charged.' } } };
+    const log = []; fight([a], [b], rng32(1), new Map(), { log, maxActions: 1 }); return log; };
+  const L1 = run('Attack primary target for 300% damage.'), T = L1.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  assert.ok(T.some(t => /^B falls and comes back \(Revive Once\)/.test(t)), T.join(' | '));
+  const rv = T.find(t => /^B falls and comes back \(Revive Once\)/.test(t));
+  assert.ok(/at 30%, keeping Charged/.test(rv) && !/Offense Up/.test(rv), rv);
+  const T2 = run('Attack primary target for 300% damage.\nCharacters killed by this attack cannot be revived.').map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  assert.ok(T2.some(t => /^B is defeated/.test(t)) && !T2.some(t => /Revive Once\)/.test(t)), T2.join(' | '));
 });

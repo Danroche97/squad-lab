@@ -419,6 +419,8 @@ function clause(s, ctx) {
   let m; const T = ctx.traits;
   s = s.trim().replace(/^[>\-•]\s*/, '').replace(/\.$/, '').replace(/^(?:then|and),?\s+/i, '').trim();
   if (!s) return [];
+  // "Characters killed by this attack cannot be revived": Revive Once and revive passives don't save them
+  if (/killed by (?:this attack|this ability) cannot be revived/i.test(s)) return [{ op: 'flag', noRevive: true }];
   // "Gain 1 Charged, up to a maximum of 10": the stack limit goes on the apply
   if ((m = s.match(/^(.+?),?\s+up to a max(?:imum)? of (\d+)(?:\s+[A-Z][\w ]*)?$/i)) && /^(?:gain|apply)\b/i.test(m[1])) { const r = clause(m[1], ctx); if (r.length && r.every(o => o.op === 'apply')) return r.map(o => ({ ...o, max: +m[2] })); }
   // "This character gains/has +20% Block Chance" and a bare "+20% Block Chance" read like "Gain +20% Block Chance"
