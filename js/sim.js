@@ -325,6 +325,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         const primary = (et === 'enemyTurn' || et === 'enemySummon' || et === 'enemyAttacked' || et === 'enemyBelow' || et === 'enemyDeath' || et === 'enemyDodge' || et === 'enemyBuffed' || et === 'enemyDebuffed') && e.subject.alive ? e.subject : e.source && e.source.side !== u.side && e.source.alive ? e.source : e.victim ? foes[(rnd() * foes.length) | 0] : pickTarget(u, foes);
         const times = condOK(st.cond, u, primary, e);
         if (!times) continue;
+        if (st.ev.firstOnly) { const fo = u.firstOnly || (u.firstOnly = new Map()); const done = fo.get(st) || fo.set(st, new Set()).get(st); const who = e.subject || u; if (done.has(who)) continue; done.add(who); }
         depth++; reactions++;
         if (L) { lg('react', `${nm(u)} reacts`, u.side, { ev: st.ev, ab: stAb.get(st), cond: st.cond }); lv++; }
         try { for (let i = 0; i < times; i++) runOps(u, st.ops, primary, { crit: false, sure: false }, e); } finally { depth--; if (L) lv--; }

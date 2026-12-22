@@ -425,3 +425,11 @@ test('bullets under headers the reader cannot use alone are read with their head
   const jg = parseAbility('On Spawn, in RAIDS:\n> If this character has 4 or more UNCANNY AVENGER allies, reduce the Starting Ability Energy of each enemy\'s Special Ability by 10.', T, 'passive');
   assert.equal(jg.unread.length, 0); assert.equal(jg.skipped.length, 1);
 });
+
+test('"the first time" an ally drops below a threshold fires once per character, so fights still end', () => {
+  const p = parseAbility('The first time this character or a NEW MUTANT ally drops below 40% Health, heal that ally for 30% of this character\'s Max Health + apply 2 Deathproof and 2 Evade.', ['New Mutant'], 'passive');
+  assert.equal(p.steps[0].ev.firstOnly, true);
+  const mk = (id) => ({ id, name: id, strength: 1e5, role: 'Brawler', traits: ['New Mutant'], kit: { basic: { name: 'B', text: 'Attack primary target for 250% damage.' }, passive: { name: 'P', text: 'The first time this character or a NEW MUTANT ally drops below 40% Health, heal that ally for 30% of this character\'s Max Health + apply 2 Deathproof and 2 Evade.' } } });
+  let acts = 0; for (let s = 1; s <= 50; s++) acts += fight([mk('a1'), mk('a2'), mk('a3')], [mk('b1'), mk('b2'), mk('b3')], rng32(s), new Map()).actions;
+  assert.ok(acts / 50 < 150, `fights average ${acts / 50} actions`);
+});

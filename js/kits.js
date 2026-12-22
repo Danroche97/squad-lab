@@ -268,7 +268,14 @@ function trigger(s, traits = []) {
   const R = (type, rest, extra = {}) => ({ when: 'react', ev: { type, ...extra }, rest: (rest || '').replace(/^[,:]\s*/, '') });
   const tr = (x) => findTraits(x || '', traits);
   const names = (x) => x.split(/'s\s+or\s+|\s+or\s+|,\s*/).map(v => v.replace(/'s$/, '').trim()).filter(Boolean);
+  const first = /^the first time\b|\bfor the first time\b/i.test(s); // "the first time X drops below 40%": once per character, not on every drop
   s = s.replace(/^the first time (this character or )/i, 'When $1');
+  const out = triggerInner(s, traits, R, tr, names);
+  if (first && out?.ev && /below$|^allyBelow$|^enemyBelow$/i.test(out.ev.type)) out.ev.firstOnly = true;
+  return out;
+}
+function triggerInner(s, traits, R, tr, names) {
+  let m;
   if ((m = s.match(/^on death of any character\b[,:]?\s*(.*)$/i))) return R('anyDeath', m[1]);
   if ((m = s.match(/^on any character's turn\b[,:]?\s*(.*)$/i))) return R('anyTurn', m[1]);
   if ((m = s.match(/^on (?:successful )?dodge by an? (.+?) ally\b[,:]?\s*(.*)$/i)) && tr(m[1]).length) return R('allyDodge', m[2], { traits: tr(m[1]) });
@@ -1011,7 +1018,7 @@ function tidy(s) {
     .replace(/^((?:On Spawn[:,] )?Gain .+? for \d+ turns), if this character does not gain Taunt, instead, .*$/i, '$1')
     .replace(/, Slow, and this action gains \+[\d,]+% Extra Focus instead\.?$/i, ', and Slow, instead')
     .replace(/\bif this character has (\d+) or more summoned ([A-Z])/g, 'if this character has $1 or more $2')
-    .replace(/^If this character successfully gained Charged, /i, '')
+    .replace(/^(?:At the end of any character's Turn, if this character does not have Charged, )?If this character successfully gained Charged, /i, 'When this character gains Charged, ')
     .replace(/(\battack that enemy for \d+% \w+) \+ Steal \d+% Health\.?$/i, '$1')
     .replace(/random positive effect for \d+ turns from this list/i, 'random positive effect from this list')
     .replace(/^During ([A-Z][\w ]+?), /, 'If this character has $1, ')
@@ -1083,7 +1090,7 @@ export function parseAbility(text, traits = [], kind = 'basic') {
     if (/:$/.test(line)) {
       const h = tidy(line.slice(0, -1));
       if (MODES.test(h) || MODE_GATED.test(h + ':')) head = { skip: true };
-      else if (/\bchance to$|^while\b/i.test(h) || (!trigger(h, traits)?.ev && trigger(h + ', x', traits)?.ev)) head = { react: true, text: h }; // read each bullet together with this header
+      else if (/\bchance to$|^while\b|^at the end of any character's turn, if this character does not have charged$/i.test(h) || (!trigger(h, traits)?.ev && trigger(h + ', x', traits)?.ev)) head = { react: true, text: h }; // read each bullet together with this header
       else if (/randomly choose one of the following effects$/i.test(h)) head = { text: h, chance: 1 / 3 }; // usually three options, one picked each use
       else if (/^do the following to /i.test(h)) { head = { text: h, to: target(h.replace(/^do the following to /i, ''), 'primary', traits).to }; }
       else {

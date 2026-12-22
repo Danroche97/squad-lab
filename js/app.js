@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 65; // bump with sw.js VERSION
+const APP_VERSION = 66; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -609,6 +609,7 @@ function simEnsure() {
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
     else if (m.type === 'draft') {
       const d = DS(m.id), shown = m.id === activeDraft().id; d.snap = m.snap;
+      { const now = Date.now(); if (draftPace.id === m.id && draftPace.t && now > draftPace.t && m.snap.fights >= draftPace.f) { const r = (m.snap.fights - draftPace.f) / ((now - draftPace.t) / 1000); draftPace.rate = draftPace.rate ? draftPace.rate * 0.7 + r * 0.3 : r; } Object.assign(draftPace, { id: m.id, t: now, f: m.snap.fights }); }
       if (m.snap.done && !m.snap.drafting && m.snap.version && d.bracket?.version !== m.snap.version && !bracketPending) { bracketRun(true, m.snap.version, m.id); if (shown) refreshBracket(); }
       if (tab === 'sim' && shown) updateDraftLive();
     }
@@ -639,7 +640,7 @@ function draftStart() {
   simWorker.postMessage({ cmd: 'draftStart' }); draftRunning = true;
   clearInterval(draftSaveTimer); draftSaveTimer = setInterval(() => simWorker?.postMessage({ cmd: 'draftSave' }), 5000);
 }
-function draftPause() { draftRunning = false; clearInterval(draftSaveTimer); simWorker?.postMessage({ cmd: 'draftPause' }); }
+function draftPause() { draftRunning = false; draftPace.rate = 0; draftPace.t = 0; clearInterval(draftSaveTimer); simWorker?.postMessage({ cmd: 'draftPause' }); }
 function simReset() { // the evolution search only: drafts are kept
   simPause(); const wasDraft = draftRunning; draftPause(); simWorker?.terminate(); simWorker = null;
   simStore = { hash: simStore.hash, drafts: simStore.drafts }; labResult = null; simSaveNow(); if (wasDraft) draftStart();
@@ -781,9 +782,10 @@ ACTIONS.draftDelete = () => {
   if (workerDraft === a.id) workerDraft = null;
   state.activeDraft = 'all'; persist(); simSaveNow(); if (wasRunning) draftStart(); render();
 };
+const draftPace = { id: null, t: 0, f: 0, rate: 0 }; // fights per second, smoothed
 function draftCountText() {
   const d = DS().snap; if (!d) return DS().saved?.locked?.length ? `${DS().saved.locked.length} teams drafted (paused)` : 'Not started';
-  const p = draftRunning ? '' : ' (paused)';
+  const p = draftRunning ? (draftPace.id === activeDraft().id && draftPace.rate ? ` · ${Math.round(draftPace.rate).toLocaleString()}/s` : '') : ' (paused)';
   if (!d.done || d.drafting) return `Drafting team #${d.locked.length + 1} · ${d.remaining} characters left · ${d.fights.toLocaleString()} fights${p}`;
   const ch = d.checks || 0, cg = d.changes || 0; // older saves don't have these
   return `${d.locked.length} team${d.locked.length === 1 ? '' : 's'} · ${ch.toLocaleString()} challenge${ch === 1 ? '' : 's'}, ${cg} change${cg === 1 ? '' : 's'} · ${d.fights.toLocaleString()} fights${p}`;
