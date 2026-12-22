@@ -20,6 +20,8 @@
 // The battle log (real fights) remains the ground truth to check it against.
 import { parseKit, isPositive, isClearablePos, SPECIAL_FX } from './kits.js';
 // effects that last a number of turns (reapplying extends the duration; each of the owner's turns takes 1 off)
+// what a counterattack or assist carries over from the Basic: effects only (no attacks, summons, assists or extra abilities)
+const CA_OPS = new Set(['apply', 'clear', 'flip', 'flipFx', 'clearFx', 'tm', 'energy', 'heal', 'barrier', 'clearBarrier', 'steal', 'move', 'randFx']);
 const TIMED_FX = ['Offense Up', 'Defense Up', 'Speed Up', 'Offense Down', 'Defense Down', 'Slow', 'Taunt', 'Stealth', 'Ability Block', 'Heal Block', 'Disrupted', 'Vulnerable', 'Immunity', 'Silence', 'Exposed', 'Trauma'];
 
 const RAND_POS = ['Offense Up', 'Defense Up', 'Speed Up', 'Regeneration', 'Deflect', 'Evade', 'Counter', 'Immunity'];
@@ -47,14 +49,14 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 83;
+export const ENGINE_VERSION = 84;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
   assistChance: 0.5,   // chance = synergy × this, per teammate, per attack
   assistMult: 0.6,
   tmShare: 150,        // turn meter (of 1000) given to teammates × synergy on special/ult
-  counterMult: 0.6, crit: 0.25, critMult: 1.75, dodge: 0.12, blockAmt: 0.5, block: { Protector: 0.2, Brawler: 0.1 }, blockBase: 0.05, cloneHp: 0.5, cloneAtk: 0.5, spread: 0, spdJitter: 0.2, startTM: 0, defUp: 0.3, offUp: 0.25, // startTM 0: everyone starts on an empty Speed Bar; unsynced (estimated) speeds still vary ±10%
+  counterMult: 0.6, /* counters and assists: 60% of the Basic's damage */ crit: 0.25, critMult: 1.75, dodge: 0.12, blockAmt: 0.5, block: { Protector: 0.2, Brawler: 0.1 }, blockBase: 0.05, cloneHp: 0.5, cloneAtk: 0.5, spread: 0, spdJitter: 0.2, startTM: 0, defUp: 0.3, offUp: 0.25, // startTM 0: everyone starts on an empty Speed Bar; unsynced (estimated) speeds still vary ±10%
   maxActions: 400,
   resistMin: 0.05, resistMax: 0.95, // Focus vs Resistance: chance to land = Focus ÷ Resistance, kept between these (exact curve unpublished)
   summonHp: 0.3, summonAtk: 0.25, // summons: share of the summoner's health and damage
@@ -307,6 +309,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
     let mod = null, rep = 1, flipN = 0;
     if (u.caBonus) for (const c of u.caBonus) if (!c.cond || condOK(c.cond, u, t)) { if (c.dmgAdd) (mod || (mod = { critAdd: 0, dmgAdd: 0 })).dmgAdd += c.dmgAdd; flipN += c.flip || 0; if (c.repeat) rep = 2; }
     for (let i = 0; i < rep && t.alive; i++) hit(u, t, (b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1) * scale, b?.pp ? b.pp / SIM.kitPct * (b.hits || 1) * scale : b?.pierce, canCounter, false, mod);
+    // counters and assists also carry the Basic's own effects (Bleed, Defense Down, buff clears...), not its extra attacks
+    if (why && u.kit?.basic && t.alive) {
+      const ab = u.caAb || (u.caAb = { ...u.kit.basic, steps: u.kit.basic.steps.filter(x => x.when === 'use').map(x => ({ ...x, ops: x.ops.filter(o => CA_OPS.has(o.op)) })).filter(x => x.ops.length) });
+      if (ab.steps.length && depth < 3) { depth++; try { runSteps(u, ab, 'use', t); } finally { depth--; } }
+    }
     if (flipN && t.alive && !has(t, 'Safeguard')) { fxSrc = u; let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e) || !FLIP_FX[e]) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
     if (L) lv--;
     on.counterAssist && emit('counterAssist', { subject: u, source: t });
@@ -473,7 +480,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     const cap = max || (e === 'Bleed' ? 10 : e === 'Stun' ? 2 : SPECIAL_FX.has(e) && !TIMED_FX.includes(e) ? 99 : 5);
     t.fx.set(e, Math.max(had, Math.min(cap, had + k)));
     // Bleed and Regeneration scale with whoever applied them: keep a per-stack average over the stacks on the target
-    if (e === 'Bleed' || e === 'Regeneration') { const src = fxSrc || t, v = e === 'Bleed' ? src.atk : src.maxHp, key = e === 'Bleed' ? 'bleedBase' : 'regenBase', n = t.fx.get(e), add = n - had;
+    if (e === 'Bleed' || e === 'Regeneration') { const src = fxSrc || t, v = e === 'Bleed' ? src.atk / (SIM.kitPct / 100) : src.maxHp, /* atk is scaled ×3 for kit %; Bleed uses the real Damage stat */ key = e === 'Bleed' ? 'bleedBase' : 'regenBase', n = t.fx.get(e), add = n - had;
       t[key] = had && t[key] ? (t[key] * had + v * add) / n : v; }
     L && lg('fx', `${nm(t)} gains ${e}${k > 1 ? ' ×' + k : ''}`, t.side);
     if (!isPositive(e)) on.debuffed && emit('debuffed', { subject: t, effect: e });
@@ -633,7 +640,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         case 'assist': {
           const { allies } = sideOf(u);
           const cand = allies.filter(a => a !== u && (o.name ? a.name.toLowerCase().includes(o.name.toLowerCase()) : anyTr(a, o.traits)));
-          for (let i = 0; i < (o.n || 1) && cand.length && primary?.alive; i++) basic(cand.splice((rnd() * cand.length) | 0, 1)[0], primary, true, 'is called to assist against');
+          for (let i = 0; i < (o.n || 1) && cand.length && primary?.alive; i++) basic(cand.splice((rnd() * cand.length) | 0, 1)[0], primary, true, 'is called to assist against', SIM.counterMult);
         } break;
         case 'eachAlly': for (const a of alive(u.side)) if ((a === u || anyTr(a, o.traits)) && (!o.has || has(a, o.has)) && (!o.hpMin || a.hp / a.maxHp >= o.hpMin / 100)) runOps(u, o.ops, primary, st, { subject: a }); break;
         case 'field': fields[o.side === 'enemy' ? 1 - u.side : u.side] = [{ owner: u, ops: o.ops, sure: !!o.sure, name: o.name }]; L && lg('summon', `${nm(u)} sets a battlefield effect${o.name ? ': ' + o.name : ''} on the ${o.side === 'enemy' ? 'enemy' : 'own'} side`, u.side); break;
@@ -724,8 +731,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (L) lv--;
     if (ab === 'basic') on.allyBasic && emit('allyBasic', { subject: u });
     if (ab === 'ultimate') on.ultUsed && emit('ultUsed', { subject: u });
-    for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && has(a, 'Assist Now') && primary?.alive) { take(a, 'Assist Now'); basic(a, primary, true, 'assists (Assist Now) against'); }
-    for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && a.assistCh && primary?.alive && anyTr(u, a.assistCh.traits) && rnd() < a.assistCh.pct / 100) basic(a, primary, true, 'assists against');
+    for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && has(a, 'Assist Now') && primary?.alive) { take(a, 'Assist Now'); basic(a, primary, true, 'assists (Assist Now) against', SIM.counterMult); }
+    for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && a.assistCh && primary?.alive && anyTr(u, a.assistCh.traits) && rnd() < a.assistCh.pct / 100) basic(a, primary, true, 'assists against', SIM.counterMult);
     if (ab !== 'basic') u.en[ab] = 0; // using an ability spends all its energy
     tickDown(u, held);
   };
@@ -794,7 +801,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (fields[actor.side].length) { for (const f of fields[actor.side]) { L && lg('act', `Battlefield effect${f.name ? ' ' + f.name : ''} (${nm(f.owner)}) acts on ${nm(actor)}`, f.owner.side); fieldRun++; try { runOps(f.owner, f.ops, actor, { crit: false, sure: f.sure, field: true }, { subject: actor, source: f.owner }); } finally { fieldRun--; } } if (!actor.alive) continue; }
     // start of turn: bleed and regeneration tick, stun skips the turn
     const bl = actor.fx.get('Bleed') || 0;
-    if (bl) { const bd = (actor.bleedBase || actor.atk) * SIM.fxBleed * bl; actor.hp -= bd; take(actor, 'Bleed'); L && lg('hit', `${nm(actor)} takes ${big(bd)} Bleed damage (×${bl}) → ${pc(actor)}${actor.hp <= 0 ? ', defeated' : ''}`, actor.side); on.bleedHit && emit('bleedHit', { subject: actor }); if (actor.hp <= 0) { actor.hp = 0; actor.alive = false; ver++; continue; } }
+    if (bl) { const bd = (actor.bleedBase || actor.atk / (SIM.kitPct / 100)) * SIM.fxBleed * bl; actor.hp -= bd; take(actor, 'Bleed'); L && lg('hit', `${nm(actor)} takes ${big(bd)} Bleed damage (×${bl}) → ${pc(actor)}${actor.hp <= 0 ? ', defeated' : ''}`, actor.side); on.bleedHit && emit('bleedHit', { subject: actor }); if (actor.hp <= 0) { actor.hp = 0; actor.alive = false; ver++; continue; } }
     if (has(actor, 'Regeneration') && !has(actor, 'Heal Block')) { actor.hp = Math.min(actor.maxHp, actor.hp + (actor.regenBase || actor.maxHp) * SIM.fxRegen * actor.fx.get('Regeneration')); take(actor, 'Regeneration'); L && lg('fx', `${nm(actor)} regenerates → ${pc(actor)}`, actor.side); }
     // Stun skips the turn, but it still counts as a turn: 1 turn of Stun is used up, and every other timed effect ticks down by 1
     if (has(actor, 'Stun')) { take(actor, 'Stun'); L && lg('miss', `${nm(actor)} is Stunned and loses the turn`, actor.side); if (!has(actor, 'Stun')) lost(actor, 'Stun', null); tickDown(actor); on.turnEnd && emit('turnEnd', { subject: actor }); continue; }

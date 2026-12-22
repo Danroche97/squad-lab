@@ -571,3 +571,18 @@ test('"has no Charged" means lacks it, also combined with an ally condition', ()
   assert.deepEqual(c('If this character has 1 or more HYDRA MINION allies, and no Charged, gain 8 Charged.'), { k: 'all', conds: [{ k: 'ally', traits: ['Hydra', 'Minion'], min: 1 }, { k: 'selfLacks', effects: ['Charged'] }] });
   assert.deepEqual(c('If this character has Charged, gain Speed Up.'), { k: 'selfHas', effect: 'Charged' });
 });
+
+test('counterattacks carry the Basic\'s effects (here: Bleed) at 60% damage, and hit only the attacker', () => {
+  const st = (spd) => ({ health: 1e8, damage: 1000, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const a = { id: 'a', name: 'A', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(300), kit: { basic: { name: 'B', text: 'Attack primary target for 100% damage.' } } };
+  const c = { id: 'c', name: 'C', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(100), kit: { basic: { name: 'Slash', text: 'Attack all enemies for 100% damage.\nApply 1 Bleed to the primary target.' }, passive: { name: 'P', text: 'On Spawn, gain 1 Counter.' } } };
+  const a2 = { ...a, id: 'a2', name: 'D' };
+  const log = []; fight([a, a2], [c], rng32(1), new Map(), { log, maxActions: 1 });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  const i = T.findIndex(t => /^C counterattacks/.test(t)); assert.ok(i >= 0, T.join(' | '));
+  const after = T.slice(i, T.findIndex((t, j) => j > i && /^[A-Z]$/.test(t)));
+  assert.ok(after.some(t => /^C hits A for 600\b/.test(t)), after.join(' | '));
+  assert.ok(!after.some(t => /^C hits D\b/.test(t)), 'single target: ' + after.join(' | '));
+  assert.ok(after.some(t => /^A gains Bleed/.test(t)), after.join(' | '));
+  assert.ok(T.some(t => /^A takes 500 Bleed damage \(×1\)/.test(t)), 'one Bleed = 50% of the 1,000 Damage stat');
+});
