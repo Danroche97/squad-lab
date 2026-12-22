@@ -51,7 +51,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 86;
+export const ENGINE_VERSION = 87;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -64,7 +64,7 @@ export const SIM = {
   reviveHp: 0.3, /* Revive Once / revive chance with no % stated: 30% health */
   summonHp: 0.3, summonAtk: 0.25, // summons: share of the summoner's health and damage
   // effects (MSF-like values) used by real kits
-  fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.5, fxBleed: 0.5, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.25, // Speed Up/Slow ±50%; Bleed = 50% of the applier's Damage per stack (ignores armor; exact % unconfirmed); Regeneration = 10% of the applier's Max Health per stack fxDeflect: 0.5, fxVuln: 0.25,
+  fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.5, fxBleed: 0.5, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.1, // Speed Up/Slow ±50%; Bleed = 50% of the applier's Damage per stack (ignores armor; exact % unconfirmed); Regeneration = 10% of the applier's Max Health per stack; Vulnerable +10% damage taken
   kitPct: 300,         // a 300% attack hits as hard as a generic basic
   minDmg: 1,           // armor is subtracted per hit; a hit it swallows still does this much (flat damage)
   formReal: 0,         // no "form" roll for synced characters: MSF damage has no variance (spread 0 too)
@@ -487,7 +487,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     // opposites (Offense Up and Offense Down...) both stay on; their +50% / -50% add up to neutral where they're used
     const had = t.fx.get(e) || 0;
     // no general cap (MSF has none): Stun is the one hard limit (2 turns); otherwise only a kit's "up to a maximum of N"; 99 just keeps numbers sane
-    const cap = max || (e === 'Stun' ? 2 : e === 'Revive Once' ? 1 : 99); /* Revive Once doesn't stack */
+    const cap = max || (e === 'Stun' ? 2 : e === 'Revive Once' ? 1 : e === 'Vulnerable' ? 3 : 99); /* Revive Once doesn't stack; Vulnerable: 3 stacks, +10% damage taken however many */
     t.fx.set(e, Math.max(had, Math.min(cap, had + k)));
     // Bleed and Regeneration scale with whoever applied them: keep a per-stack average over the stacks on the target
     if (e === 'Bleed' || e === 'Regeneration') { const src = fxSrc || t, v = e === 'Bleed' ? src.atk / (SIM.kitPct / 100) : src.maxHp, /* atk is scaled ×3 for kit %; Bleed uses the real Damage stat */ key = e === 'Bleed' ? 'bleedBase' : 'regenBase', n = t.fx.get(e), add = n - had;
