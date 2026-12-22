@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 70; // bump with sw.js VERSION
+const APP_VERSION = 71; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -681,7 +681,6 @@ function viewSim() {
   const lineups = snap?.lineups || [];
   const top = lineups.slice(0, 15);
   const labOpts = labOptions();
-  const la = state.labA ?? 0, lb = state.labB ?? Math.min(1, labOpts.length - 1);
   return `  <div class="card"><h2>Draft: your best team, then the next best without them</h2>
     ${draftPicker()}
     <details class="move"><summary class="small muted">How the draft works</summary><p class="small muted" style="margin-top:6px">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more against that tier's other possible teams. Power shown is the in-game power of the five added up. Once every team is placed it keeps running: each team is challenged in turn with fresh luck, and only replaced if a better one wins twice. A replacement re-drafts the teams below it, since their pool changed. "Held N challenges" is how often a team has survived.</p></details>
@@ -694,9 +693,8 @@ function viewSim() {
   <div class="card" id="bracket-card">${bracketCard()}</div>
 
   <div class="card"><h2>Matchup lab</h2>
-    <p class="small muted">Pit any two lineups against each other 1,000 times, and find how much power one would need to break even with the other.</p>
-    <label class="f">Team A</label><select data-act="labPick" data-side="A">${labOpts.map((o, i) => `<option value="${i}" ${i === la ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
-    <label class="f">Team B</label><select data-act="labPick" data-side="B">${labOpts.map((o, i) => `<option value="${i}" ${i === lb ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
+    <p class="small muted">Pick any characters for each side (tap a slot), or fill a side from a saved team, then pit them against each other 1,000 times and see how much power one would need to break even with the other.</p>
+    ${['A', 'B'].map(sd => labSide(sd, labOpts)).join('')}
     <div class="btns"><button class="btn primary grow" data-act="labRun">Run 1,000 fights</button><button class="btn grow" data-act="labWatch">Watch one fight</button></div>
     ${labResult ? labText(labResult) : ''}</div>
 
@@ -945,12 +943,46 @@ ACTIONS.simLineup = (el) => {
     <h3>Members</h3>${lineupChips(L.names)}
     ${li < 0 || li >= 15 ? '' : `<div class="btns"><button class="btn grow" data-act="labSet" data-side="A" data-i="${el.dataset.i}">Use as lab team A</button><button class="btn grow" data-act="labSet" data-side="B" data-i="${el.dataset.i}">Use as team B</button></div>`}`);
 };
-ACTIONS.labSet = (el) => { state['lab' + el.dataset.side] = +el.dataset.i; _persist(); closeSheet(); render(); };
-ACTIONS.labPick = (el) => { state['lab' + el.dataset.side] = +el.value; _persist(); };
+/* ---- matchup lab teams: five slots per side, each picked by hand; presets fill all five ---- */
+function labTeam(sd) {
+  if (!state.labTeams) state.labTeams = {};
+  if (!Array.isArray(state.labTeams[sd])) { const o = labOptions(), i = sd === 'A' ? (state.labA ?? 0) : (state.labB ?? Math.min(1, o.length - 1)); state.labTeams[sd] = [...(o[i]?.ids || [])].slice(0, 5); }
+  const ids = state.labTeams[sd].slice(0, 5); while (ids.length < 5) ids.push(null);
+  return ids.map(id => id && state.chars.some(c => c.id === id) ? id : null);
+}
+const labIds = (sd) => labTeam(sd).filter(Boolean);
+function labSide(sd, opts) {
+  const ids = labTeam(sd), on = ids.filter(Boolean);
+  return `<div style="margin-top:12px"><div class="row between"><b>Team ${sd}</b><span class="small muted">${on.length ? `${esc(teamName(on))} · ${fmt(gamePower(on))}` : 'empty'}</span></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${ids.map((id, k) => { const c = id && state.chars.find(x => x.id === id);
+      return c ? `<span class="chip" data-act="labSlot" data-side="${sd}" data-k="${k}" style="display:inline-flex;align-items:center;gap:4px">${avatar(c, 'sm')}${esc(c.name)}</span>`
+        : `<span class="chip" data-act="labSlot" data-side="${sd}" data-k="${k}" style="border-style:dashed;opacity:.7">+ pick</span>`; }).join('')}</div>
+    <select data-act="labPick" data-side="${sd}" style="margin-top:6px"><option value="">Fill from a saved team…</option>${opts.map((o, i) => `<option value="${i}">${esc(o.label)}</option>`).join('')}</select></div>`;
+}
+let labPickQ = '';
+function labSlotSheet(sd, k) {
+  const ids = labTeam(sd), cur = ids[k], q = labPickQ.trim().toLowerCase();
+  const list = owned().filter(c => !q || c.name.toLowerCase().includes(q) || (c.traits || []).some(t => t.toLowerCase().includes(q)))
+    .sort((a, b) => (b.power || 0) - (a.power || 0)).slice(0, 80);
+  sheet(`<h2>Team ${sd}, slot ${k + 1}</h2>
+    <input data-act="labFind" data-on="input" data-side="${sd}" data-k="${k}" value="${esc(labPickQ)}" placeholder="Find a character or trait">
+    ${cur ? `<div class="btns"><button class="btn" data-act="labClear" data-side="${sd}" data-k="${k}">Empty this slot</button></div>` : ''}
+    <div class="list" style="margin-top:8px;max-height:55vh;overflow:auto">${list.map(c => { const where = ids.indexOf(c.id);
+      return `<div class="item" data-act="labChoose" data-side="${sd}" data-k="${k}" data-id="${esc(c.id)}" style="cursor:pointer;align-items:center">${avatar(c, 'sm')}<div class="grow"><b>${esc(c.name)}</b><div class="small muted">${fmt(c.power || 0)}${where >= 0 ? ` · ${where === k ? 'in this slot' : 'already on this team (swaps)'}` : ''}</div></div></div>`; }).join('') || '<p class="small muted">No characters match.</p>'}</div>`);
+  const f = document.querySelector('#sheet input[data-act=labFind]'); if (f && labPickQ) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+}
+const labSave = (sd, ids) => { state.labTeams[sd] = ids; labResult = null; _persist(); };
+ACTIONS.labSlot = (el) => { labPickQ = ''; labSlotSheet(el.dataset.side, +el.dataset.k); };
+ACTIONS.labFind = (el) => { labPickQ = el.value; labSlotSheet(el.dataset.side, +el.dataset.k); };
+ACTIONS.labChoose = (el) => { const sd = el.dataset.side, k = +el.dataset.k, ids = labTeam(sd), j = ids.indexOf(el.dataset.id);
+  if (j >= 0 && j !== k) ids[j] = ids[k]; // already on the team: swap places
+  ids[k] = el.dataset.id; labSave(sd, ids); closeSheet(); render(); };
+ACTIONS.labClear = (el) => { const sd = el.dataset.side, ids = labTeam(sd); ids[+el.dataset.k] = null; labSave(sd, ids); closeSheet(); render(); };
+ACTIONS.labSet = (el) => { const o = labOptions()[+el.dataset.i]; if (o) { labTeam(el.dataset.side); labSave(el.dataset.side, [...o.ids].slice(0, 5)); } closeSheet(); render(); };
+ACTIONS.labPick = (el) => { if (el.value === '') return; const o = labOptions()[+el.value]; if (o) { labTeam(el.dataset.side); labSave(el.dataset.side, [...o.ids].slice(0, 5)); } render(); };
 ACTIONS.labRun = () => {
-  const opts = labOptions();
-  const A = opts[state.labA ?? 0], B = opts[state.labB ?? 1];
-  if (!A || !B) return toast('Pick two lineups');
+  const A = { ids: labIds('A') }, B = { ids: labIds('B') };
+  if (!A.ids.length || !B.ids.length) return toast('Pick at least one character for each team');
   const inp = simInput(); const byId = new Map(inp.chars.map(c => [c.id, c]));
   simEnsure();
   toast('Running…');
@@ -959,9 +991,9 @@ ACTIONS.labRun = () => {
 // one fight, play by play, to compare the sim's version of the moves with the game
 let replay = null;
 ACTIONS.labWatch = () => {
-  const opts = labOptions();
-  const A = opts[state.labA ?? 0], B = opts[state.labB ?? 1];
-  if (!A || !B) return toast('Pick two lineups');
+  const A = { ids: labIds('A') }, B = { ids: labIds('B') };
+  if (!A.ids.length || !B.ids.length) return toast('Pick at least one character for each team');
+  A.label = teamName(A.ids); B.label = teamName(B.ids);
   const inp = simInput(); const byId = new Map(inp.chars.map(c => [c.id, c]));
   const a = A.ids.map(id => byId.get(id)).filter(Boolean), b = B.ids.map(id => byId.get(id)).filter(Boolean);
   setKnownTraits([...a, ...b].flatMap(c => c.traits || []).concat(inp.teams.map(t => t.name)));
