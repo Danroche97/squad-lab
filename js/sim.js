@@ -1058,17 +1058,20 @@ export class Tournament {
  * look, the best dozen get more fights, the best few a full evaluation.
  */
 export class Draft {
-  constructor({ chars, teams, field = [], starts = [], seed = 12345, saved = null, stages = [[1, 12], [4, 4], [16, 1]], margin = 0.01, maxSteps = 15 }) {
+  constructor({ chars, teams, field = [], starts = [], seed = 12345, saved = null, stages = [[1, 12], [4, 4], [16, 1]], margin = 0.01, maxSteps = 15, confirmSets = 3, confirmMargin = 0.05 }) {
     this.chars = chars.filter(c => c.strength > 0);
     setKnownTraits([...chars.flatMap(c => c.traits || []), ...teams.map(t => t.name)]);
     fitStats(this.chars);
     this.byId = new Map(this.chars.map(c => [c.id, c]));
     this.syn = synergyTable(teams);
     this.groups = teams.map(t => ({ name: t.name, ids: [...new Set([...t.coreIds, ...t.altIds])].filter(id => this.byId.has(id)) })).filter(g => g.ids.length >= 3);
-    this.seed = seed; this.stages = stages; this.margin = margin; this.maxSteps = maxSteps;
+    this.seed = seed; this.stages = stages; this.margin = margin; this.maxSteps = maxSteps; this.confirmSets = confirmSets; this.confirmMargin = confirmMargin;
     this.locked = []; this.fights = 0; this.cache = new Map(); this.done = false;
     if (saved?.locked) for (const L of saved.locked) if (L.ids.every(id => this.byId.has(id))) this.locked.push(L);
     if (saved?.fights) this.fights = saved.fights;
+    // continuous mode: after the first full draft, every slot is challenged in turn with fresh luck
+    this.baseSeed = seed; this.challenges = saved?.challenges || 0; this.nextSlot = saved?.nextSlot || 0; this.passes = saved?.passes || 0;
+    this.version = saved?.version || 0; this.changes = saved?.changes || 0; this.drafting = false;
     this.remaining = new Set(this.chars.map(c => c.id)); for (const L of this.locked) L.ids.forEach(id => this.remaining.delete(id));
     // two fields: the top teams of the whole roster (fixed, so tiers compare), and per slot the best teams that can
     // still be built from who's left ("peers"): each slot is searched and scored against its own tier
@@ -1191,12 +1194,12 @@ export class Draft {
     return out;
   }
 
-  *climb(start) {
+  *climb(start, slot = null) {
     let cur = start; const full = this.stages[this.stages.length - 1][0];
     yield* this.evalTo(cur, full);
     const seen = new Set([cur.key]);
     for (let step = 0; step < this.maxSteps; step++) {
-      this.status = { phase: 'climbing', step, cur: this.view(cur) };
+      this.status = { phase: slot == null ? 'climbing' : 'checking', slot, step, cur: this.view(cur) };
       const mv = this.uniq(this.moves(cur), seen);
       if (!mv.length) break;
       const [top] = yield* this.race(mv);
@@ -1206,7 +1209,55 @@ export class Draft {
     return cur;
   }
 
+  allIds() { return this.chars.map(c => c.id); }
+  poolAfter(k) { const used = new Set(this.locked.slice(0, k).flatMap(L => L.ids)); return new Set(this.allIds().filter(id => !used.has(id))); }
+
   *run() {
+    yield* this.draftFrom(this.locked.length);
+    this.done = true; if (!this.version) this.version = 1;
+    if (!this.locked.length) return;
+    // defend: challenge each slot in turn, forever; a replaced team re-drafts everything below it
+    for (;;) {
+      const k = this.nextSlot % this.locked.length;
+      const changed = yield* this.challenge(k);
+      if (changed) { this.changes++; yield* this.draftFrom(k + 1); this.version++; }
+      this.nextSlot = k + 1;
+      if (this.nextSlot >= this.locked.length) { this.nextSlot = 0; this.passes++; }
+    }
+  }
+
+  newSeed() { this.seed = (this.baseSeed + ++this.challenges * 1000003) >>> 0; this.cache.clear(); }
+
+  *challenge(k) {
+    this.remaining = this.poolAfter(k);
+    this.newSeed(); this.field = this.makePeerField();
+    const old = this.locked[k], inc = this.mk(old.ids), full = this.stages[this.stages.length - 1][0];
+    this.status = { phase: 'checking', slot: k, step: 0, cur: this.view({ ...inc, score: old.score, win: old.win }) };
+    // the incumbent climbs again on new luck, and so does the best fresh starting point
+    let best = yield* this.climb(inc, k);
+    const st = this.starts().filter(x => x.key !== inc.key);
+    if (st.length) { const [alt] = yield* this.race(st, [[1, 6], [4, 1]]); if (alt) { const r = yield* this.climb(alt, k); if (r.score > best.score) best = r; } }
+    yield* this.evalTo(inc, full);
+    const held = () => { old.defended = (old.defended || 0) + 1; this.status = { phase: 'checked', slot: k, step: 0, cur: null }; return false; };
+    if (best.key === inc.key || best.score <= inc.score + this.margin) return held();
+    // confirm on several new rounds of luck: near-equal teams shouldn't swap back and forth
+    const b2 = this.mk(best.ids), i2 = this.mk(inc.ids); let sb = 0, si = 0, wb = 0;
+    for (let c = 0; c < this.confirmSets; c++) {
+      this.newSeed(); this.status = { phase: 'confirming', slot: k, step: c, cur: this.view(b2) };
+      yield* this.evalTo(b2, full); yield* this.evalTo(i2, full); sb += b2.score; si += i2.score; wb += b2.win;
+    }
+    if ((sb - si) / this.confirmSets <= this.confirmMargin) return held();
+    b2.score = sb / this.confirmSets; b2.win = wb / this.confirmSets;
+    const topWin = yield* this.evalVs(b2.ids, this.topField, 6);
+    this.locked[k] = { ids: b2.ids, score: b2.score, win: b2.win, topWin, peers: this.field.length, defended: 0, since: this.passes, replaced: (old.replaced || 0) + 1, prev: old.ids };
+    this.locked.length = k + 1;
+    return true;
+  }
+
+  *draftFrom(k) {
+    this.locked.length = Math.min(this.locked.length, k);
+    this.remaining = this.poolAfter(this.locked.length);
+    this.drafting = true;
     while (this.remaining.size >= 5) {
       this.field = this.makePeerField(); this.cache.clear();
       this.status = { phase: 'starts', step: 0, cur: null };
@@ -1216,28 +1267,29 @@ export class Draft {
       for (const s of best2) { const r = yield* this.climb(s); if (!best || r.score > best.score) best = r; }
       if (!best) break;
       const topWin = yield* this.evalVs(best.ids, this.topField, 6);
-      this.locked.push({ ids: best.ids, score: best.score, win: best.win, topWin, peers: this.field.length });
+      this.locked.push({ ids: best.ids, score: best.score, win: best.win, topWin, peers: this.field.length, defended: 0, since: this.passes });
       best.ids.forEach(id => this.remaining.delete(id));
       // cached results only matter within a slot: drop them to keep memory small
       this.cache.clear();
     }
-    this.done = true; this.status = { phase: 'done', step: 0, cur: null };
+    this.drafting = false;
   }
 
   step(n = 100) {
     const target = this.fights + n;
-    while (!this.done && this.fights < target) { if (this.gen.next().done) break; }
+    while (this.fights < target) { if (this.gen.next().done) { this.ended = true; break; } }
   }
 
-  view(L) { return { ids: L.ids, names: L.ids.map(id => this.byId.get(id)?.name || id), score: L.score, win: L.win, topWin: L.topWin, power: L.ids.reduce((s, id) => s + this.byId.get(id).strength, 0) }; }
+  view(L) { return { defended: L.defended || 0, since: L.since || 0, replaced: L.replaced || 0, ids: L.ids, names: L.ids.map(id => this.byId.get(id)?.name || id), score: L.score, win: L.win, topWin: L.topWin, power: L.ids.reduce((s, id) => s + this.byId.get(id).strength, 0) }; }
 
   snapshot() {
     const names = (f) => f.map(ids => ids.map(id => this.byId.get(id)?.name || id));
     return { fights: this.fights, done: this.done, remaining: this.remaining.size, fieldSize: this.field.length, field: names(this.field), topField: names(this.topField),
-      phase: this.status.phase, step: this.status.step, cur: this.status.cur,
+      phase: this.status.phase, step: this.status.step, cur: this.status.cur, slot: this.status.slot ?? null, drafting: this.drafting,
+      version: this.version, passes: this.passes, changes: this.changes, checks: this.challenges,
       locked: this.locked.map(L => this.view(L)) };
   }
-  save() { return { locked: this.locked, fights: this.fights, field: this.topField, v: 2 }; }
+  save() { return { locked: this.locked, fights: this.fights, field: this.topField, v: 3, challenges: this.challenges, nextSlot: this.nextSlot, passes: this.passes, version: this.version, changes: this.changes }; }
 }
 
 /**

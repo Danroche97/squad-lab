@@ -17,7 +17,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 54; // bump with sw.js VERSION
+const APP_VERSION = 55; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -372,7 +372,8 @@ ACTIONS.sync = async () => {
     const { roster, nameLookup, kitNote } = await fetchRoster(state.api);
     const r = importRosterJSON(state, roster, nameLookup);
     state.lastSync = { at: Date.now(), n: r.n, kitNote: kitNote || '' };
-    persist(); simRosterChanged(); render(); toast(`Synced ${r.n} characters${kitNote ? ' · ' + kitNote : ''}`);
+    const hadDraft = !!simStore.draftSaved?.locked?.length, reset = simRosterChanged(); persist(); render();
+    toast(`Synced ${r.n} characters${kitNote ? ' · ' + kitNote : ''}${reset ? ' · changes found: the draft starts over' : hadDraft ? ' · no changes: draft kept' : ''}`);
   } catch (e) { toast('Sync failed: ' + e.message); }
 };
 
@@ -536,7 +537,8 @@ function simInput() {
   const chars = owned().map(c => ({ id: c.id, name: c.name, strength: strength(c, state.weights), role: c.role || 'Brawler',
     traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null, stats: c.stats || null }));
   const teams = allTeams(state).map(t => ({ id: t.id, name: t.name, coreIds: t.coreIds, altIds: t.altIds, synergy: t.synergy ?? 0.3 }));
-  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength / 1000), c.stats ? Math.round(c.stats.damage / 100) : 0, c.role, c.kit ? Object.values(c.kit).map(a => a.text.length).join('.') : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
+  // fingerprint of everything a fight depends on: any change (a sync with new stats, power, moves, traits or teams) restarts the sims
+  const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength), c.stats || 0, c.role, c.traits, c.kit ? Object.values(c.kit).map(a => [a.text, a.start, a.cost]) : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
   let h = 0; for (let i = 0; i < hash.length; i++) h = (h * 31 + hash.charCodeAt(i)) | 0;
   return { chars, teams, hash: h };
 }
@@ -545,7 +547,7 @@ function simEnsure() {
   if (simWorker) return;
   const inp = simInput();
   const stale = simStore.hash !== undefined && simStore.hash !== inp.hash;
-  if (stale) { simStore = {}; toast('Roster or teams changed: simulation restarted'); }
+  if (stale) { simStore = {}; toast('Roster changed: the draft starts over with the new data'); }
   simStore.hash = inp.hash;
   simWorker = new Worker(new URL('./sim-worker.js', import.meta.url), { type: 'module' }); draftInited = false; draftRunning = false;
   simWorker.onmessage = (e) => {
@@ -553,9 +555,9 @@ function simEnsure() {
     if (m.type === 'progress') { simStore.snap = m.snap; simRate = m.rate; if (tab === 'sim') updateSimLive(); }
     else if (m.type === 'saved') { simStore.saved = m.data; simSaveNow(); }
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
-    else if (m.type === 'draft') { simStore.draftSnap = m.snap; if (m.snap.done && draftRunning) { draftRunning = false; clearInterval(draftSaveTimer); delete simStore.bracket; bracketRun(true); if (tab === 'sim') render(); } else if (tab === 'sim') updateDraftLive(); }
+    else if (m.type === 'draft') { simStore.draftSnap = m.snap; if (m.snap.done && !m.snap.drafting && m.snap.version && simStore.bracket?.version !== m.snap.version && !bracketPending) { bracketRun(true, m.snap.version); const c = $('#bracket-card'); if (c && tab === 'sim') { c.innerHTML = bracketCard(); bind(c); } } if (tab === 'sim') updateDraftLive(); }
     else if (m.type === 'draftSaved') { simStore.draftSaved = m.data; simSaveNow(); }
-    else if (m.type === 'bracket') { bracketPending = false; simStore.bracket = m.data; simSaveNow(); const c = $('#bracket-card'); if (c && tab === 'sim') { c.innerHTML = bracketCard(); bind(c); } }
+    else if (m.type === 'bracket') { bracketPending = false; simStore.bracket = { ...m.data, version: bracketVersion }; simSaveNow(); const c = $('#bracket-card'); if (c && tab === 'sim') { c.innerHTML = bracketCard(); bind(c); } }
   };
   simWorker.postMessage({ cmd: 'speed', speed: state.simSpeed || 'normal' });
   simWorker.postMessage({ cmd: 'init', chars: inp.chars, teams: inp.teams, saved: simStore.saved, seed: Date.now() % 1e9, setSize: state.lineupSize || 8 });
@@ -581,10 +583,16 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) simWo
 // If roster/teams change while the sim exists, restart it on the new data.
 const _persist = persist;
 function simRosterChanged() {
-  if (!simWorker) return;
-  const was = simRunning; simWorker.terminate(); simWorker = null;
-  if (simInput().hash !== simStore.hash) { simStore = {}; labResult = null; }
-  if (was) simStart();
+  // nothing a fight depends on changed (e.g. a sync with identical data): keep the current draft and sims running
+  if (simStore.hash === undefined || simInput().hash === simStore.hash) return false;
+  const wasDraft = draftRunning || state.draftAuto, wasSim = simRunning;
+  clearInterval(simSaveTimer); clearInterval(draftSaveTimer);
+  simWorker?.terminate(); simWorker = null; simRunning = false; draftRunning = false; bracketPending = false;
+  const had = !!(simStore.draftSaved?.locked?.length || simStore.snap);
+  simStore = {}; labResult = null; simSaveNow();
+  if (had) toast('Roster changed: the draft starts over with the new data');
+  if (wasDraft && owned().length) draftStart(); else if (wasSim) simStart();
+  return had;
 }
 
 function simTeamMult(teamId) {
@@ -603,10 +611,11 @@ function viewSim() {
   const labOpts = labOptions();
   const la = state.labA ?? 0, lb = state.labB ?? Math.min(1, labOpts.length - 1);
   return `  <div class="card"><h2>Draft: your best team, then the next best without them</h2>
-    <p class="small muted">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more against that tier's other possible teams. Power shown is the in-game power of the five added up.</p>
+    <p class="small muted">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more against that tier's other possible teams. Power shown is the in-game power of the five added up. Once every team is placed it keeps running: each team is challenged in turn with fresh luck, and only replaced if a better one wins twice. A replacement re-drafts the teams below it, since their pool changed. "Held N challenges" is how often a team has survived.</p>
     <div class="chips">${['eco', 'normal', 'max'].map(sp => `<span class="chip ${sp === speed ? 'on' : ''}" data-act="simSpeed" data-s="${sp}">${sp}</span>`).join('')}</div>
     <div class="row between"><div class="small muted" id="draft-count">${draftCountText()}</div>
-      ${draftRunning ? '<button class="btn" data-act="draftPause">Pause</button>' : simStore.draftSnap?.done ? '<button class="btn" data-act="draftRedo">Run again</button>' : `<button class="btn primary" data-act="draftStart">${simStore.draftSaved?.locked?.length ? 'Resume' : 'Start draft'}</button>`}</div>
+      <div class="row" style="gap:6px">${draftRunning ? '<button class="btn" data-act="draftPause">Pause</button>' : `<button class="btn primary" data-act="draftStart">${simStore.draftSaved?.locked?.length ? 'Resume' : 'Start draft'}</button>`}
+      ${simStore.draftSaved?.locked?.length || simStore.draftSnap?.locked?.length ? '<button class="btn" data-act="draftRedo">Reset</button>' : ''}</div></div>
     <div id="draft-box">${draftBody()}</div></div>
 
   <div class="card" id="bracket-card">${bracketCard()}</div>
@@ -649,14 +658,17 @@ function viewSim() {
     <table class="w" id="sim-teams">${simTeamsRows(snap)}</table></div></details>`;
 }
 function draftCountText() {
-  const d = simStore.draftSnap; if (!d) return simStore.draftSaved?.locked?.length ? `${simStore.draftSaved.locked.length} teams drafted so far (paused)` : 'Not started';
-  return d.done ? `Done: ${d.locked.length} teams · ${d.fights.toLocaleString()} fights` : `Drafting team #${d.locked.length + 1} · ${d.remaining} characters left · ${d.fights.toLocaleString()} fights${draftRunning ? '' : ' (paused)'}`;
+  const d = simStore.draftSnap; if (!d) return simStore.draftSaved?.locked?.length ? `${simStore.draftSaved.locked.length} teams drafted (paused)` : 'Not started';
+  const p = draftRunning ? '' : ' (paused)';
+  if (!d.done || d.drafting) return `Drafting team #${d.locked.length + 1} · ${d.remaining} characters left · ${d.fights.toLocaleString()} fights${p}`;
+  return `${d.locked.length} teams · ${d.checks.toLocaleString()} challenge${d.checks === 1 ? "" : "s"}, ${d.changes} change${d.changes === 1 ? '' : 's'} · ${d.fights.toLocaleString()} fights${p}`;
 }
 // advertised (in-game) power of a lineup, added up
 const gamePower = (ids) => ids.reduce((s, id) => { const c = state.chars.find(x => x.id === id); return s + (c?.power || (c ? strength(c, state.weights) : 0)); }, 0);
 function draftTeamRow(L, i) {
   const chars = L.ids.map(id => state.chars.find(c => c.id === id) || { id, name: id });
-  return `<div class="item" style="align-items:flex-start"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><b>Team ${i + 1}</b><span class="score">${fmt(gamePower(L.ids))}</span></div>
+  const held = L.defended ? `<span class="small muted"> · held ${L.defended} challenge${L.defended === 1 ? '' : 's'}</span>` : L.replaced ? '<span class="tag">new</span>' : '';
+  return `<div class="item" style="align-items:flex-start"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><span><b>Team ${i + 1}</b>${held}</span><span class="score">${fmt(gamePower(L.ids))}</span></div>
     <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${chars.map(c => `<span class="chip" data-act="char" data-id="${esc(c.id)}" style="display:inline-flex;align-items:center;gap:4px">${avatar(c, 'sm')}${esc(c.name)}</span>`).join('')}</div></div></div>`;
 }
 function draftBody() { return `<div id="draft-cur">${draftCur()}</div><div id="draft-list">${draftList()}</div>`; }
@@ -664,12 +676,14 @@ function draftList() { const locked = simStore.draftSnap?.locked || []; return l
 function draftCur() {
   const d = simStore.draftSnap;
   const locked = d?.locked || [];
-  return d && !d.done && d.cur ? `<p class="small" style="margin:8px 0 0">Now trying for #${locked.length + 1} (step ${d.step + 1}): ${esc(d.cur.names.join(', '))} <span class="muted">· ${fmt(gamePower(d.cur.ids))}</span></p>` : d && !d.done && d.phase === 'starts' ? `<p class="small muted" style="margin:8px 0 0">Picking starting points for #${locked.length + 1}…</p>` : '';
+  if (d?.done && !d.drafting && d.slot != null && locked[d.slot]) return `<p class="small muted" style="margin:8px 0 0">Challenging team #${d.slot + 1}: looking for a better team from the same pool${d.cur && d.cur.ids.join() !== locked[d.slot].ids.join() ? ` (trying ${esc(d.cur.names.join(', '))})` : ''}…</p>`;
+  return d && (!d.done || d.drafting) && d.cur ? `<p class="small" style="margin:8px 0 0">Now trying for #${locked.length + 1} (step ${d.step + 1}): ${esc(d.cur.names.join(', '))} <span class="muted">· ${fmt(gamePower(d.cur.ids))}</span></p>` : d && (!d.done || d.drafting) && d.phase === 'starts' ? `<p class="small muted" style="margin:8px 0 0">Picking starting points for #${locked.length + 1}…</p>` : '';
 }
 /* ---- bracket: drafted teams, top seeds get byes, 100 fights a match, a tie goes to one grudge match ---- */
-let bracketPending = false;
-function bracketRun(fresh) {
+let bracketPending = false, bracketVersion = 0;
+function bracketRun(fresh, version = simStore.draftSnap?.version) {
   const L = simStore.draftSnap?.locked || simStore.draftSaved?.locked; if (!L || L.length < 2) return;
+  bracketVersion = version;
   simEnsure(); const inp = simInput();
   if (fresh || !simStore.bracketSeed) simStore.bracketSeed = (Date.now() % 1e9) | 0;
   bracketPending = true;
@@ -695,6 +709,7 @@ function bracketCard() {
   return `<h2>Bracket</h2>
     <p class="small muted">${B.teams} teams, seeded by draft order. ${B.size - B.teams ? `The top ${B.size - B.teams} seed${B.size - B.teams > 1 ? 's get' : ' gets'} a first-round bye. ` : ''}Each match is 100 fights (sides alternate); % is fights won. Scroll sideways.</p>
     <div class="bk">${cols}<div class="bk-col"><div class="bk-h">Champion</div><div class="bk-m">${side(champ, null, true)}</div></div></div>
+    ${simStore.draftSnap?.version && B.version && B.version !== simStore.draftSnap.version ? '<p class="small muted">The draft has changed since this bracket; it replays once the new lineup is drafted.</p>' : ''}
     <p class="small">${champ === 1 ? 'The #1 draft pick won the bracket, so the draft and the knockout agree.' : `Upset: #${champ} won, not the #1 draft pick. Worth a "Play again" to see if it holds.`}</p>
     <div class="btns"><button class="btn" data-act="bracketAgain">Play again (fresh luck)</button></div>`;
 }
@@ -764,9 +779,9 @@ function labText(r) {
 }
 
 ACTIONS.evoToggle = (el) => { if (state.evoOpen !== el.open) { state.evoOpen = el.open; _persist(); } };
-ACTIONS.draftStart = () => { draftStart(); render(); };
-ACTIONS.draftPause = () => { draftPause(); render(); };
-ACTIONS.draftRedo = () => { if (!confirm('Throw away the drafted teams and draft again?')) return; draftPause(); delete simStore.draftSaved; delete simStore.draftSnap; delete simStore.bracket; simStore.draftSeed = (Date.now() % 1e9) | 0; draftInited = false; simSaveNow(); draftStart(); render(); };
+ACTIONS.draftStart = () => { state.draftAuto = true; _persist(); draftStart(); render(); };
+ACTIONS.draftPause = () => { state.draftAuto = false; _persist(); draftPause(); render(); };
+ACTIONS.draftRedo = () => { if (!confirm('Throw away the drafted teams and start the draft over?')) return; state.draftAuto = true; _persist(); draftPause(); delete simStore.draftSaved; delete simStore.draftSnap; delete simStore.bracket; simStore.draftSeed = (Date.now() % 1e9) | 0; draftInited = false; simSaveNow(); draftStart(); render(); };
 ACTIONS.simStart = () => { state.simAuto = true; _persist(); simStart(); render(); };
 ACTIONS.simPause = () => { state.simAuto = false; _persist(); simPause(); render(); };
 ACTIONS.simReset = () => { if (!confirm('Throw away simulation results and start over?')) return; simReset(); render(); };
@@ -1144,7 +1159,8 @@ async function forceUpdate() {
     if (tok) { Object.assign(state.api, tok); persist(); toast('Connected. Tap Sync roster.'); tab = 'more'; }
   } catch (e) { toast(e.message); }
   render();
-  if (state.simAuto && owned().length) simStart();
+  if (state.draftAuto && owned().length) draftStart();
+  else if (state.simAuto && owned().length) simStart();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   checkForUpdate();
 })();

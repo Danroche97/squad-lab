@@ -23,8 +23,8 @@ function dloop() {
   if (!drun || !D) return;
   D.step(batch);
   const now = Date.now();
-  if (now - dlast > 600 || D.done) { dlast = now; postMessage({ type: 'draft', snap: D.snapshot() }); }
-  if (D.done) { drun = false; postMessage({ type: 'draftSaved', data: D.save() }); return; }
+  if (now - dlast > 600 || D.ended) { dlast = now; postMessage({ type: 'draft', snap: D.snapshot() }); }
+  if (D.ended) { drun = false; postMessage({ type: 'draftSaved', data: D.save() }); return; }
   dtimer = setTimeout(dloop, delay);
 }
 
@@ -52,7 +52,7 @@ onmessage = (e) => {
     D = new Draft({ chars: m.chars, teams: m.teams, saved: m.saved, field: top.slice(0, 4), starts: top.slice(0, 20), seed: m.seed });
     postMessage({ type: 'draft', snap: D.snapshot() });
   } else if (m.cmd === 'draftStart') {
-    if (!D || drun || D.done) return; drun = true; dlast = 0; dloop();
+    if (!D || drun || D.ended) return; drun = true; dlast = 0; dloop();
   } else if (m.cmd === 'draftPause') {
     drun = false; clearTimeout(dtimer); if (D) { postMessage({ type: 'draft', snap: D.snapshot() }); postMessage({ type: 'draftSaved', data: D.save() }); }
   } else if (m.cmd === 'draftSave') {

@@ -141,3 +141,18 @@ test('bracket: top seeds get byes, every match is 100 fights, one champion', asy
   for (const r of B.rounds) for (const m of r) if (!m.bye) { assert.equal(m.wa + m.wb, 100); assert.ok([m.a, m.b].includes(m.w)); }
   assert.equal(B.rounds.at(-1).length, 1); assert.equal(B.champion, B.rounds.at(-1)[0].w);
 });
+
+test('draft keeps defending its teams after the first pass, and resumes from a save', async () => {
+  const { Draft } = await import('../js/sim.js');
+  const chars = Array.from({ length: 15 }, (_, i) => ({ id: 'c' + i, name: 'C' + i, strength: 400000 - i * 15000, role: 'Brawler', traits: [] }));
+  const D = new Draft({ chars, teams: [], seed: 4 });
+  for (let i = 0; i < 400 && !D.done; i++) D.step(500);
+  assert.ok(D.done);
+  for (let i = 0; i < 400 && D.snapshot().passes < 1; i++) D.step(500);
+  const s = D.snapshot();
+  assert.ok(s.passes >= 1 && s.checks >= 3);
+  assert.equal(s.locked.length, 3);
+  assert.ok(s.locked.some(L => L.defended > 0), 'clear favourites hold their slots');
+  const R = new Draft({ chars, teams: [], seed: 4, saved: D.save() }); R.step(200);
+  assert.equal(R.snapshot().passes, s.passes); assert.equal(R.snapshot().locked.length, 3);
+});
