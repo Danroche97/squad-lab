@@ -496,3 +496,20 @@ test('flips follow the game\'s table, and Safeguard / Trauma stop buffs / debuff
   T = run('On Spawn, apply 2 Deathproof to self.', 'Flip 5 positive effects on the primary target into negative effects.');
   assert.ok(T.some(t => /^h gains Bleed/.test(t)), 'without Safeguard Deathproof flips to Bleed');
 });
+
+test('Bleed scales with the applier\'s Damage, Regeneration with the applier\'s Max Health per stack', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const bleedTick = (dmg) => { const a = { id: 'a', name: 'A', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e7, dmg, 300), kit: { basic: { name: 'B', text: 'Apply 2 Bleed to the primary target.' } } };
+    const b = { id: 'b', name: 'B', strength: 1e5, role: 'Brawler', traits: ['Hero'], stats: st(1e7, 1, 100), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } };
+    const log = []; fight([a], [b], rng32(1), new Map(), { log }); const m = log.map(e => e.t || '').find(t => /takes [\d,.KM]+ Bleed damage/.test(t)); return m; };
+  const lo = bleedTick(10000), hi = bleedTick(40000);
+  const num = (t) => { const m = t.match(/takes ([\d,.]+)(K|M)? Bleed/); return parseFloat(m[1].replace(/,/g, '')) * (m[2] === 'K' ? 1e3 : m[2] === 'M' ? 1e6 : 1); };
+  assert.ok(lo && hi, 'bleed ticked');
+  const r = num(hi) / num(lo); assert.ok(r > 3.5 && r < 4.5, `bleed should scale ~4x with 4x applier damage, got ${r}`);
+});
+
+test('every SIM setting the simulator reads exists', async () => {
+  const fs = await import('node:fs'); const { SIM } = await import('../js/sim.js');
+  const used = new Set([...fs.readFileSync(new URL('../js/sim.js', import.meta.url), 'utf8').matchAll(/\bSIM\.(\w+)/g)].map(m => m[1]));
+  assert.deepEqual([...used].filter(k => SIM[k] === undefined), []);
+});

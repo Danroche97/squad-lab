@@ -56,7 +56,7 @@ export const SIM = {
   maxActions: 400,
   summonHp: 0.3, summonAtk: 0.25, // summons: share of the summoner's health and damage
   // effects (MSF-like values) used by real kits
-  fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.25, fxBleed: 0.04, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.25,
+  fxOffUp: 0.5, fxDefUp: 0.5, fxOffDown: 0.5, fxDefDown: 0.5, fxSpeed: 0.5, fxBleed: 0.5, fxRegen: 0.1, fxDeflect: 0.5, fxVuln: 0.25, // Speed Up/Slow ±50%; Bleed = 50% of the applier's Damage per stack (ignores armor; exact % unconfirmed); Regeneration = 10% of the applier's Max Health per stack fxDeflect: 0.5, fxVuln: 0.25,
   kitPct: 300,         // a 300% attack hits as hard as a generic basic
   minDmg: 0.1,         // a hit that armor swallows still does this share of its damage
   formReal: 0.15,      // smaller "form" roll for characters whose real stats are synced
@@ -211,7 +211,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const alive = (side) => { if (aliveV[side] !== ver) { aliveC[side] = units.filter(u => u.alive && u.side === side); aliveV[side] = ver; } return aliveC[side]; };
   const amp = (u) => { let a = 1; for (const { ally, s } of u.syn) if (ally.alive) a += SIM.ampPerAlly * s; return a; };
   // mod: { critAdd, dmgAdd, alwaysCrit, ignoreDefUp, vs:[{effects,critAdd,dmgAdd}], hp:{pct,of} } from the ability text
-  let lastDmg = 0, fieldRun = 0, stepSt = null, useGave = null; const auras = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []];
+  let lastDmg = 0, fieldRun = 0, stepSt = null, useGave = null, fxSrc = null; const auras = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []]; // fxSrc: whose ability is applying effects right now
   const auraHp = (a) => !a.hp || (a.hp.dir === 'above' ? a.owner.hp / a.owner.maxHp > a.hp.pct / 100 : a.owner.hp / a.owner.maxHp <= a.hp.pct / 100);
   const hit = (u, t, mult, pierce = false, canCounter = true, sure = false, mod = null) => {
     lastDmg = 0;
@@ -294,7 +294,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     let mod = null, rep = 1, flipN = 0;
     if (u.caBonus) for (const c of u.caBonus) if (!c.cond || condOK(c.cond, u, t)) { if (c.dmgAdd) (mod || (mod = { critAdd: 0, dmgAdd: 0 })).dmgAdd += c.dmgAdd; flipN += c.flip || 0; if (c.repeat) rep = 2; }
     for (let i = 0; i < rep && t.alive; i++) hit(u, t, (b ? (b.pct / SIM.kitPct) * (b.hits || 1) : 1) * scale, b?.pp ? b.pp / SIM.kitPct * (b.hits || 1) * scale : b?.pierce, canCounter, false, mod);
-    if (flipN && t.alive && !has(t, 'Safeguard')) { let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e) || !FLIP_FX[e]) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
+    if (flipN && t.alive && !has(t, 'Safeguard')) { fxSrc = u; let k = flipN; for (const e of [...t.fx.keys()]) { if (k <= 0) break; if (!isClearablePos(e) || !FLIP_FX[e]) continue; const c = t.fx.get(e); t.fx.delete(e); const f = FLIP_FX[e]; if (f) addFx(t, f, c); k--; } }
     if (L) lv--;
     on.counterAssist && emit('counterAssist', { subject: u, source: t });
   };
@@ -446,7 +446,11 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (isPositive(e) && has(t, 'Disrupted')) { L && lg('fx', `${nm(t)} is Disrupted, so ${e} is blocked`, t.side); return; }
     for (const d of denies) if (d.effect === e && d.owner.alive && (!d.notTraits || !d.notTraits.some(x => t.traits.has(x))) && (!d.ownerHas || has(d.owner, d.ownerHas)) && !(d.untilTurn && d.owner.turns) && (d.own ? d.owner.side === t.side && (t === d.owner || (!d.selfOnly && anyTr(t, d.traits))) : d.owner.side !== t.side && anyTr(t, d.traits)) && (!d.belowPct || t.hp / t.maxHp < d.belowPct / 100) && (!d.abovePct || t.hp / t.maxHp > d.abovePct / 100) && (!d.whenHas || has(t, d.whenHas)) && (!d.whenBarrier || t.barrier > 0)) { L && lg('fx', `${e} on ${nm(t)} is prevented by ${nm(d.owner)}`, t.side); return; }
     if (e === 'Stealth' && t.summoned && /^mirror image/i.test(t.name)) return; // Loki's Stealth goes to his non-Mirror Image allies; the images are the decoys
-    t.fx.set(e, Math.min(e === 'Bleed' ? 10 : e === 'Stun' ? 2 : 5, (t.fx.get(e) || 0) + k)); // Stun extends up to 2 turns at most
+    const had = t.fx.get(e) || 0;
+    t.fx.set(e, Math.min(e === 'Bleed' ? 10 : e === 'Stun' ? 2 : 5, had + k)); // Stun extends up to 2 turns at most
+    // Bleed and Regeneration scale with whoever applied them: keep a per-stack average over the stacks on the target
+    if (e === 'Bleed' || e === 'Regeneration') { const src = fxSrc || t, v = e === 'Bleed' ? src.atk : src.maxHp, key = e === 'Bleed' ? 'bleedBase' : 'regenBase', n = t.fx.get(e), add = n - had;
+      t[key] = had && t[key] ? (t[key] * had + v * add) / n : v; }
     L && lg('fx', `${nm(t)} gains ${e}${k > 1 ? ' ×' + k : ''}`, t.side);
     if (!isPositive(e)) on.debuffed && emit('debuffed', { subject: t, effect: e });
     on.gained && emit('gained', { subject: t, effect: e });
@@ -474,6 +478,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const lost = (t, e, st) => { L && lg('fx', `${nm(t)} loses ${e}`, t.side); if (st) (st.clearedFx || (st.clearedFx = {}))[e] = 1; on.lost && emit('lost', { subject: t, effect: e, all: !t.fx.has(e) }); };
   const runOps = (u, ops, primary, st, ev) => {
     for (const o of ops) {
+      fxSrc = u;
       if (o.chance != null && rnd() >= o.chance) continue;
       const R = () => o.to === 'lastTargets'
         ? (st.lastT || []).filter(t => t.alive && ((!o.traits?.length && !o.names) || (o.traits?.length && anyTr(t, o.traits)) || (o.names && o.names.some(nm => nameIs(t, nm)))) && (!o.fullHp || t.hp >= t.maxHp))
@@ -744,7 +749,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (!a0.length || !a1.length) break;
     // speed bar: advance to the next unit reaching 1000 turn meter
     let actor = null, dt = Infinity;
-    const spd = (u) => u.spd * (has(u, 'Speed Up') ? 1 + SIM.fxSpeed : 1) * (has(u, 'Slow') ? 1 - SIM.fxSpeed : 1);
+    const spd = (u) => u.spd * (1 + (has(u, 'Speed Up') ? SIM.fxSpeed : 0) - (has(u, 'Slow') ? SIM.fxSpeed : 0)); // Speed Up and Slow cancel out
     for (const u of units) if (u.alive) { const t = Math.max(0, 1000 - u.tm) / Math.max(1, spd(u) || 0); if (t < dt) { dt = t; actor = u; } }
     if (!actor) break; // nobody can act: end the fight rather than crash
     for (const u of units) if (u.alive) u.tm += Math.max(1, spd(u) || 0) * dt;
@@ -756,8 +761,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (fields[actor.side].length) { for (const f of fields[actor.side]) { L && lg('act', `Battlefield effect${f.name ? ' ' + f.name : ''} (${nm(f.owner)}) acts on ${nm(actor)}`, f.owner.side); fieldRun++; try { runOps(f.owner, f.ops, actor, { crit: false, sure: f.sure, field: true }, { subject: actor, source: f.owner }); } finally { fieldRun--; } } if (!actor.alive) continue; }
     // start of turn: bleed and regeneration tick, stun skips the turn
     const bl = actor.fx.get('Bleed') || 0;
-    if (bl) { actor.hp -= actor.maxHp * SIM.fxBleed * bl; take(actor, 'Bleed'); L && lg('hit', `${nm(actor)} takes Bleed damage (×${bl}) → ${pc(actor)}${actor.hp <= 0 ? ', defeated' : ''}`, actor.side); on.bleedHit && emit('bleedHit', { subject: actor }); if (actor.hp <= 0) { actor.hp = 0; actor.alive = false; ver++; continue; } }
-    if (has(actor, 'Regeneration') && !has(actor, 'Heal Block')) { actor.hp = Math.min(actor.maxHp, actor.hp + actor.maxHp * SIM.fxRegen); take(actor, 'Regeneration'); L && lg('fx', `${nm(actor)} regenerates → ${pc(actor)}`, actor.side); }
+    if (bl) { const bd = (actor.bleedBase || actor.atk) * SIM.fxBleed * bl; actor.hp -= bd; take(actor, 'Bleed'); L && lg('hit', `${nm(actor)} takes ${big(bd)} Bleed damage (×${bl}) → ${pc(actor)}${actor.hp <= 0 ? ', defeated' : ''}`, actor.side); on.bleedHit && emit('bleedHit', { subject: actor }); if (actor.hp <= 0) { actor.hp = 0; actor.alive = false; ver++; continue; } }
+    if (has(actor, 'Regeneration') && !has(actor, 'Heal Block')) { actor.hp = Math.min(actor.maxHp, actor.hp + (actor.regenBase || actor.maxHp) * SIM.fxRegen * actor.fx.get('Regeneration')); take(actor, 'Regeneration'); L && lg('fx', `${nm(actor)} regenerates → ${pc(actor)}`, actor.side); }
     // Stun skips the turn, but it still counts as a turn: 1 turn of Stun is used up, and every other timed effect ticks down by 1
     if (has(actor, 'Stun')) { take(actor, 'Stun'); L && lg('miss', `${nm(actor)} is Stunned and loses the turn`, actor.side); if (!has(actor, 'Stun')) lost(actor, 'Stun', null); tickDown(actor); on.turnEnd && emit('turnEnd', { subject: actor }); continue; }
     if (actor.kit) { kitTurn(actor); on.turnEnd && emit('turnEnd', { subject: actor }); continue; }
