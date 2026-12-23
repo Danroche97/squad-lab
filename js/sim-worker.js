@@ -1,6 +1,6 @@
 // Background simulation worker. Runs only while the app is open; the app
 // saves progress so it picks up where it left off next time.
-import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, setExtras, fitStats, proven, lastFight, runaways, ENGINE_VERSION } from './sim.js';
+import { Tournament, Draft, runBracket, matchup, breakeven, synergyTable, setKnownTraits, setExtras, fitStats, proven, lastFight, runaways, setFightHook, ENGINE_VERSION } from './sim.js';
 postMessage({ type: 'hello', v: ENGINE_VERSION });
 
 let D = null, Did = null, drun = false, dtimer = null, dlast = 0;
@@ -57,11 +57,15 @@ onmessage = (e) => {
     // opponents and extra starting points from the evolution sim's proven teams, if it has any
     const top = T ? T.pool.filter(L => L.games >= 30 && L.kind !== 'stack').sort((a, b) => proven(b) - proven(a)).map(L => L.ids) : [];
     drun = false; clearTimeout(dtimer); Did = m.id;
-    D = new Draft({ chars: m.chars, teams: m.teams, saved: m.saved, maxTeams: m.maxTeams || 0, field: top.slice(0, 4), starts: top.slice(0, 20), seed: m.seed });
+    const field = m.field || top.slice(0, 4), starts = m.starts || top.slice(0, 20);
+    D = new Draft({ chars: m.chars, teams: m.teams, saved: m.saved, maxTeams: m.maxTeams || 0, field, starts, seed: m.seed });
+    postMessage({ type: 'draftInputs', id: Did, field, starts }); // so a stuck draft can be replayed exactly
     postMessage({ type: 'draft', id: Did, snap: D.snapshot() });
   } else if (m.cmd === 'draftMax') {
     if (!D || m.id !== Did) return;
     D.setMax(m.n); postMessage({ type: 'draft', id: Did, snap: D.snapshot() }); postMessage({ type: 'draftSaved', id: Did, data: D.save() });
+  } else if (m.cmd === 'trace') { // replay mode: name every fight before it runs, so the one that never ends is known
+    let n = 0; setFightHook((A, B, seed) => postMessage({ type: 'trace', n: ++n, A: A.map(c => c.name), B: B.map(c => c.name), seed }));
   } else if (m.cmd === 'draftStart') {
     if (!D || drun || D.ended) return; drun = true; dlast = 0; dloop();
   } else if (m.cmd === 'draftPause') {

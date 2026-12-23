@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 118; // bump with sw.js VERSION
+const APP_VERSION = 119; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -643,6 +643,7 @@ function simEnsure() {
       if (m.snap.done && !m.snap.drafting && m.snap.version && d.bracket?.version !== m.snap.version && !bracketPending) { bracketRun(true, m.snap.version, m.id); if (shown) refreshBracket(); }
       if (tab === 'sim' && shown) updateDraftLive();
     }
+    else if (m.type === 'draftInputs') { if (draftInitMsg?.id === m.id) Object.assign(draftInitMsg, { field: m.field, starts: m.starts }); }
     else if (m.type === 'draftSaved') { DS(m.id).saved = m.data; simSaveNow(); }
     else if (m.type === 'bracket') { bracketPending = false; DS(m.id).bracket = { ...m.data, version: bracketVersion }; simSaveNow(); if (m.id === activeDraft().id) refreshBracket(); }
   };
@@ -664,7 +665,8 @@ function draftStart() {
     const inp = simInput(), chars = draftChars(def, inp.chars);
     if (chars.length < 5) { draftRunning = false; return toast(`Only ${chars.length} characters match this draft's filter; it needs at least 5.`); }
     if (workerDraft) simWorker.postMessage({ cmd: 'draftPause' }); // saves the other draft first
-    simWorker.postMessage({ cmd: 'draftInit', extras: inp.extras, id: def.id, chars, teams: inp.teams, maxTeams: def.maxTeams || 0, saved: DS().saved || null, seed: DS().seed || (DS().seed = (Date.now() % 1e9) | 0) });
+    const init = { cmd: 'draftInit', extras: inp.extras, id: def.id, chars, teams: inp.teams, maxTeams: def.maxTeams || 0, saved: DS().saved || null, seed: DS().seed || (DS().seed = (Date.now() % 1e9) | 0) };
+    draftInitMsg = init; simWorker.postMessage(init);
     workerDraft = def.id;
   }
   if (simRunning) { simPause(); state.simAuto = false; _persist(); toast('Evolution paused while drafting'); }
@@ -898,11 +900,29 @@ function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
 // draft health: errors from the worker, and a watchdog for no progress
 let draftProblem = null, draftLastMsg = 0;
 const draftWhat = () => { const st = DS().snap; const c = st?.cur; return `Draft "${activeDraft().name || 'All characters'}", ${st?.drafting || !st?.done ? `drafting team #${(st?.locked?.length || 0) + 1}` : `challenging team #${(st?.slot ?? 0) + 1}`}, ${(st?.fights || 0).toLocaleString()} fights${c?.names ? `\nTesting: ${c.names.join(', ')}` : ''}`; };
-function draftFail(text, stuck = false) { draftProblem = { text: `${draftWhat()}\n${text}\n(Squad Lab v${APP_VERSION}, ${owned().length} characters)`, stuck }; if (!stuck) draftRunning = false; if (tab === 'sim') updateDraftLive(); }
+function draftFail(text, stuck = false) { draftProblem = { text: `${draftWhat()}\n${text}\n(Squad Lab v${APP_VERSION}, ${owned().length} characters)`, stuck }; if (!stuck) draftRunning = false; if (stuck) draftReplay(); if (tab === 'sim') updateDraftLive(); }
+// a stuck draft: replay it in a second worker from the same save and seed, naming each fight before it runs; the last one named before it goes quiet is the fight that never ends
+let draftInitMsg = null, replayWorker = null;
+function draftReplay() {
+  if (replayWorker || !draftInitMsg) return;
+  const P = draftProblem, base = P.text, init = { ...draftInitMsg, saved: DS(draftInitMsg.id).saved || draftInitMsg.saved };
+  let last = null, lastAt = Date.now(); const t0 = Date.now();
+  const show = (s) => { if (draftProblem === P) { P.text = `${base}\n${s}`; if (tab === 'sim') updateDraftLive(); } };
+  const stop = (s) => { clearInterval(timer); try { replayWorker.terminate(); } catch { /* */ } replayWorker = null; show(s); };
+  show('Replaying the draft to find the fight that never ends (up to 3 minutes)…');
+  replayWorker = new Worker(new URL(`./sim-worker.js?v=${APP_VERSION}`, import.meta.url), { type: 'module' });
+  replayWorker.onmessage = (e) => { if (e.data.type === 'trace') { last = e.data; lastAt = Date.now(); } };
+  replayWorker.postMessage(init); replayWorker.postMessage({ cmd: 'speed', speed: 'max' }); replayWorker.postMessage({ cmd: 'trace' }); replayWorker.postMessage({ cmd: 'draftStart' });
+  const timer = setInterval(() => {
+    if (document.hidden) { lastAt = Date.now(); return; }
+    if (last && Date.now() - lastAt > 15000) stop(`Stuck fight (replay stalled on fight ${last.n.toLocaleString()}): ${last.A.join(', ')} vs ${last.B.join(', ')} · luck seed ${last.seed}`);
+    else if (Date.now() - t0 > 180000) stop(`The replay ran ${last ? last.n.toLocaleString() + ' fights' : ''} without stalling${last ? ` (last: ${last.A.join(', ')} vs ${last.B.join(', ')})` : ''}.`);
+  }, 2000);
+}
 setInterval(() => { if (draftRunning && !draftProblem && draftLastMsg && Date.now() - draftLastMsg > 20000 && !document.hidden) draftFail(`No progress for ${Math.round((Date.now() - draftLastMsg) / 1000)} seconds: the background worker looks stuck inside one fight.`, true); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) draftLastMsg = Date.now(); }); // a phone pauses background work while the app is hidden
 ACTIONS.copyDraftProblem = () => navigator.clipboard?.writeText(draftProblem?.text || '').then(() => toast('Copied'), () => toast('Copy failed'));
-ACTIONS.draftRestartWorker = () => { draftProblem = null; draftPause(); try { simWorker?.terminate(); } catch { /* */ } simWorker = null; workerDraft = null; state.draftAuto = true; _persist(); draftStart(); render(); };
+ACTIONS.draftRestartWorker = () => { draftProblem = null; try { replayWorker?.terminate(); } catch { /* */ } replayWorker = null; draftPause(); try { simWorker?.terminate(); } catch { /* */ } simWorker = null; workerDraft = null; state.draftAuto = true; _persist(); draftStart(); render(); };
 function updateDraftLive() {
   setText($('#draft-count'), draftCountText());
   setHTML($('#draft-cur'), draftCur());

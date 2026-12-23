@@ -46,12 +46,13 @@ const RAND_NEG = ['Offense Down', 'Defense Down', 'Slow', 'Bleed', 'Blind', 'Hea
 
 export function rng32(seed) {
   let a = seed >>> 0;
-  return () => {
+  const f = () => {
     a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  f.seed = seed >>> 0; return f; // the seed, so a stuck fight can be reported and replayed
 }
 
 export const ROLES = ['Brawler', 'Blaster', 'Protector', 'Support', 'Controller'];
@@ -66,7 +67,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 118;
+export const ENGINE_VERSION = 119;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -247,9 +248,13 @@ const EVOF = { allyDeath: 'death', allyAttacked: 'attacked', allyTurnEnd: 'turnE
  */
 // the lineups of the fight in progress, so a crash can be reported with who was fighting
 export const lastFight = { A: null, B: null };
+/** Diagnostics: called with each fight's two teams and luck seed before it runs (the stuck-draft replay uses it). */
+let fightHook = null;
+export function setFightHook(f) { fightHook = f; }
 /** Fights stopped because an ability looped: the latest few, and how many in all. */
 export const runaways = [];
 export function fight(A, B, rnd, syn, opts = {}) {
+  if (fightHook) fightHook(A, B, rnd.seed);
   lastFight.A = A; lastFight.B = B; let turnWork = 0, work = 0, hot = null;
   // a looping ability: count the work, and near the limit note who is doing it, so the report can name the move
   const spend = (who, what) => { if (++work < SIM.maxWork * 0.95) return; hot = hot || new Map(); const k = `${who?.name || '?'}: ${what}`; hot.set(k, (hot.get(k) || 0) + 1); if (work > SIM.maxWork) throw { runaway: true }; };
@@ -689,7 +694,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         } break;
         case 'move': {
           const got = [];
-          for (const f of resolve(o.from?.to || 'primary', u, primary, o.from?.traits, ev)) {
+          for (const f of resolve(o.from?.to || 'primary', u, primary, o.from?.traits, ev, o.from || {})) {
             if (f === u && (o.to === 'self' || !o.copy)) continue;
             let k = o.n;
             for (const e of [...f.fx.keys()]) {
@@ -704,7 +709,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         case 'steal': { // take a share of each target's Max Health and hand it to the receivers
           let got = 0;
           for (const t of R()) { hit(u, t, 0, true, false, true, { hp: { pct: o.pct, of: 'target' } }); got += lastDmg; }
-          const to = resolve(o.dest?.to || 'self', u, primary, o.dest?.traits, ev, o.dest).filter(x => x.alive && !has(x, 'Heal Block'));
+          const to = resolve(o.dest?.to || 'self', u, primary, o.dest?.traits, ev, o.dest || {}).filter(x => x.alive && !has(x, 'Heal Block'));
           for (const x of to) x.hp = Math.min(x.maxHp, x.hp + got * (o.mult || 1) / to.length);
         } break;
         case 'dur': for (const t of R()) { // effect stacks stand in for turns left
@@ -846,9 +851,9 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (u.iso) {
       const s = isoS(u);
       if (u.iso.cls === 'healer') { // heals the lowest-health ally each turn (1% per Green level, up to 5%), plus Regeneration from Blue 3
-        const w = alive(u.side).reduce((a, b) => (b.hp / b.maxHp < a.hp / a.maxHp ? b : a));
-        if (!has(w, 'Heal Block')) w.hp = Math.min(w.maxHp, w.hp + w.maxHp * 0.01 * Math.min(5, s));
-        if (s >= 8) isoAdd(w, 'Regeneration', 1);
+        const w = alive(u.side).reduce((a, b) => (!a || b.hp / b.maxHp < a.hp / a.maxHp ? b : a), null);
+        if (w && !has(w, 'Heal Block')) w.hp = Math.min(w.maxHp, w.hp + w.maxHp * 0.01 * Math.min(5, s));
+        if (w && s >= 8) isoAdd(w, 'Regeneration', 1);
         L && lg('fx', `${nm(u)}'s ISO-8 heals ${nm(w)} → ${pc(w)}`, u.side);
       } else if (u.iso.cls === 'fortifier') { // Barrier each turn (up to 7% of Max Health at Green 5), Minor Defense Up from Blue 3, sheds Vulnerable on Purple
         isoBarrier(u, u.maxHp * 0.07 * Math.min(1, s / 5));
@@ -961,6 +966,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     on.allyTurn && emit('allyTurn', { subject: actor }); on.enemyTurn && emit('enemyTurn', { subject: actor });
     // battlefield effects act on every character of their side at the start of its turn
     if (fields[actor.side].length) { for (const f of fields[actor.side]) { L && lg('act', `Battlefield effect${f.name ? ' ' + f.name : ''} (${nm(f.owner)}) acts on ${nm(actor)}`, f.owner.side); fieldRun++; try { runOps(f.owner, f.ops, actor, { crit: false, sure: f.sure, field: true }, { subject: actor, source: f.owner }); } finally { fieldRun--; } } if (!actor.alive) continue; }
+    if (!actor.alive) continue; // fell to something at the start of its own turn
     // start of turn: bleed and regeneration tick, stun skips the turn
     const bl = actor.fx.get('Bleed') || 0;
     if (bl) { // each stack ticks in turn, so each lethal stack uses up one Deathproof
