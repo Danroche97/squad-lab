@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 120; // bump with sw.js VERSION
+const APP_VERSION = 121; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -602,6 +602,7 @@ const isoName = (v) => `${ISO_NAMES[Math.floor((v - 1) / 5)]} ${((v - 1) % 5) + 
 function draftChars(def, chars) {
   if (def.minIso) chars = chars.filter(c => (c.iso || 0) >= def.minIso);
   if (def.minRed) chars = chars.filter(c => (c.red || 0) >= def.minRed);
+  if (def.excludeIds?.length) { const out = new Set(def.excludeIds); chars = chars.filter(c => !out.has(c.id)); } // KO'd for this draft
   if (def.exclude?.length) { const no = def.exclude.map(t => t.toLowerCase()); chars = chars.filter(c => !(c.traits || []).some(t => no.includes(t.toLowerCase()))); } // "non-MYTHIC"
   if (!def.traits?.length) return chars;
   const want = def.traits.map(t => t.toLowerCase());
@@ -751,12 +752,40 @@ function viewSim() {
 }
 /* ---- several drafts: each limited to characters with chosen traits (e.g. Cosmic, or Global + Hero) ---- */
 const draftLabel = (def) => [def.traits?.length ? def.traits.join(def.mode === 'any' ? ' / ' : ' + ') : '', def.exclude?.length ? 'not ' + def.exclude.join(', not ') : '', def.minRed ? `${def.minRed}★ red+` : '', def.minIso ? `ISO ${isoName(def.minIso)}+` : ''].filter(Boolean).join(' · ') || 'All characters';
+// characters that can't fight in this draft (KO'd in a mode where KOs carry over): searchable, each removable
+let koQuery = '';
+function koMatches(def) {
+  const q = koQuery.trim().toLowerCase(); if (!q) return '';
+  const out = new Set(def.excludeIds || []);
+  const list = draftChars({ ...def, excludeIds: [] }, simInput().chars).filter(c => !out.has(c.id) && c.name.toLowerCase().includes(q)).slice(0, 8);
+  return list.length ? list.map(c => `<div class="row" style="padding:6px 2px;border-bottom:1px solid var(--line);cursor:pointer" data-act="koAdd" data-id="${esc(c.id)}">${esc(c.name)} <span class="muted small" style="margin-left:auto">tap to mark KO'd</span></div>`).join('') : '<p class="small muted">No match in this draft.</p>';
+}
+function koPicker(def) {
+  const ids = def.excludeIds || [], name = (id) => state.chars.find(c => c.id === id)?.name || id;
+  return `<details ${ids.length || koQuery ? 'open' : ''} style="margin:6px 0 8px"><summary class="small">Unavailable characters (KO'd)${ids.length ? ` · ${ids.length}` : ''}</summary>
+    <p class="small muted" style="margin:6px 0">For modes where a KO'd character stays out for later fights. They're left out of this draft only; teams drafted before the first one that used them are kept.</p>
+    <input type="search" id="koFind" data-act="koFind" data-on="input" value="${esc(koQuery)}" placeholder="Search a character to mark KO'd">
+    <div id="koList">${koMatches(def)}</div>
+    ${ids.length ? `<div class="chips" style="margin-top:8px">${ids.map(id => `<span class="chip" style="border-color:var(--bad)" data-act="koRemove" data-id="${esc(id)}">${esc(name(id))} ✕</span>`).join('')}<span class="chip" data-act="koClear">Clear all</span></div>` : ''}</details>`;
+}
+ACTIONS.koFind = (el) => { koQuery = el.value; const box = document.getElementById('koList'); if (box) { box.innerHTML = koMatches(activeDraft()); bind(box); } };
+function koChanged(def) {
+  const auto = draftRunning || state.draftAuto; draftPause();
+  const out = new Set(def.excludeIds || []), d = DS(def.id);
+  for (const k of ['saved', 'snap']) { const L = d[k]?.locked; if (L) { const i = L.findIndex(t => t.ids.some(id => out.has(id))); if (i >= 0) L.length = i; } }
+  delete d.bracket; if (workerDraft === def.id) workerDraft = null; // re-sent with the new pool
+  persist(); simSaveNow(); if (auto) draftStart(); render();
+}
+ACTIONS.koAdd = (el) => { const def = activeDraft(), id = el.dataset.id; def.excludeIds = [...new Set([...(def.excludeIds || []), id])]; koQuery = ''; toast(`${state.chars.find(c => c.id === id)?.name || id} marked KO'd`); koChanged(def); };
+ACTIONS.koRemove = (el) => { const def = activeDraft(); def.excludeIds = (def.excludeIds || []).filter(x => x !== el.dataset.id); koChanged(def); };
+ACTIONS.koClear = () => { const def = activeDraft(); def.excludeIds = []; koChanged(def); };
 function draftPicker() {
   const inp = simInput(), act = activeDraft();
   const chips = draftDefs().map(d => `<span class="chip ${d.id === act.id ? 'on' : ''}" data-act="draftSwitch" data-id="${esc(d.id)}">${esc(d.name || draftLabel(d))} <span class="muted">${draftChars(d, inp.chars).length}</span></span>`).join('');
   return `<div class="chips">${chips}<span class="chip" data-act="draftNew">+ New draft</span></div>
     <div style="display:flex;align-items:center;gap:8px;margin:6px 0"><label class="small muted" for="draftMaxSel">Max teams</label><select id="draftMaxSel" data-act="draftMax" data-on="change" style="width:auto"><option value="0">All possible</option>${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(n => `<option value="${n}" ${act.maxTeams === n ? 'selected' : ''}>Best ${n}</option>`).join('')}</select></div>
-    ${act.traits?.length || act.exclude?.length || act.minIso || act.minRed ? `<p class="small muted" style="margin:4px 0 8px">Only characters with ${[act.traits?.length ? `${act.mode === 'any' ? 'any' : 'all'} of: <b style="color:var(--text)">${esc(act.traits.join(', '))}</b>` : '', act.exclude?.length ? `none of: <b style="color:var(--text)">${esc(act.exclude.join(', '))}</b>` : '', act.minRed ? `<b style="color:var(--text)">${act.minRed}+ red stars</b> (each backed by a yellow star)` : '', act.minIso ? `ISO-8 at <b style="color:var(--text)">${isoName(act.minIso)}</b> or higher` : ''].filter(Boolean).join(', and ')} · <a href="#" data-act="draftEdit" onclick="return false">edit filter</a> · <a href="#" data-act="draftDelete" onclick="return false">delete this draft</a></p>` : ''}`;
+    ${act.traits?.length || act.exclude?.length || act.minIso || act.minRed ? `<p class="small muted" style="margin:4px 0 8px">Only characters with ${[act.traits?.length ? `${act.mode === 'any' ? 'any' : 'all'} of: <b style="color:var(--text)">${esc(act.traits.join(', '))}</b>` : '', act.exclude?.length ? `none of: <b style="color:var(--text)">${esc(act.exclude.join(', '))}</b>` : '', act.minRed ? `<b style="color:var(--text)">${act.minRed}+ red stars</b> (each backed by a yellow star)` : '', act.minIso ? `ISO-8 at <b style="color:var(--text)">${isoName(act.minIso)}</b> or higher` : ''].filter(Boolean).join(', and ')} · <a href="#" data-act="draftEdit" onclick="return false">edit filter</a> · <a href="#" data-act="draftDelete" onclick="return false">delete this draft</a></p>` : ''}
+    ${koPicker(act)}`;
 }
 const draftMaxSent = {};
 let nd = null; // the draft being created or edited

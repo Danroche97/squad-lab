@@ -67,7 +67,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 120;
+export const ENGINE_VERSION = 121;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -1319,7 +1319,7 @@ export class Draft {
     this.groups = teams.map(t => ({ name: t.name, ids: [...new Set([...t.coreIds, ...t.altIds])].filter(id => this.byId.has(id)) })).filter(g => g.ids.length >= 3);
     this.seed = seed; this.stages = stages; this.margin = margin; this.maxSteps = maxSteps; this.confirmSets = confirmSets; this.confirmMargin = confirmMargin;
     this.locked = []; this.fights = 0; this.cache = new Map(); this.done = false;
-    if (saved?.locked) for (const L of saved.locked) if (L.ids.every(id => this.byId.has(id))) this.locked.push(L);
+    if (saved?.locked) for (const L of saved.locked) { if (!L.ids.every(id => this.byId.has(id))) break; this.locked.push(L); } // a team that lost a character (KO'd, filtered out): it and every team after it are drafted again
     if (saved?.fights) this.fights = saved.fights;
     this.maxTeams = maxTeams > 0 ? maxTeams : Infinity; if (this.locked.length > this.maxTeams) this.locked.length = this.maxTeams; // only the N best teams
     // continuous mode: after the first full draft, every slot is challenged in turn with fresh luck
