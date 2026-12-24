@@ -212,6 +212,7 @@ export function importRosterJSON(state, json, nameLookup = {}) {
     if (typeof o.portrait === 'string' && /^https:\/\//.test(o.portrait)) c.portrait = o.portrait;
     if (o.kit && typeof o.kit === 'object') c.kit = o.kit;
     if (o.empKit && typeof o.empKit === 'object') c.empKit = o.empKit;
+    if (o.max && typeof o.max === 'object' && o.max.stats) c.max = o.max; // the game's numbers for this character fully upgraded
     if (o.stats && typeof o.stats === 'object' && o.stats.health > 0 && o.stats.damage > 0) c.stats = { ...o.stats };
     if (o.isoClass && typeof o.isoClass === 'object' && o.isoClass.cls) c.isoClass = { cls: o.isoClass.cls, tier: o.isoClass.tier, lvl: o.isoClass.lvl };
     const role = pickKey(o, 'role');

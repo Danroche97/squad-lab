@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 121; // bump with sw.js VERSION
+const APP_VERSION = 122; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -27,7 +27,7 @@ function toast(msg) {
 }
 
 /* ------------------------------ navigation ------------------------------ */
-const TITLES = { teams: 'Team rankings', lineup: 'Set teams', sim: 'Draft', upgrades: 'Upgrades', roster: 'Roster', more: 'More' };
+const TITLES = { teams: 'Team rankings', lineup: 'Set teams', sim: 'Draft', maxed: 'Maxed draft', upgrades: 'Upgrades', roster: 'Roster', more: 'More' };
 function go(t) { tab = t; localStorage.setItem('msf-optimizer:tab', t); render(); window.scrollTo(0, 0); }
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
 
@@ -37,7 +37,7 @@ function render() {
   const o = owned();
   $('#subtitle').textContent = o.length ? `${o.length} characters` : '';
   const v = $('#view');
-  try { v.innerHTML = ({ teams: viewTeams, lineup: viewLineup, sim: viewSim, upgrades: viewUpgrades, roster: viewRoster, more: viewMore }[tab] || viewSim)(); }
+  try { v.innerHTML = ({ teams: viewTeams, lineup: viewLineup, sim: viewSim, maxed: viewMaxed, upgrades: viewUpgrades, roster: viewRoster, more: viewMore }[tab] || viewSim)(); }
   catch (e) { // never leave a tab blank: show what broke so it can be reported
     console.error(e); lastViewError = `${TITLES[tab]} tab (v${APP_VERSION}): ${e && e.message}\n${(e && e.stack || '').split('\n').slice(0, 6).join('\n')}`;
     v.innerHTML = `<div class="card"><h2>This tab hit an error</h2><p class="small muted">Copy the details and paste them to get it fixed.</p>
@@ -50,6 +50,7 @@ function render() {
 // Event delegation via data-act attributes
 const ACTIONS = {};
 let lastViewError = '';
+ACTIONS.goUpgrades = () => go('upgrades');
 ACTIONS.copyViewError = () => navigator.clipboard?.writeText(lastViewError).then(() => toast('Copied'), () => toast('Copy failed'));
 ACTIONS.clearDraftData = () => { if (!confirm('Clear all saved draft and simulation results? Your roster and draft filters are kept.')) return; try { simWorker?.terminate(); } catch { /* */ } simWorker = null; draftRunning = false; simRunning = false; simStore = {}; simSaveNow(); render(); };
 function bind(root) {
@@ -307,6 +308,7 @@ function viewMore() {
   const teams = allTeams(state);
   const tName = (id) => teams.find(t => t.id === id)?.name || id;
   return `
+  <div class="card"><div class="row between"><div><h2 style="margin:0">Upgrades</h2><p class="small muted" style="margin:4px 0 0">Which upgrades raise your teams the most.</p></div><button class="btn" data-act="goUpgrades">Open</button></div></div>
   ${realMovesCard()}
   <div class="card"><h2>Import & export</h2>
     <p class="small muted">Paste an app backup (JSON), a roster JSON from the official API or a community tool, or CSV with header:<br><code>${CSV_HEADER}</code></p>
@@ -593,8 +595,13 @@ if (simStore.draftSaved || simStore.draftSnap) { // older single-draft data beco
   simStore.drafts = { all: { saved: simStore.draftSaved, snap: simStore.draftSnap, bracket: simStore.bracket, seed: simStore.draftSeed, bracketSeed: simStore.bracketSeed } };
   for (const k of ['draftSaved', 'draftSnap', 'bracket', 'draftSeed', 'bracketSeed']) delete simStore[k];
 }
-function draftDefs() { const L = state.drafts?.length ? state.drafts : (state.drafts = [{ id: 'all', name: 'All characters', traits: [], mode: 'all' }]); return L; }
-function activeDraft() { const L = draftDefs(); return L.find(d => d.id === state.activeDraft) || L[0]; }
+function draftDefs() { const L = state.drafts?.length ? state.drafts : (state.drafts = [{ id: 'all', name: 'All characters', traits: [], mode: 'all' }]);
+  if (hasMaxed() && !L.some(d => d.id === 'maxed')) L.splice(1, 0, { id: 'maxed', name: 'Everyone maxed', traits: [], mode: 'all', maxed: true }); // best teams if every character were fully upgraded
+  return L; }
+// the Maxed tab always shows the maxed draft; the Draft tab shows the others
+function activeDraft() { const L = draftDefs(); if (tab === 'maxed') return L.find(d => d.maxed) || L[0]; const R = L.filter(d => !d.maxed); return R.find(d => d.id === state.activeDraft) || R[0]; }
+const isDraftTab = () => tab === 'sim' || tab === 'maxed';
+const ownRun = () => draftRunning && workerDraft === activeDraft().id; // only one draft runs at a time
 function DS(id = activeDraft().id) { const d = simStore.drafts || (simStore.drafts = {}); return d[id] || (d[id] = {}); }
 // the characters a draft may use: those with all (or any) of its traits
 const ISO_NAMES = ['Green', 'Blue', 'Purple'];
@@ -610,7 +617,8 @@ function draftChars(def, chars) {
 }
 let labResult = null;
 
-function simInput() {
+function simInput(maxed = false) {
+  if (maxed) return maxedInput();
   const chars = owned().map(c => ({ id: c.id, name: c.name, strength: strength(c, state.weights), role: c.role || 'Brawler',
     traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null, empKit: c.empKit || null, stats: c.stats || null, isoClass: c.isoClass || null, abil: c.abilities || null, iso: num(c.iso), red: Math.min(num(c.red), num(c.yellow)) })); // a red star only counts under a yellow one
   const teams = allTeams(state).map(t => ({ id: t.id, name: t.name, coreIds: t.coreIds, altIds: t.altIds, synergy: t.synergy ?? 0.3 }));
@@ -621,12 +629,25 @@ function simInput() {
   for (const x of extras) for (const a of Object.values(x.kit || {})) for (let i = 0; i < a.text.length; i++) h = (h * 31 + a.text.charCodeAt(i)) | 0;
   return { chars, teams, hash: h, extras };
 }
+// every owned character as the game says it would be fully upgraded (max level, gear and abilities, 7+7 stars, max ISO-8 of its class).
+// Its fingerprint covers only who is owned and those maxed numbers, so a sync with new levels or gear leaves the maxed draft alone.
+function maxedInput() {
+  const base = simInput(false), byId = new Map(owned().map(c => [c.id, c]));
+  const chars = base.chars.map(x => { const m = byId.get(x.id)?.max; return m ? { ...x, strength: num(m.power) || x.strength, kit: m.kit || x.kit, empKit: m.empKit || x.empKit, stats: m.stats, isoClass: m.isoClass || x.isoClass,
+    abil: { basic: m.basic, special: m.special, ultimate: m.ultimate, passive: m.passive }, iso: num(m.iso8) || x.iso, red: 7 } : x; });
+  const hash0 = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength), c.stats || 0, c.isoClass || 0, c.role, c.traits, c.kit ? Object.values(c.kit).map(a => [a.text, a.start, a.cost]) : 0]), base.teams.map(t => [t.id, t.coreIds, t.altIds])]);
+  let h = 0; for (let i = 0; i < hash0.length; i++) h = (h * 31 + hash0.charCodeAt(i)) | 0;
+  return { chars, teams: base.teams, hash: h, extras: base.extras };
+}
+const hasMaxed = () => owned().some(c => c.max);
+// roster changes reset the sims and drafts, but not the maxed draft: it keeps its own fingerprint
+function simStoreReset() { const keep = simStore.drafts?.maxed; simStore = {}; if (keep) simStore.drafts = { maxed: keep }; }
 function simSaveNow() { try { localStorage.setItem(SIM_KEY, JSON.stringify(simStore)); } catch { /* quota: skip */ } }
 function simEnsure() {
   if (simWorker) return;
   const inp = simInput();
   const stale = simStore.hash !== undefined && simStore.hash !== inp.hash;
-  if (stale) { simStore = {}; toast('Roster changed: the draft starts over with the new data'); }
+  if (stale) { simStoreReset(); toast('Roster changed: the draft starts over with the new data'); }
   simStore.hash = inp.hash;
   simWorker = new Worker(new URL(`./sim-worker.js?v=${APP_VERSION}`, import.meta.url), { type: 'module' }); workerDraft = null; draftRunning = false;
   simWorker.onerror = (e) => { if (draftRunning) draftFail(`Worker error: ${e.message || 'unknown'}${e.lineno ? ` (${(e.filename || '').split('/').pop()}:${e.lineno})` : ''}`); };
@@ -643,7 +664,7 @@ function simEnsure() {
       { const lim = draftDefs().find(x => x.id === m.id)?.maxTeams || 0; if (lim && m.snap.locked.length > lim && workerDraft === m.id && Date.now() - (draftMaxSent[m.id] || 0) > 3000) { draftMaxSent[m.id] = Date.now(); simWorker.postMessage({ cmd: 'draftMax', id: m.id, n: lim }); } } // the engine missed the Max teams setting: send it again
       { const now = Date.now(); if (draftPace.id === m.id && draftPace.t && now > draftPace.t && m.snap.fights >= draftPace.f) { const r = (m.snap.fights - draftPace.f) / ((now - draftPace.t) / 1000); draftPace.rate = draftPace.rate ? draftPace.rate * 0.7 + r * 0.3 : r; } Object.assign(draftPace, { id: m.id, t: now, f: m.snap.fights }); }
       if (m.snap.done && !m.snap.drafting && m.snap.version && d.bracket?.version !== m.snap.version && !bracketPending) { bracketRun(true, m.snap.version, m.id); if (shown) refreshBracket(); }
-      if (tab === 'sim' && shown) updateDraftLive();
+      if (isDraftTab() && shown) updateDraftLive();
     }
     else if (m.type === 'draftInputs') { if (draftInitMsg?.id === m.id) Object.assign(draftInitMsg, { field: m.field, starts: m.starts }); }
     else if (m.type === 'draftSaved') { DS(m.id).saved = m.data; simSaveNow(); }
@@ -664,7 +685,8 @@ function draftStart() {
   simEnsure();
   const def = activeDraft();
   if (workerDraft !== def.id) {
-    const inp = simInput(), chars = draftChars(def, inp.chars);
+    const inp = simInput(!!def.maxed), chars = draftChars(def, inp.chars);
+    if (def.maxed) { const d = DS(def.id); if (d.mhash !== undefined && d.mhash !== inp.hash) { for (const k of ['saved', 'snap', 'bracket']) delete d[k]; toast('New characters or new maxed numbers: the maxed draft starts over'); } d.mhash = inp.hash; }
     if (chars.length < 5) { draftRunning = false; return toast(`Only ${chars.length} characters match this draft's filter; it needs at least 5.`); }
     if (workerDraft) simWorker.postMessage({ cmd: 'draftPause' }); // saves the other draft first
     const init = { cmd: 'draftInit', extras: inp.extras, id: def.id, chars, teams: inp.teams, maxTeams: def.maxTeams || 0, saved: DS().saved || null, seed: DS().seed || (DS().seed = (Date.now() % 1e9) | 0) };
@@ -691,7 +713,7 @@ function simRosterChanged() {
   clearInterval(simSaveTimer); clearInterval(draftSaveTimer);
   simWorker?.terminate(); simWorker = null; simRunning = false; draftRunning = false; bracketPending = false;
   const had = !!(DS().saved?.locked?.length || simStore.snap);
-  simStore = {}; labResult = null; simSaveNow();
+  simStoreReset(); labResult = null; simSaveNow();
   if (had) toast('Roster changed: the draft starts over with the new data');
   if (wasDraft && owned().length) draftStart(); else if (wasSim) simStart();
   return had;
@@ -704,6 +726,26 @@ function simTeamMult(teamId) {
 
 function lineupChips(names) { return `<div class="chips">${names.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div>`; }
 
+function draftCards(title) {
+  const speed = state.simSpeed || 'normal';
+  return `  <div class="card"><h2>${title}</h2>
+    ${draftPicker()}
+    <details class="move"><summary class="small muted">How the draft works</summary><p class="small muted" style="margin-top:6px">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more against that tier's other possible teams. Power shown is the in-game power of the five added up. Once every team is placed it keeps running: each team is challenged in turn with fresh luck, and only replaced if a better one wins twice. A replacement re-drafts the teams below it, since their pool changed. "Held N challenges" is how often a team has survived.</p></details>
+    <div class="chips">${['eco', 'normal', 'max'].map(sp => `<span class="chip ${sp === speed ? 'on' : ''}" data-act="simSpeed" data-s="${sp}">${sp}</span>`).join('')}</div>
+    <div class="row between" style="gap:10px"><div class="small muted" id="draft-count" style="flex:1;min-width:0">${draftCountText()}</div>
+      <div class="row" style="gap:6px;flex-shrink:0;white-space:nowrap">${ownRun() ? '<button class="btn" data-act="draftPause">Pause</button>' : `<button class="btn primary" data-act="draftStart">${DS().saved?.locked?.length ? 'Resume' : 'Start draft'}</button>`}
+      ${DS().saved?.locked?.length || DS().snap?.locked?.length ? '<button class="btn" data-act="draftRedo">Reset</button>' : ''}</div></div>
+    <div id="draft-box">${draftBody()}</div></div>
+
+  <div class="card" id="bracket-card">${bracketCard()}</div>
+`;
+}
+// best teams if every character you own were fully upgraded; only changes when you unlock someone
+function viewMaxed() {
+  if (!owned().length) return emptyState();
+  if (!hasMaxed()) return `<div class="card"><h2>Maxed draft</h2><p class="small muted">This drafts your best teams as if every character you own were fully upgraded, using the game's own maxed numbers. Sync your roster once (More → Connect → Sync roster) to load them.</p></div>`;
+  return draftCards('Maxed: your best teams if everyone were fully upgraded');
+}
 function viewSim() {
   if (!owned().length) return emptyState();
   const snap = simStore.snap;
@@ -711,17 +753,7 @@ function viewSim() {
   const lineups = snap?.lineups || [];
   const top = lineups.slice(0, 15);
   const labOpts = labOptions();
-  return `  <div class="card"><h2>Draft: your best team, then the next best without them</h2>
-    ${draftPicker()}
-    <details class="move"><summary class="small muted">How the draft works</summary><p class="small muted" style="margin-top:6px">Finds your single best 5, locks them, then the best 5 from who's left, and so on until everyone is placed. Each team is found by hill climbing: swap one member, or swap 2–3 for more of a trait the team already has (so 2 Gammas can become 5), keeping a change only if it wins more against that tier's other possible teams. Power shown is the in-game power of the five added up. Once every team is placed it keeps running: each team is challenged in turn with fresh luck, and only replaced if a better one wins twice. A replacement re-drafts the teams below it, since their pool changed. "Held N challenges" is how often a team has survived.</p></details>
-    <div class="chips">${['eco', 'normal', 'max'].map(sp => `<span class="chip ${sp === speed ? 'on' : ''}" data-act="simSpeed" data-s="${sp}">${sp}</span>`).join('')}</div>
-    <div class="row between" style="gap:10px"><div class="small muted" id="draft-count" style="flex:1;min-width:0">${draftCountText()}</div>
-      <div class="row" style="gap:6px;flex-shrink:0;white-space:nowrap">${draftRunning ? '<button class="btn" data-act="draftPause">Pause</button>' : `<button class="btn primary" data-act="draftStart">${DS().saved?.locked?.length ? 'Resume' : 'Start draft'}</button>`}
-      ${DS().saved?.locked?.length || DS().snap?.locked?.length ? '<button class="btn" data-act="draftRedo">Reset</button>' : ''}</div></div>
-    <div id="draft-box">${draftBody()}</div></div>
-
-  <div class="card" id="bracket-card">${bracketCard()}</div>
-
+  return `${draftCards('Draft: your best team, then the next best without them')}
   <div class="card"><h2>Matchup lab</h2>
     <p class="small muted">Pick any characters for each side (tap a slot), or fill a side from a saved team, then pit them against each other 1,000 times and see how much power one would need to break even with the other.</p>
     ${['A', 'B'].map(sd => labSide(sd, labOpts)).join('')}
@@ -781,11 +813,12 @@ ACTIONS.koRemove = (el) => { const def = activeDraft(); def.excludeIds = (def.ex
 ACTIONS.koClear = () => { const def = activeDraft(); def.excludeIds = []; koChanged(def); };
 function draftPicker() {
   const inp = simInput(), act = activeDraft();
-  const chips = draftDefs().map(d => `<span class="chip ${d.id === act.id ? 'on' : ''}" data-act="draftSwitch" data-id="${esc(d.id)}">${esc(d.name || draftLabel(d))} <span class="muted">${draftChars(d, inp.chars).length}</span></span>`).join('');
-  return `<div class="chips">${chips}<span class="chip" data-act="draftNew">+ New draft</span></div>
+  const chips = act.maxed ? '' : draftDefs().filter(d => !d.maxed).map(d => `<span class="chip ${d.id === act.id ? 'on' : ''}" data-act="draftSwitch" data-id="${esc(d.id)}">${esc(d.name || draftLabel(d))} <span class="muted">${draftChars(d, inp.chars).length}</span></span>`).join('');
+  return `${act.maxed ? '' : `<div class="chips">${chips}<span class="chip" data-act="draftNew">+ New draft</span></div>`}
     <div style="display:flex;align-items:center;gap:8px;margin:6px 0"><label class="small muted" for="draftMaxSel">Max teams</label><select id="draftMaxSel" data-act="draftMax" data-on="change" style="width:auto"><option value="0">All possible</option>${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(n => `<option value="${n}" ${act.maxTeams === n ? 'selected' : ''}>Best ${n}</option>`).join('')}</select></div>
     ${act.traits?.length || act.exclude?.length || act.minIso || act.minRed ? `<p class="small muted" style="margin:4px 0 8px">Only characters with ${[act.traits?.length ? `${act.mode === 'any' ? 'any' : 'all'} of: <b style="color:var(--text)">${esc(act.traits.join(', '))}</b>` : '', act.exclude?.length ? `none of: <b style="color:var(--text)">${esc(act.exclude.join(', '))}</b>` : '', act.minRed ? `<b style="color:var(--text)">${act.minRed}+ red stars</b> (each backed by a yellow star)` : '', act.minIso ? `ISO-8 at <b style="color:var(--text)">${isoName(act.minIso)}</b> or higher` : ''].filter(Boolean).join(', and ')} · <a href="#" data-act="draftEdit" onclick="return false">edit filter</a> · <a href="#" data-act="draftDelete" onclick="return false">delete this draft</a></p>` : ''}
-    ${koPicker(act)}`;
+    ${act.maxed ? `<p class="small muted" style="margin:4px 0 8px">Every character you own as the game says it would be fully upgraded: max level, gear and abilities (with the moves at those levels), 7 yellow and 7 red stars, and max ISO-8 in the class it uses now. These teams only change when you unlock someone. Each team shows its maxed power and where it is today.</p>` : ''}
+    ${act.maxed ? '' : koPicker(act)}`;
 }
 const draftMaxSent = {};
 let nd = null; // the draft being created or edited
@@ -856,8 +889,9 @@ ACTIONS.draftDelete = () => {
 };
 const draftPace = { id: null, t: 0, f: 0, rate: 0 }; // fights per second, smoothed
 function draftCountText() {
-  const d = DS().snap; if (!d) return DS().saved?.locked?.length ? `${DS().saved.locked.length} teams drafted (paused)` : 'Not started';
-  const p = draftRunning ? (draftPace.id === activeDraft().id && draftPace.rate ? ` · ${Math.round(draftPace.rate).toLocaleString()}/s` : '') : ' (paused)';
+  const other = draftRunning && !ownRun() ? ` (paused while the ${workerDraft === 'maxed' ? 'maxed' : 'other'} draft runs; one runs at a time)` : '';
+  const d = DS().snap; if (!d) return DS().saved?.locked?.length ? `${DS().saved.locked.length} teams drafted${other || ' (paused)'}` : `Not started${other}`;
+  const p = ownRun() ? (draftPace.id === activeDraft().id && draftPace.rate ? ` · ${Math.round(draftPace.rate).toLocaleString()}/s` : '') : draftRunning ? ` (paused while the ${workerDraft === 'maxed' ? 'maxed' : 'other'} draft runs; one runs at a time)` : ' (paused)';
   if (!d.done || d.drafting) return `Drafting team #${d.locked.length + 1} · ${d.remaining} characters left · ${d.fights.toLocaleString()} fights${p}`;
   const ch = d.checks || 0, cg = d.changes || 0; // older saves don't have these
   return `${d.locked.length} team${d.locked.length === 1 ? '' : 's'} · ${ch.toLocaleString()} challenge${ch === 1 ? '' : 's'}, ${cg} change${cg === 1 ? '' : 's'} · ${d.fights.toLocaleString()} fights${p}`;
@@ -867,17 +901,18 @@ const gamePower = (ids) => ids.reduce((s, id) => { const c = state.chars.find(x 
 // team names (A-Force, "Gamma + Kang", "Chrome Strike Force"…): see names.js
 const teamNames = (list) => namesFor(list, (id) => state.chars.find(c => c.id === id), owned());
 const teamName = (ids) => teamNames([ids])[0];
+const maxPower = (ids) => ids.reduce((s, id) => { const c = state.chars.find(x => x.id === id); return s + num(c?.max?.power || c?.power); }, 0);
 function draftTeamRow(L, i) {
   const chars = L.ids.map(id => state.chars.find(c => c.id === id) || { id, name: id });
   const held = L.defended ? `<span class="small muted"> · held ${L.defended} challenge${L.defended === 1 ? '' : 's'}</span>` : L.replaced ? '<span class="tag">new</span>' : '';
-  return `<div class="item" style="align-items:flex-start"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><span><b>${esc(L.name || teamName(L.ids))}</b>${held}</span><span class="score">${fmt(gamePower(L.ids))}</span></div>
+  return `<div class="item" style="align-items:flex-start"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><span><b>${esc(L.name || teamName(L.ids))}</b>${held}</span><span class="score">${L.maxed ? fmt(maxPower(L.ids)) : fmt(gamePower(L.ids))}</span></div>${L.maxed ? `<div class="small muted">today ${fmt(gamePower(L.ids))} · ${Math.round(100 * gamePower(L.ids) / (maxPower(L.ids) || 1))}% of maxed${(() => { const far = chars.filter(c => c.max?.power).map(c => [c, num(c.power) / num(c.max.power)]).sort((a, b) => a[1] - b[1])[0]; return far && far[1] < 0.9 ? ` · furthest behind: ${esc(far[0].name)} (${Math.round(far[1] * 100)}%)` : ''; })()}</div>` : ''}
     <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${chars.map(c => `<span class="chip" data-act="char" data-id="${esc(c.id)}" style="display:inline-flex;align-items:center;gap:4px">${avatar(c, 'sm')}${esc(c.name)}</span>`).join('')}</div></div></div>`;
 }
 function draftBody() { return `<div id="draft-cur">${draftCur()}</div><div id="draft-list">${draftList()}</div>`; }
 let draftRunaways = null;
 function runawayNote() { const r = draftRunaways; return r ? `<div class="small" style="margin:8px 0 0;color:var(--bad)">${r.count} fight${r.count === 1 ? '' : 's'} stopped early because an ability kept looping (scored on remaining health). Latest: ${esc(r.list[0])} <button class="btn" data-act="copyRunaways">Copy details</button></div>` : ''; }
 ACTIONS.copyRunaways = () => navigator.clipboard?.writeText(`Fights stopped because an ability looped (${draftRunaways?.count || 0} in all), Squad Lab v${APP_VERSION}:\n` + (draftRunaways?.list || []).join('\n')).then(() => toast('Copied'), () => toast('Copy failed'));
-function draftList() { const locked = DS().snap?.locked || []; return runawayNote() + (locked.length ? `<div class="list" style="margin-top:8px">${(() => { const nm = teamNames(locked.map(L => L.ids)); return locked.map((L, i) => draftTeamRow({ ...L, name: nm[i] }, i)).join(''); })()}</div>` : ''); }
+function draftList() { const locked = DS().snap?.locked || []; return runawayNote() + (locked.length ? `<div class="list" style="margin-top:8px">${(() => { const nm = teamNames(locked.map(L => L.ids)); const mx = !!activeDraft().maxed; return locked.map((L, i) => draftTeamRow({ ...L, name: nm[i], maxed: mx }, i)).join(''); })()}</div>` : ''); }
 function draftCur() {
   if (draftProblem) return `<div class="card" style="margin:10px 0 0;border-color:var(--bad)"><b>${draftProblem.stuck ? 'The draft has stopped making progress' : 'The draft hit an error'}</b>
     <pre class="small" style="white-space:pre-wrap;margin:6px 0">${esc(draftProblem.text)}</pre>
@@ -892,12 +927,12 @@ let bracketPending = false, bracketVersion = 0;
 function bracketRun(fresh, version, id = activeDraft().id) {
   const d = DS(id), L = d.snap?.locked || d.saved?.locked; if (!L || L.length < 2) return;
   bracketVersion = version ?? d.snap?.version;
-  simEnsure(); const inp = simInput();
+  simEnsure(); const inp = simInput(!!draftDefs().find(x => x.id === id)?.maxed);
   if (fresh || !d.bracketSeed) d.bracketSeed = (Date.now() % 1e9) | 0;
   bracketPending = true;
   simWorker.postMessage({ cmd: 'bracket', extras: inp.extras, id, chars: inp.chars, teams: inp.teams, lineups: L.map(x => x.ids), n: 100, seed: d.bracketSeed });
 }
-function refreshBracket() { const c = $('#bracket-card'); if (c && tab === 'sim') { c.innerHTML = bracketCard(); bind(c); } }
+function refreshBracket() { const c = $('#bracket-card'); if (c && isDraftTab()) { c.innerHTML = bracketCard(); bind(c); } }
 function bracketCard() {
   const d = DS().snap, B = DS().bracket;
   if (!d?.done) return `<h2>Bracket</h2><p class="small muted">When the draft is finished, its teams play a knockout bracket: seeded by draft order, top seeds get byes, each match is 100 fights, and a 50–50 tie goes to one grudge match.</p>`;
@@ -932,14 +967,14 @@ function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
 // draft health: errors from the worker, and a watchdog for no progress
 let draftProblem = null, draftLastMsg = 0;
 const draftWhat = () => { const st = DS().snap; const c = st?.cur; return `Draft "${activeDraft().name || 'All characters'}", ${st?.drafting || !st?.done ? `drafting team #${(st?.locked?.length || 0) + 1}` : `challenging team #${(st?.slot ?? 0) + 1}`}, ${(st?.fights || 0).toLocaleString()} fights${c?.names ? `\nTesting: ${c.names.join(', ')}` : ''}`; };
-function draftFail(text, stuck = false) { draftProblem = { text: `${draftWhat()}\n${text}\n(Squad Lab v${APP_VERSION}, ${owned().length} characters)`, stuck }; if (!stuck) draftRunning = false; if (stuck) draftReplay(); if (tab === 'sim') updateDraftLive(); }
+function draftFail(text, stuck = false) { draftProblem = { text: `${draftWhat()}\n${text}\n(Squad Lab v${APP_VERSION}, ${owned().length} characters)`, stuck }; if (!stuck) draftRunning = false; if (stuck) draftReplay(); if (isDraftTab()) updateDraftLive(); }
 // a stuck draft: replay it in a second worker from the same save and seed, naming each fight before it runs; the last one named before it goes quiet is the fight that never ends
 let draftInitMsg = null, replayWorker = null;
 function draftReplay() {
   if (replayWorker || !draftInitMsg) return;
   const P = draftProblem, base = P.text, init = { ...draftInitMsg, saved: DS(draftInitMsg.id).saved || draftInitMsg.saved };
   let last = null, lastAt = Date.now(); const t0 = Date.now();
-  const show = (s) => { if (draftProblem === P) { P.text = `${base}\n${s}`; if (tab === 'sim') updateDraftLive(); } };
+  const show = (s) => { if (draftProblem === P) { P.text = `${base}\n${s}`; if (isDraftTab()) updateDraftLive(); } };
   const stop = (s) => { clearInterval(timer); try { replayWorker.terminate(); } catch { /* */ } replayWorker = null; show(s); };
   show('Replaying the draft to find the fight that never ends (up to 3 minutes)…');
   replayWorker = new Worker(new URL(`./sim-worker.js?v=${APP_VERSION}`, import.meta.url), { type: 'module' });

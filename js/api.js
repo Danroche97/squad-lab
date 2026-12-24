@@ -193,14 +193,33 @@ export async function fetchRoster(api) {
   // locked characters have no level; only owned ones go into the roster
   const mine = roster.filter(c => c.owned);
   // ability kits (move text + energy) at each character's current ability levels
-  let kitNote = '';
+  let kitNote = '', byId = new Map();
   try {
     const cat = await getAll(api, '/game/v1/characters?abilityKits=full&traitFormat=id&itemFormat=id&lang=en&urls=none&status=playable', 25);
-    const byId = new Map((cat.data || []).map(ch => [ch.id, ch]));
+    byId = new Map((cat.data || []).map(ch => [ch.id, ch]));
     let n = 0;
     for (const c of mine) { const ch = byId.get(c.id); const k = kitAt(ch?.abilityKit, c); if (k) { c.kit = k; n++; } const ek = kitAt(ch?.empoweredAbilityKit, c); if (ek && Object.values(ek).some(a => a.text.trim())) c.empKit = ek; /* Empowered Thanos: his other kit, at his ability levels */ }
     kitNote = `${n} move sets`;
   } catch (e) { kitNote = 'moves not loaded (' + e.message + ')'; }
+  // "everyone maxed": the game's own numbers for each owned character at max level, gear and abilities, 7 yellow + 7 red stars,
+  // and max ISO-8 in the class it already uses (none set: no ISO-8). One pass over the catalogue per ISO class in use.
+  try {
+    const mineById = new Map(mine.map(c => [c.id, c])), byCls = new Map();
+    for (const c of mine) { const k = c.isoClass?.cls || ''; if (!byCls.has(k)) byCls.set(k, new Set()); byCls.get(k).add(c.id); }
+    let n = 0;
+    for (const [cls, ids] of byCls) {
+      const res = await getAll(api, `/game/v1/characterInstances?charYellow=7&charRed=7&statsFormat=csv&itemFormat=id&traitFormat=id&charStatus=playable&lang=en&urls=none${cls ? `&charIso8=${cls},max` : ''}`, 100);
+      for (const o of res.data || []) {
+        const c = mineById.get(o.id), st = parseStats(o.stats); if (!c || !ids.has(o.id) || o.mission || !st) continue;
+        const lv = { basic: o.basic, special: o.special, ultimate: o.ultimate, passive: o.passive };
+        c.max = { stats: st, power: o.power, level: o.level, gearTier: o.gearTier, activeYellow: o.activeYellow ?? 7, activeRed: Math.min(7, o.activeRed ?? 7), ...lv, iso8: isoFromApi(o.iso8), isoClass: isoClassFromApi(o.iso8) };
+        const ch = byId.get(o.id), k = kitAt(ch?.abilityKit, lv), ek = kitAt(ch?.empoweredAbilityKit, lv);
+        if (k) c.max.kit = k; if (ek && Object.values(ek).some(a => a.text.trim())) c.max.empKit = ek;
+        n++;
+      }
+    }
+    kitNote += n ? ` · ${n} maxed` : ' · maxed stats not loaded (no data)';
+  } catch (e) { kitNote += ` · maxed stats not loaded (${e.message})`; }
   // summons (Doombots, Ultron's bots…) and other non-playable forms (Empowered Thanos…): names, traits and move sets at max level
   const extras = []; let extraErr = '';
   for (const status of ['summon', 'unplayable', 'other', 'war', 'operator', 'nue', 'model']) {
