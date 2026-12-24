@@ -18,12 +18,14 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 126; // bump with sw.js VERSION
+const APP_VERSION = 127; // bump with sw.js VERSION
 const persist = () => save(state);
 
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2600);
+function toast(msg, undo) { // undo: optional function behind an "Undo" button
+  const t = $('#toast'); t.textContent = msg;
+  if (undo) { const b = document.createElement('button'); b.className = 'btn'; b.style.marginLeft = '10px'; b.textContent = 'Undo'; b.onclick = () => { t.hidden = true; undo(); }; t.appendChild(b); }
+  t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), undo ? 6000 : 2600);
 }
 
 /* ------------------------------ navigation ------------------------------ */
@@ -741,6 +743,7 @@ function simEnsure() {
     else if (m.type === 'saved') { simStore.saved = m.data; simSaveNow(); }
     else if (m.type === 'matchup') { labResult = m; if (tab === 'sim') render(); }
     else if (m.type === 'draftError') { draftFail(`Error: ${m.message}\nFight: ${m.fight}\nStep: ${m.status}\n${m.stack}`); }
+    else if ((m.type === 'draft' || m.type === 'draftSaved') && staleDraft.has(m.id)) { /* from before a KO change: dropped until the worker restarts that draft */ }
     else if (m.type === 'draft') {
       draftLastMsg = Date.now(); if (draftProblem?.stuck) draftProblem = null; if (m.runaways) draftRunaways = m.runaways;
       const d = DS(m.id), shown = m.id === activeDraft().id; d.snap = m.snap;
@@ -749,7 +752,7 @@ function simEnsure() {
       if (m.snap.done && !m.snap.drafting && m.snap.version && d.bracket?.version !== m.snap.version && !bracketPending) { bracketRun(true, m.snap.version, m.id); if (shown) refreshBracket(); }
       if (isDraftTab() && shown) updateDraftLive();
     }
-    else if (m.type === 'draftInputs') { if (draftInitMsg?.id === m.id) Object.assign(draftInitMsg, { field: m.field, starts: m.starts }); }
+    else if (m.type === 'draftInputs') { staleDraft.delete(m.id); if (draftInitMsg?.id === m.id) Object.assign(draftInitMsg, { field: m.field, starts: m.starts }); }
     else if (m.type === 'draftSaved') { DS(m.id).saved = m.data; simSaveNow(); }
     else if (m.type === 'bracket') { bracketPending = false; DS(m.id).bracket = { ...m.data, version: bracketVersion }; simSaveNow(); if (m.id === activeDraft().id) refreshBracket(); }
   };
@@ -880,20 +883,44 @@ function koMatches(def) {
 function koPicker(def) {
   const ids = def.excludeIds || [], name = (id) => state.chars.find(c => c.id === id)?.name || id;
   return `<details ${ids.length || koQuery ? 'open' : ''} style="margin:6px 0 8px"><summary class="small">Unavailable characters (KO'd)${ids.length ? ` · ${ids.length}` : ''}</summary>
-    <p class="small muted" style="margin:6px 0">For modes where a KO'd character stays out for later fights. They're left out of this ${runOf(def) ? 'whole run (every filter)' : 'draft only'}; teams drafted before the first one that used them are kept.</p>
+    <p class="small muted" style="margin:6px 0">For modes where a KO'd character stays out for later fights. They're left out of this ${runOf(def) ? 'whole run (every filter)' : 'draft only'}; teams drafted before the first one that used them are kept. Quicker: tap <b>KO'd</b> on a drafted team to mark all five, or double-tap one character in a team.</p>
     <input type="search" id="koFind" data-act="koFind" data-on="input" value="${esc(koQuery)}" placeholder="Search a character to mark KO'd">
     <div id="koList">${koMatches(def)}</div>
     ${ids.length ? `<div class="chips" style="margin-top:8px">${ids.map(id => `<span class="chip" style="border-color:var(--bad)" data-act="koRemove" data-id="${esc(id)}">${esc(name(id))} ✕</span>`).join('')}<span class="chip" data-act="koClear">Clear all</span></div>` : ''}</details>`;
 }
 ACTIONS.koFind = (el) => { koQuery = el.value; const box = document.getElementById('koList'); if (box) { box.innerHTML = koMatches(activeDraft()); bind(box); } };
+const staleDraft = new Set(); // drafts whose worker updates predate a KO change
 const koOwner = (def) => runOf(def) || def; // a run's KO list is shared by all its filters
+// mark characters KO'd straight from a drafted team (the KO button, or a double tap on one character); Undo puts the teams back
+function koMark(ids) {
+  const def = activeDraft(); if (def.maxed) return;
+  const o = koOwner(def), prev = [...(o.excludeIds || [])], add = ids.filter(id => !prev.includes(id));
+  if (!add.length) return toast(ids.length > 1 ? 'Already marked KO\'d' : 'Already KO\'d');
+  const keys = o.run ? o.filters.map(f => o.id + RUN_SEP + f.id) : [def.id], before = JSON.stringify(keys.map(k => [k, simStore.drafts?.[k] || null]));
+  o.excludeIds = [...prev, ...add]; koChanged(def);
+  const nm = (id) => state.chars.find(c => c.id === id)?.name || id;
+  toast(`${add.length === 1 ? nm(add[0]) : add.length + ' characters'} marked KO'd`, () => {
+    draftPause(); o.excludeIds = prev; const d = simStore.drafts || (simStore.drafts = {});
+    for (const [k, v] of JSON.parse(before)) { if (v) d[k] = v; else delete d[k]; if (workerDraft === k) { workerDraft = null; staleDraft.add(k); } }
+    koChanged(def); toast('KO undone');
+  });
+}
+ACTIONS.koTeam = (el, e) => { e?.stopPropagation(); koMark(el.dataset.ids.split(',')); };
+// one tap opens the character, two quick taps mark them KO'd
+let charTap = null;
+ACTIONS.draftChar = (el, e) => {
+  e?.stopPropagation(); const id = el.dataset.id;
+  if (charTap?.id === id) { clearTimeout(charTap.t); charTap = null; return koMark([id]); }
+  if (charTap) clearTimeout(charTap.t);
+  charTap = { id, t: setTimeout(() => { charTap = null; openChar(id); }, 300) };
+};
 function koChanged(def) {
   const auto = draftRunning || state.draftAuto; draftPause();
   const own = koOwner(def), out = new Set(own.excludeIds || []);
   for (const id of own.run ? own.filters.map(f => own.id + RUN_SEP + f.id) : [def.id]) {
     const d = DS(id);
     for (const k of ['saved', 'snap']) { const L = d[k]?.locked; if (L) { const i = L.findIndex(t => t.ids.some(x => out.has(x))); if (i >= 0) L.length = i; } }
-    delete d.bracket; if (workerDraft === id) workerDraft = null; // re-sent with the new pool
+    delete d.bracket; if (workerDraft === id) { workerDraft = null; staleDraft.add(id); } // re-sent with the new pool; its in-flight updates are old
   }
   persist(); simSaveNow(); if (auto) draftStart(); render();
 }
@@ -1000,7 +1027,8 @@ function draftTeamRow(L, i) {
   const chars = L.ids.map(id => state.chars.find(c => c.id === id) || { id, name: id });
   const held = L.defended ? `<span class="small muted"> · held ${L.defended} challenge${L.defended === 1 ? '' : 's'}</span>` : L.replaced ? '<span class="tag">new</span>' : '';
   return `<div class="item" style="align-items:flex-start"><div class="rank ${i < 3 ? 'r' + (i + 1) : ''}">${i + 1}</div><div class="grow"><div class="row between"><span><b>${esc(L.name || teamName(L.ids))}</b>${held}</span><span class="score">${L.maxed ? fmt(maxPower(L.ids)) : fmt(gamePower(L.ids))}</span></div>${L.maxed ? `<div class="small muted">today ${fmt(gamePower(L.ids))} · ${Math.round(100 * gamePower(L.ids) / (maxPower(L.ids) || 1))}% of maxed${(() => { const far = chars.filter(c => c.max?.power).map(c => [c, num(c.power) / num(c.max.power)]).sort((a, b) => a[1] - b[1])[0]; return far && far[1] < 0.9 ? ` · furthest behind: ${esc(far[0].name)} (${Math.round(far[1] * 100)}%)` : ''; })()}</div>` : ''}
-    <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${chars.map(c => `<span class="chip" data-act="char" data-id="${esc(c.id)}" style="display:inline-flex;align-items:center;gap:4px">${avatar(c, 'sm')}${esc(c.name)}</span>`).join('')}</div></div></div>`;
+    <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${chars.map(c => `<span class="chip" data-act="${L.maxed ? 'char' : 'draftChar'}" data-id="${esc(c.id)}" style="display:inline-flex;align-items:center;gap:4px;touch-action:manipulation">${avatar(c, 'sm')}${esc(c.name)}</span>`).join('')}
+    ${L.maxed ? '' : `<button class="btn" style="padding:4px 10px;font-size:12px" data-act="koTeam" data-ids="${esc(L.ids.join(','))}">KO'd</button>`}</div></div></div>`;
 }
 function draftBody() { return `<div id="draft-cur">${draftCur()}</div><div id="draft-list">${draftList()}</div>`; }
 let draftRunaways = null;
