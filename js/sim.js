@@ -67,7 +67,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 124;
+export const ENGINE_VERSION = 125;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -653,7 +653,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
             const pct = Math.max(0, o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0));
             const mod = o.hp || o.critAdd ? { ...st.mod, ...(o.hp ? { hp: o.hp } : {}), critAdd: (st.mod?.critAdd || 0) + (o.critAdd || 0) * (o.critPer ? perN(o.critPer, u, primary) : 1) } : st.mod;
             const drain = o.drain || st.mod?.drain;
-            const hits = Math.min(10, (o.hits || 1) + (o.hitsMaybe ? Math.floor(rnd() * (o.hitsMaybe + 1)) : 0) + (o.extraPer ? Math.min(o.extraMax ?? 10, perN(o.extraPer, u, primary)) : 0));
+            const hits = Math.min(10, (o.hits || 1) + (o.hitsMaybe ? Math.floor(rnd() * (o.hitsMaybe + 1)) : 0) + (o.extraPer ? Math.min(o.extraMax ?? 10, perN(o.extraPer, u, primary)) : 0)); st.bonusHits = hits - 1; /* "lose 1 Charged per successful Bonus Attack" */
             for (const t of R()) if ((!o.skipHas || !has(t, o.skipHas)) && (!o.onlyHas || has(t, o.onlyHas))) for (let h = 0, hh = o.hitsPerT ? Math.min(10, perN(o.hitsPerT, u, t)) : hits; h < hh; h++) {
               if (hit(u, t, pct / SIM.kitPct, o.pp ? o.pp / SIM.kitPct : o.pierce, !st.field, st.sure, mod)) st.crit = true;
               if (drain && u.alive && !has(u, 'Heal Block')) u.hp = Math.min(u.maxHp, u.hp + lastDmg * drain / 100);
@@ -690,7 +690,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
           if (o.effect !== 'Trauma' && (isPositive(o.effect) ? t.side !== u.side && has(t, 'Safeguard') : has(t, 'Trauma'))) continue; // Safeguard / Trauma
           (st.clearedFx || (st.clearedFx = {}))[o.effect] = 1;
           if (o.keep != null) { if (t.fx.get(o.effect) > o.keep) { if (o.keep > 0) t.fx.set(o.effect, o.keep); else t.fx.delete(o.effect); lost(t, o.effect, st); } continue; }
-          const v = (t.fx.get(o.effect) || 0) - (o.n || 99) * (o.per ? perN(o.per, u, primary) : 1);
+          const v = (t.fx.get(o.effect) || 0) - (o.n || 99) * (o.per ? perN(o.per, u, primary) : o.perBonus ? st.bonusHits || 0 : 1);
           if (v > 0) t.fx.set(o.effect, v); else { t.fx.delete(o.effect); if (!isPositive(o.effect)) on.cleansed && emit('cleansed', { subject: t, n: 1 }); }
           lost(t, o.effect, st);
         } break;

@@ -564,6 +564,7 @@ function clause(s, ctx) {
   if ((m = s.match(/^heal (?:self )?(?:for )?(\d+)% of (?:this character's )?max health \+ (\d+)% of (?:this character's )?max health per (.+)$/i)) && perSpec(m[3].replace(/\s+or\s+[A-Z][\w ]+? ally$/, ' ally'), T)) return done([{ op: 'heal', to: 'self', pct: +m[1], src: 'self', per: { ...perSpec(m[3].replace(/\s+or\s+[A-Z][\w ]+? ally$/, ' ally'), T), pct: +m[2] } }]);
   if ((m = s.match(/^mind control the primary target to attack the most injured enemy$/i))) { const o = { op: 'mc', n: 1, from: 'primary', at: 'injuredEnemy', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
   if ((m = s.match(/^apply ([A-Z][\w ]+?) \+ (\d+) random (positive|negative) effects? to (.+)$/)) && effectAt(m[1])) { const to = target(m[4], 'self', T); return done([{ op: 'apply', effect: effectAt(m[1]), count: 1, ...to }, { op: 'randFx', n: +m[2], kind: /pos/i.test(m[3]) ? 'pos' : 'neg', ...to }]); }
+  if ((m = s.match(/^lose (\d+) ([A-Z][\w ]+?) per successful bonus attack$/i)) && effectAt(m[2]) && ctx.lastAttack?.extraPer) return done([{ op: 'clearFx', effect: effectAt(m[2]), n: +m[1], perBonus: true, to: 'self' }]);
   s = s.replace(/\s+as well$/i, '').replace(/\s+per successful bonus attack$/i, '').replace(/(by \+?\d+),\s+on\b/i, '$1 on').replace(/\s+with unlimited range\b/i, '');
   // mind control: enemies attack the primary target (or each other)
   if ((m = s.match(/^mind control (\d+|an?|one|two|three) (?:random )?(?:non-summoned )?(?:adjacent )?enem(?:y|ies) to attack (a different random enemy|the primary target)$/i))) { const o = { op: 'mc', n: n(m[1]), from: 'randomEnemy', at: /random/i.test(m[2]) ? 'randomEnemy' : 'primary', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
@@ -1186,7 +1187,7 @@ function tidy(s) {
     .replace(/^(On Spawn), (on|in) (?:crucible offense|raids?)[:,]/i, 'In RAIDS,');
 }
 export function parseAbility(text, traits = [], kind = 'basic') {
-  const steps = [], skipped = [], unread = [];
+  const steps = [], skipped = [], unread = [], group = new Map();
   if (!text) return { steps, skipped, unread };
   const ctx = { traits, last: null, kind };
   const raw = String(text).replace(/<[^>]+>/g, '').replace(/\r/g, '').split(/\n+/).map(l => l.trim()).filter(Boolean);
@@ -1234,7 +1235,7 @@ export function parseAbility(text, traits = [], kind = 'basic') {
     if (head?.skip) { skipped.push(line); continue; }
     // inline header: "On enemy Death: Attack the most injured enemy..."
     { const im = line.match(/^([^:]{6,160}):\s+(.+)$/); if (im && !head) { const tg = trigger(im[1], traits) || (/^(?:if|while|during)\b/i.test(im[1]) ? { when: null } : null); if (tg) line = im[1] + ', ' + im[2]; } }
-    let hd = head; if (hd?.react) { line = hd.text + ', ' + line; hd = null; }
+    let hd = head; if (hd?.react) { line = hd.text + ', ' + line; hd = null; } const n0 = steps.length;
     for (let sent of sentences(line).map(doFollowing).flatMap(x => x.split(/\s+\+\s+(?=if\s)|,\s+(?=otherwise\s)/i).map((y, i) => (i ? y.replace(/^if/i, 'If').replace(/^otherwise\s+/i, 'Otherwise, ') : y))).flatMap(x => expandTriggers(x, traits))) {
       if (MODE_GATED.test(sent)) { skipped.push(sent); continue; }
       if (NO_EFFECT.test(sent)) { steps.push({ when: 'static', cond: null, ops: [{ op: 'note' }] }); continue; }
@@ -1323,8 +1324,17 @@ export function parseAbility(text, traits = [], kind = 'basic') {
       if (when === 'static' && cond?.k === 'selfHp' && ops.every(o => o.op === 'stat' && o.to === 'self')) { steps.push({ when, cond: null, ops: [{ op: 'aura', who: 'allies', selfOnly: true, traits: [], hp: { dir: cond.dir, pct: cond.pct }, stats: ops.map(({ stat, key, pct }) => ({ stat, key, pct })) }] }); continue; }
       steps.push(ev ? { when, ev, cond, ops } : { when, cond, ops });
     }
+    if (hd?.cond) for (let i = n0; i < steps.length; i++) group.set(steps[i], hd); /* bullets under one "if …:" header */
   }
-  return { steps, skipped, unread };
+  // bullets under one "if …:" header run together: the condition is checked once, before any of them
+  // (Silver Samurai: "if 5 or more Charged: > Lose 3 Charged > Barrier self … > Gain Revive Once" must not re-check Charged after losing 3)
+  const merged = [];
+  for (const st of steps) {
+    const prev = merged[merged.length - 1];
+    if (prev && group.get(st) && group.get(st) === group.get(prev) && st.when === prev.when && !st.follow && !prev.follow && JSON.stringify(st.ev || null) === JSON.stringify(prev.ev || null) && JSON.stringify(st.cond) === JSON.stringify(prev.cond)) { prev.ops = [...prev.ops, ...st.ops]; continue; }
+    merged.push(st);
+  }
+  return { steps: merged, skipped, unread };
 }
 
 /** Parse a whole kit { basic, special, ultimate, passive } of { name, text, start, cost }. */

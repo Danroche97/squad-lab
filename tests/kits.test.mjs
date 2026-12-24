@@ -923,3 +923,24 @@ test('an ally using their Special triggers "when an ally uses their Special" in 
   const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')).join(' | ');
   assert.ok(/Caster uses Sp/.test(T) && /Watcher gains Offense Up/.test(T), T);
 });
+
+test('bullets under one "if …:" header are checked once (Silver Samurai loses 3 Charged and still gets the rest)', () => {
+  const p = parseKit({ passive: { name: 'P', text: "On enemy Turn, if this character has 5 or more Charged, does not have Disrupted, Taunt, or Revive Once, and is above 50% Health:\n > Lose 3 Charged.\n > Barrier self for 30% of this character's Max Health.\n > Gain Taunt, Revive Once, and 3 Deflect." } }, []).passive;
+  assert.equal(p.unread.length, 0, p.unread.join(' | '));
+  assert.equal(p.steps.length, 1);
+  assert.deepEqual(p.steps[0].ops.map(o => o.op), ['clearFx', 'barrier', 'apply', 'apply', 'apply']);
+});
+
+test('"lose 1 Charged per successful Bonus Attack" spends one Charged per repeat', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const S = { id: 'S', name: 'Sam', strength: 1e5, role: 'Brawler', traits: ['HERO'], stats: st(1e9, 100, 300), kit: { basic: { name: 'B', text: 'Attack primary target for 10% damage.' },
+    ultimate: { name: 'U', cost: 0, start: 9, text: 'Attack primary target for 200% Piercing.\nRepeat this attack for each Charged on this character, up to a maximum of 10 times. Lose 1 Charged per successful Bonus Attack.' },
+    passive: { name: 'P', text: 'On Spawn, gain +8 Charged.' } } };
+  const E = [{ id: 'e', name: 'Foe', strength: 1e5, role: 'Brawler', traits: ['VILLAIN'], stats: st(1e12, 1, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } }];
+  setKnownTraits(['HERO', 'VILLAIN']);
+  const log = []; fight([S], E, rng32(1), new Map(), { log, maxActions: 2 });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, ''));
+  const uses = T.map((x, i) => /uses U/.test(x) ? i : -1).filter(i => i >= 0);
+  const hitsAfter = (i, j) => T.slice(i, j).filter(x => /Sam hits Foe/.test(x)).length;
+  assert.equal(hitsAfter(uses[0], uses[1]), 9); assert.equal(hitsAfter(uses[1], uses[2] ?? T.length), 1);
+});
