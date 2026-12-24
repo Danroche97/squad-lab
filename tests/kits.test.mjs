@@ -891,3 +891,35 @@ test('a looping fight is stopped, scored on health, and reported with the move t
   assert.ok(r && (r.winner === 0 || r.winner === 1));
   assert.equal(S.runaways.count, n0 + 1); assert.match(S.runaways[0], /Looper vs Other — turn \d+: .*×\d+/);
 });
+
+test('maxed-kit wording: lists keep their turns, new triggers, named energy, copy to a target', () => {
+  const K = (ab, text, tr = []) => { const r = parseKit({ [ab]: { name: 'X', cost: 4, text } }, tr)[ab]; assert.equal(r.unread.length, 0, r.unread.join(' | ')); return r.steps; };
+  const jean = K('special', 'Apply the following negative effects for 2 turns to all enemies: Defense Down, Heal Block, and Disrupted.')[0].ops;
+  assert.deepEqual(jean.map(o => [o.effect, o.count, o.to]), [['Defense Down', 2, 'enemies'], ['Heal Block', 2, 'enemies'], ['Disrupted', 2, 'enemies']]);
+  const pun = K('passive', 'When a VIGILANTE or DEFENDER ally uses their Special Ability, attack the most injured enemy for 125% Piercing.', ['VIGILANTE', 'DEFENDER'])[0];
+  assert.equal(pun.ev.type, 'allyAbility'); assert.deepEqual(pun.ev.abs, ['special']);
+  const ds = K('passive', 'The first time an ally dies, generate 2 Ultimate Ability Energy for this character.')[0];
+  assert.equal(ds.ev.type, 'allyDeath'); assert.equal(ds.cond.k, 'once'); assert.deepEqual(ds.ops[0], { op: 'energy', n: 2, which: 'ultimate', to: 'self' });
+  assert.equal(K('passive', 'On enemy Revive, apply Blind to that enemy.')[0].ev.type, 'enemyRevived');
+  assert.deepEqual(K('special', 'Copy all negative effects from self and all allies to primary target.')[0].ops[0].to, 'primary');
+  assert.deepEqual(K('special', 'Copy all positive effects from primary target to self.')[0].ops[0].from, { to: 'primary' });
+  const sup = K('ultimate', 'Generate 1 Special Ability Energy for self and all SINISTER SIX allies.', ['Sinister Six', 'SINISTER SIX'])[0].ops[0];
+  assert.equal(sup.to, 'allies'); assert.ok(!sup.allTraits, 'two spellings of one trait are one trait');
+  assert.equal(K('passive', 'Gain +30% Piercing for self and HEROES FOR HIRE allies.', ['HEROES FOR HIRE'])[0].ops[0].to, 'allies');
+  const mad = K('passive', 'Lower Crit Chance by 50% for all MUTANT enemies.', ['MUTANT'])[0].ops[0];
+  assert.deepEqual([mad.op, mad.critSub, mad.etraits], ['aura', 0.5, ['MUTANT']]);
+  assert.equal(K('special', 'This attack will always Crit the primary target.')[0].ops[0].alwaysCrit, true);
+});
+
+test('an ally using their Special triggers "when an ally uses their Special" in the sim', () => {
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const A = [
+    { id: 'C', name: 'Caster', strength: 1e5, role: 'Support', traits: ['HERO'], stats: st(1e9, 10, 300), energy: { special: 9 }, kit: { basic: { name: 'B', text: 'Attack primary target for 10% damage.' }, special: { name: 'Sp', cost: 1, text: 'Attack primary target for 10% damage.' } } },
+    { id: 'W', name: 'Watcher', strength: 1e5, role: 'Support', traits: ['HERO'], stats: st(1e9, 10, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 10% damage.' }, passive: { name: 'P', text: 'When a HERO ally uses their Special Ability, gain Offense Up.' } } },
+  ];
+  const E = [{ id: 'e', name: 'E', strength: 1e5, role: 'Brawler', traits: ['VILLAIN'], stats: st(1e9, 1, 1), kit: { basic: { name: 'B', text: 'Attack primary target for 1% damage.' } } }];
+  setKnownTraits(['HERO', 'VILLAIN']);
+  const log = []; fight(A, E, rng32(3), new Map(), { log, maxActions: 6 });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')).join(' | ');
+  assert.ok(/Caster uses Sp/.test(T) && /Watcher gains Offense Up/.test(T), T);
+});

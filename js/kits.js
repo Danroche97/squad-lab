@@ -111,7 +111,7 @@ function target(t, fallback, traits) {
   else if (/self|this character|themselves|himself|herself|itself/.test(s)) to = 'self';
   else if (/primary|target|them|enemy|that character/.test(s)) to = 'primary';
   const out = tr.length ? { to, traits: tr } : { to }; if (to === 'injuredAlly' && /non-summoned/.test(s)) out.nonSummoned = true;
-  if (tr.length > 1 && compound(t)) out.allTraits = true; /* "all HERO COSMIC allies": both traits */
+  if (new Set(tr.map(x => x.toUpperCase())).size > 1 && compound(t)) out.allTraits = true; /* "all HERO COSMIC allies": both traits */
   return out;
 }
 
@@ -210,7 +210,7 @@ function condition(s, traits) {
   // "if this character has 2 or more X-MEN allies, or an Omega Red (Phoenix Force) ally, ...": either one
   { const m = s.match(/^if this character has (\d+) or more (.+?) allies, or an? ([A-Z][^,]+?) ally,\s*(.*)$/i), tr = m && findTraits(m[2], traits); if (tr?.length) return { cond: { k: 'any', conds: [{ k: 'ally', traits: tr, min: +m[1] }, { k: 'allyName', names: [m[3]] }] }, rest: m[4] }; }
   const r = condition0(s, traits), c = r?.cond, ph = s.match(/\b(?:is|are) an? ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+)\b/) || s.match(/\ban? ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+) (?:is|are) an? ally\b/) || s.match(/\b\d+ or more ((?:[A-Z][A-Z.\-]+ )+[A-Z][A-Z.\-]+) allies\b/);
-  if (c && /^(?:ally|target|self)$/.test(c.k) && c.traits?.length > 1 && ph && !/\b(?:OR|AND)\b/.test(ph[1])) c.allTraits = true;
+  if (c && /^(?:ally|target|self)$/.test(c.k) && new Set((c.traits || []).map(x => x.toUpperCase())).size > 1 && ph && !/\b(?:OR|AND)\b/.test(ph[1])) c.allTraits = true;
   return r;
 }
 function condition0(s, traits) {
@@ -343,7 +343,7 @@ function triggerInner(s, traits, R, tr, names) {
   if ((m = s.match(/^[Oo]n an? (?:non-[Cc]loned )?([A-Z][\w.' ]+?)'s or ([A-Z][\w.' ]+?)'s turn[,:]\s*(.*)$/))) return R('allyTurn', m[3], { traits: [], names: [m[1], m[2]], orNames: true });
   if ((m = s.match(/^whenever this character takes an action, perform the following before the attack on the target[,:]\s*(.*)$/i))) return { when: 'preUse', rest: m[1] };
   if ((m = s.match(/^on enemy summon\b[,:]?\s*(.*)$/i))) return R('enemySummon', m[1]);
-  if ((m = s.match(/^when (?:any|an?) (.+?) ally is summoned or revived\b[,:]?\s*(.*)$/i)) && tr(m[1]).length) return R('allyArrive', m[2], { traits: tr(m[1]) });
+  if ((m = s.match(/^when (?:any|an?) (.*?)\s*ally is summoned or revived\b[,:]?\s*(.*)$/i)) && (!m[1] || tr(m[1]).length)) return R('allyArrive', m[2], { traits: m[1] ? tr(m[1]) : [] });
   if ((m = s.match(/^[Oo]n (?:an? )?([A-Z][\w.' -]+?)'s [Dd]eath\b[,:]?\s*(.*)$/)) && !/^(?:ally|enemy|this)\b/i.test(m[1])) return R('allyDeath', m[2], { traits: [], names: [m[1]] });
   if ((m = s.match(/^on miss or on ally miss\b[,:]?\s*(.*)$/i))) return R('allyWhiff', m[1], { traits: [], self: true });
   if ((m = s.match(/^on miss\b[,:]?\s*(.*)$/i))) return R('allyWhiff', m[1], { traits: [], self: true, only: true });
@@ -370,6 +370,13 @@ function triggerInner(s, traits, R, tr, names) {
   if ((m = s.match(/^on enemy block\b[,:]?\s*(.*)$/i))) return R('enemyBlock', m[1]);
   if ((m = s.match(/^on (?:turn|this character's turn) and on (?:an? )?(?:ally )?(.+?)(?: ally)? turn\b[,:]?\s*(.*)$/i)) && tr(m[1].replace(/non-\w+\s*/gi, '')).length) return R('allyTurn', m[2], { traits: tr(m[1].replace(/non-\w+\s*/gi, '')), self: true });
   if ((m = s.match(/^on revive\b[,:]?\s*(.*)$/i))) return R('revived', m[1]);
+  if ((m = s.match(/^(?:when|whenever) (?:an?|any) (.*?)\s*ally gains a negative effect\b[,:]?\s*(.*)$/i)) && (!m[1] || tr(m[1]).length)) return R('debuffed', m[2], { traits: m[1] ? tr(m[1]) : [] });
+  if ((m = s.match(/^(?:on enemy revive|(?:when|whenever) an enemy (?:revives|is revived))\b[,:]?\s*(.*)$/i))) return R('enemyRevived', m[1]);
+  if ((m = s.match(/^(?:when|whenever) (this character or )?(?:an?|any) (.*?)\s*ally uses (?:their|an?) (special|ultimate)(?: (?:ability|or (special|ultimate)))?(?: ability)?\b[,:]?\s*(.*)$/i)) && (!m[2] || tr(m[2]).length))
+    return R('allyAbility', m[5], { traits: m[2] ? tr(m[2]) : [], self: !!m[1], abs: [m[3], m[4]].filter(Boolean).map(x => x.toLowerCase()) });
+  if ((m = s.match(/^the first time this character uses (?:their|its|a) (special|ultimate)(?: or (special|ultimate))?(?: ability)?\b[,:]?\s*(.*)$/i)))
+    return R('allyAbility', 'once, ' + m[3], { traits: [], self: true, only: true, abs: [m[1], m[2]].filter(Boolean).map(x => x.toLowerCase()) });
+  if ((m = s.match(/^the first time an? (?:non-summoned )?(.*?)\s*ally dies\b[,:]?\s*(.*)$/i)) && (!m[1] || tr(m[1]).length)) return R('allyDeath', 'once, ' + m[2], { traits: m[1] ? tr(m[1]) : [] });
   if ((m = s.match(/^on (.+?) ally revive\b[,:]?\s*(.*)$/i)) && tr(m[1]).length) return R('revived', m[2], { ally: true, traits: tr(m[1]) });
   if ((m = s.match(/^on target dodge\b[,:]?\s*(.*)$/i))) return R('enemyDodge', m[1], { own: true });
   if ((m = s.match(/^on this character or allied (.+?) (dodge|crit)\b[,:]?\s*(.*)$/i)) && tr(m[1]).length) return R(/dodge/i.test(m[2]) ? 'allyDodge' : 'crit', m[3], { traits: tr(m[1]), self: true });
@@ -473,7 +480,7 @@ function clause(s, ctx) {
   if ((m = s.match(/^mind control that character to attack the most injured enemy$/i))) { const o = { op: 'mc', n: 1, from: 'subject', at: 'injuredEnemy', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
   if ((m = s.match(/^mind control the ally with the highest damage to attack that enemy$/i))) { const o = { op: 'mc', n: 1, own: true, at: 'source', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
   if ((m = s.match(/^trick (\d+|an?) random enem(?:y|ies) to attack the primary target$/i))) { const o = { op: 'mc', n: n(m[1]), from: 'randomEnemy', at: 'primary', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
-  if ((m = s.match(/^the (?:tricked|mind controlled|controlled) (?:enemy|character) (?:gains|attacks for) ([+-]\d+)% damage(?: for this attack)?$/i))) return [{ op: 'mcAdd', dmgAdd: +m[1] / 100 }];
+  if ((m = s.match(/^the (?:tricked|mind controlled|controlled) (?:enemy|character) (?:gains|attacks for) ([+-]\d+)% damage(?: for (?:this|each) attack)?$/i))) return [{ op: 'mcAdd', dmgAdd: +m[1] / 100 }];
   if ((m = s.match(/^revive (?:him|her|them) with (\d+)% (?:of max(?:imum)? )?health$/i)) && ctx.reviveNames) return done([{ op: 'revive', pct: +m[1], traits: [], names: ctx.reviveNames }]);
   if ((m = s.match(/^revive that ally at (\d+)% of max(?:imum)? health$/i))) { ctx.last = 'subject'; return done([{ op: 'revive', pct: +m[1], to: 'subject', traits: [] }]); }
   if ((m = s.match(/^[Ss]pread all ([A-Z][\w ]+?) from (.+?) to (.+)$/)) && effectAt(m[1])) return done([{ op: 'move', n: 99, kind: isPositive(effectAt(m[1])) ? 'pos' : 'neg', effects: [effectAt(m[1])], copy: true, from: target(m[2], 'primary', T), ...target(m[3], 'adjacent', T) }]);
@@ -489,7 +496,7 @@ function clause(s, ctx) {
   if ((m = s.match(/^gain assist at \d+% damage from (\d+)(?:-(\d+))? (.+?) allies$/i)) && findTraits(m[3], T).length) return done([{ op: 'assist', n: Math.round((+m[1] + +(m[2] || m[1])) / 2), traits: findTraits(m[3], T) }]);
   if (/^this ability does not remove stealth|^lower the accuracy of enemies with blind|^the speed of this character and each .+ can only be reduced by slow|^clones of this character have reduced/i.test(s)) return [{ op: 'note' }];
   // "Copy 2 positive effects, except Stealth, from the primary target"
-  if ((m = s.match(/^copy (\d+|an?|all) (?:random )?(positive|negative) effects?(?:,? (?:except|excluding) (.+?),?)?(?: from (.+?))?(?:,? and apply (?:it|them) to self)?$/i)) && (m[3] || m[4]) && (!m[3] || effList(m[3].replace(/\band\s+/i, '')))) {
+  if ((m = s.match(/^copy (\d+|an?|all) (?:random )?(positive|negative) effects?(?:,? (?:except|excluding) (.+?),?)?(?: from ((?:(?! to ).)+?))?(?:,? and apply (?:it|them) to self)?$/i)) && (m[3] || m[4]) && (!m[3] || effList(m[3].replace(/\band\s+/i, '')))) {
     const n0 = /^all$/i.test(m[1]) ? 99 : /^an?$/i.test(m[1]) ? 1 : +m[1];
     return done([{ op: 'move', n: n0, kind: /pos/i.test(m[2]) ? 'pos' : 'neg', copy: true, from: m[4] ? target(m[4], 'primary', T) : { to: ctx.last || 'primary' }, to: 'self', ...(m[3] ? { except: effList(m[3].replace(/\band\s+/i, '')) } : {}) }]);
   }
@@ -519,7 +526,7 @@ function clause(s, ctx) {
   s = s.replace(/\b(?:an? )?additional\s+(?=\+?\d)/gi, '').replace(/,\s*(?:excluding|except)\s+.+?,\s*(?=(?:on|from|to|for|by)\b)/i, ' ').replace(/\s+for\s+turns?\b/gi, '').replace(/\b((?:Down|Up|Slow|Bleed|Stun|Blind)) (\d+) turns\b/g, '$1 for $2 turns').replace(/,?\s+excluding\s+[^,]+$/i, '')
     .replace(/,\s*ignoring [^,]+?(?=,|$),?/i, ' ').replace(/\s+,/g, ',').replace(/^choose (\d+) random (.*?)all(y|ies) to (apply .+)$/i, '$4 to $1 random $2ally');
   s = s.replace(/,?\s+(?:up|down) to (?:a )?(?:max(?:imum)?|min(?:imum)?)(?: of)? [+\d][^,]*/gi, '').replace(/ that has an? negative effect\b/i, '').replace(/\b(?:an? )?additional\s+(?=[A-Z])/g, '');
-  s = s.replace(/^(call \d+ .+? ally) that has the highest damage, that does not have [\w ]+?, (to attack.*)$/i, '$1 $2')
+  s = s.replace(/^(call \d+ .+? ally) that has the highest damage, that does not have [\w ]+?, (to attack.*)$/i, '$1 $2').replace(/^(call \d+ .+? allies) that have the highest damage, that do not have [\w ]+?, (to attack.*)$/i, '$1 $2')
   s = s.replace(/\s+within \d+ spaces\b/i, '').replace(/,?\s+to a max(?:imum)? of \d+$/i, '');
   s = s.replace(/^they\s+/i, '').replace(/^(gain .+?) for self$/i, '$1').replace(/^pull all enemies up to \d+ spaces toward the primary target, then attack primary and targets within \d+ spaces/i, 'Attack all enemies')
     .replace(/,?\s+(?:a )?maximum of \d+$/i, '').replace(/\bon all targets$/i, 'on all enemies');
@@ -527,6 +534,13 @@ function clause(s, ctx) {
   s = s.replace(/^(?:she|he|they) (?:applies|apply)\b/i, 'apply').replace(/\badditional\s+(?=random)/i, '').replace(/(?:^[Uu]p|\bup) to (?=\d+ random)/, '').replace(/^summon (an? )?second /i, 'summon $1');
   if (/^maximum of \d+ bonus attacks|^this ability cannot target summoned|^this clone scales|^longshot|^damage is increased by an amount equal to|^called ally attacks for|^pull all enemies up to|^clear all battlefield effects|^choose \d+ random enemy$|^clear the positive effect from the enemy|^reduce enemy assist chance|^lower the chance to assist|^apply -\d+% (?:resistance|armor|focus|accuracy)|^lower the (?:armor|resistance|focus)|^heal .+ for [\d,]+$|^the attack does no additional effects|^(?:when this character performs an iso-8 attack, counterattack, or an assist, )?the attack does no|^energy is granted to/i.test(s)) return [{ op: 'note' }];
   if ((m = s.match(/^lower (?:the )?crit chance (?:for|of) all enemies by (\d+)%$/i))) return [{ op: 'aura', who: 'enemies', critSub: +m[1] / 100 }];
+  // enemy crit / counter auras with a trait or effect filter: "Lower Crit Chance by 50% for all MUTANT enemies", "Lower the Counterattack Chance for all BIO enemies with Immunity by 100%"
+  if ((m = s.match(/^(?:lower|reduce) (?:the )?crit chance (?:of all enemies )?by (\d+)% for all ([A-Z][\w.\- ]+?) enemies$/i)) && findTraits(m[2], T).length) return [{ op: 'aura', who: 'enemies', critSub: +m[1] / 100, etraits: findTraits(m[2], T) }];
+  if ((m = s.match(/^(?:lower|reduce) (?:the )?crit chance of all enemies by (\d+)%$/i))) return [{ op: 'aura', who: 'enemies', critSub: +m[1] / 100 }];
+  if ((m = s.match(/^while this character has ([A-Z][\w ]+?), (?:lower|reduce) enemy crit chance by (\d+)%$/i)) && effectAt(m[1])) return [{ op: 'aura', who: 'enemies', ownerHas: effectAt(m[1]), critSub: +m[2] / 100 }];
+  if ((m = s.match(/^(?:lower|reduce) the counterattack chance (?:for|of) all (?:([A-Z][\w.\- ]+?) )?enemies(?: with ([A-Z][\w ]+?))? by 100%$/i)) && (!m[1] || findTraits(m[1], T).length) && (!m[2] || effectAt(m[2]))) return [{ op: 'aura', who: 'enemies', noCounter: true, ...(m[1] ? { etraits: findTraits(m[1], T) } : {}), ...(m[2] ? { tHas: effectAt(m[2]) } : {}) }];
+  // not modelled (the sim has no barrier cap or assist-chance stat): read so the copy list stays short
+  if (/^(?:lower|reduce) max barrier of all enemies by \d+%$|^while this character does not have [A-Z][\w ]+?, reduce the assist chance for enemies by \d+%$/i.test(s)) return [{ op: 'note' }];
   if ((m = s.match(/^while this character has ([A-Z][\w ]+?) or ([A-Z][\w ]+?), lower the counterattack chance of all enemies by 100%$/i)) && effectAt(m[1]) && effectAt(m[2])) return [{ op: 'aura', who: 'enemies', noCounter: true, ownerHasAny: [effectAt(m[1]), effectAt(m[2])] }];
   if ((m = s.match(/^while (\d+) enemies have ([A-Z][\w ]+?), self and all allies gain (.+)$/i)) && effectAt(m[2]) && statList(m[3])) return [{ op: 'aura', who: 'allies', traits: [], enemyHas: effectAt(m[2]), enemyMin: +m[1], stats: statList(m[3]) }];
   if ((m = s.match(/^enemies with barrier cannot gain ([A-Z][\w ]+)$/i)) && effectAt(m[1])) return [{ op: 'deny', effect: effectAt(m[1]), traits: [], whenBarrier: true }];
@@ -553,12 +567,14 @@ function clause(s, ctx) {
   s = s.replace(/\s+as well$/i, '').replace(/\s+per successful bonus attack$/i, '').replace(/(by \+?\d+),\s+on\b/i, '$1 on').replace(/\s+with unlimited range\b/i, '');
   // mind control: enemies attack the primary target (or each other)
   if ((m = s.match(/^mind control (\d+|an?|one|two|three) (?:random )?(?:non-summoned )?(?:adjacent )?enem(?:y|ies) to attack (a different random enemy|the primary target)$/i))) { const o = { op: 'mc', n: n(m[1]), from: 'randomEnemy', at: /random/i.test(m[2]) ? 'randomEnemy' : 'primary', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
+  if ((m = s.match(/^mind control the (\d+) enemy or ally characters with the most damage to attack the primary target$/i))) { const o = { op: 'mc', n: +m[1], from: 'topDmgEnemy', at: 'primary', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
+  if ((m = s.match(/^mind control the primary target to attack the lowest speed,? (?:non-summoned )?enemy (\d+) times$/i))) { const o = { op: 'mc', n: 1, from: 'primary', at: 'slowEnemy', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done(Array.from({ length: Math.min(3, +m[1]) }, () => o)); }
   if ((m = s.match(/^mind control that enemy to attack the primary target$/i))) { const o = { op: 'mc', n: 1, from: ctx.last || 'topDmgEnemy', at: 'primary', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
   if ((m = s.match(/^mind control the enemy(?: or ally)? character with the most damage to attack the primary target(?: \+ (\d+)% chance to control a second character)?$/i))) {
     const o = { op: 'mc', n: 1, from: 'topDmgEnemy', at: 'primary', dmgAdd: 0, bonus: [] }; ctx.lastMc = o;
     return done(m[1] ? [o, { op: 'mc', n: 1, from: 'randomEnemy', at: 'primary', dmgAdd: 0, bonus: o.bonus, chance: +m[1] / 100 }] : [o]);
   }
-  if ((m = s.match(/^(?:the )?controlled (?:enemy|enemies|character|characters) gains? \+(\d+)% damage(?: for this attack)?$/i))) return [{ op: 'mcAdd', dmgAdd: +m[1] / 100 }];
+  if ((m = s.match(/^(?:the )?controlled (?:enemy|enemies|character|characters) gains? \+(\d+)% damage(?: for (?:this|each) attack)?$/i))) return [{ op: 'mcAdd', dmgAdd: +m[1] / 100 }];
   // summons fill empty slots only
   if (/^possible summons\b|^one of the mirror images has|^this secondary attack can target|^energy is granted to random|^this may be triggered by passives|^each attack deals piercing|^this will not stack with|^the focus of this character|^this attack gains (?:additional )?piercing equal to|^apply \+\d+% crit chance to additional allies|chance to bonus attack increases to|^enemies with [\w ]+ are attacked with piercing|^when an enemy misses, lose/i.test(s)) return [{ op: 'note' }];
   if ((m = s.match(/^summon ([A-Z][\w.' ()-]+?) with (.+)$/)) && !/normal damage/i.test(m[2])) {
@@ -748,8 +764,8 @@ function clause(s, ctx) {
     if (!/(?:against|while|when|per (?:negative|positive|defense|offense|effect|stack))/i.test(tail.replace(per?.[0] || '', ''))) {
       const list = statList(tail.replace(per?.[0] || '', ''));
       if (list) {
-        let who = m[1] ? { to: 'otherAllies', traits: findTraits(m[1], T), ...(compound(m[1] + ' allies') && findTraits(m[1], T).length > 1 ? { allTraits: true } : {}) } : { to: 'self' };
-        if (m[1] && !who.traits.length) { if (/^(?:self|this character) and all$/i.test(m[1])) who = { to: 'allies' }; else if (/^all$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^(?:all )?other$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^[A-Z][\w.' -]+$/.test(m[1])) who = { to: 'otherAllies', names: [m[1]] }; else return []; }
+        let who = m[1] ? { to: /^(?:self|this character) and\b/i.test(m[1]) ? 'allies' : 'otherAllies', traits: findTraits(m[1], T), ...(compound(m[1] + ' allies') && new Set(findTraits(m[1], T).map(x => x.toUpperCase())).size > 1 ? { allTraits: true } : {}) } : { to: 'self' };
+        if (m[1] && !who.traits.length) { if (/^(?:self|this character) and all$/i.test(m[1])) who = { to: 'allies' }; else if (/^all$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^(?:all )?other$/i.test(m[1])) who = { to: 'otherAllies' }; else if (/^(?:self|this character) and\b/i.test(m[1])) who = { to: 'allies' }; else if (/^[A-Z][\w.' -]+$/.test(m[1])) who = { to: 'otherAllies', names: [m[1]] }; else return []; }
         const perTr = per ? findTraits(per[1], T) : null;
         if (per && !perTr.length) return [];
         return done(list.map(x => ({ op: 'stat', ...x, ...who, ...(perTr ? { per: perTr } : {}) })));
@@ -818,6 +834,8 @@ function clause(s, ctx) {
   // energy
   if ((m = s.match(/^(?:gain|generate|grant)\s+(\d+|an?|one) ability energy (?:for|to) (.+?) and (\d+|an?|one) ability energy (?:for|to) (.+)$/i)))
     return done([{ op: 'energy', n: n(m[1]), ...target(m[2], 'self', T) }, { op: 'energy', n: n(m[3]), ...target(m[4], 'self', T) }]);
+  if ((m = s.match(/^(?:gain|generate|grant)\s+(?:an additional\s+)?\+?(\d+|an?|one|two|three) (special|ultimate) ability energy(?:\s+(?:for|to)\s+(.+))?$/i)))
+    return done([{ op: 'energy', n: n(m[1]), which: m[2].toLowerCase(), ...target((m[3] || 'self').replace(/^this character$/i, 'self'), 'self', T) }]);
   if ((m = s.match(/^(?:gain|generate|grant)\s+(?:\+?(\d+|an?|one|two|three)(?:-(\d+))?\s+)?ability energy(?:\s+(?:for|to)\s+(.+))?$/i)))
     return done([{ op: 'energy', n: m[2] ? (n(m[1]) + +m[2]) / 2 : n(m[1]), ...target(m[3], 'self', T) }]);
   // flip
@@ -1052,10 +1070,75 @@ const NO_EFFECT = new RegExp([
   "cannot have their (?!speed\\b)[\\w ]+? (?:reduced|increased)", "can only (?:be reduced|have their [\\w ]+? (?:reduced|increased))", "(?:focus|damage|resistance)(?: and [\\w ]+?)? of this character can only be reduced",
   "cannot spawn with [A-Z][\\w ]+? or [A-Z]", "cannot gain (?:assist now|speed bar)", "\\+\\d+% max barrier",
   "^this attack redistributes a maximum of", "^this attack bypasses heal block", "the damage of that attack is piercing",
-  "^if that character drops below \\d+% health again\\b", "have their revive chance lowered", "bomb-burst", "flip all darkness", "^enemies with taunt take an additional", "^the first time any character takes a turn, if any enemy is (?:legendary|mythic)(?! or)",
+  "^if that character drops below \\d+% health again\\b",
+  // flavor or out-of-scope wording at higher ability levels (maxed kits): no effect in a sim fight
+  "^summons: ", "^if this character has darkness, gain", "allies with darkness gain", "^at the start of any match, enemy characters cannot spawn with", "^enemies with taunt: lower dodge chance by \\d+%, take an additional", "flip darkness to", "^\\d+% chance to assist non-[\\w\\- ]+? allies\\.?$", "^assist hydra allies on non-attack abilities", "^if those allies are [A-Z]+, remove an additional negative effect", "^lower damage reduction for all enemies with barrier", "^while this character does not have blind, reduce the assist chance", "enemy focus can only be increased by positive effects", "^clear the copied positive effects from the enemy", "^if an enemy has blind, copy and clear all of their positive effects instead", "^this can repeat up to a maximum", "^these actions will not spread", "^it lasts until \\d+ characters", "forced to attack an? [\\w.\\- ]+? ally,? (?:this character )?(?:deals|does) less damage",
+  "^clones of this character", "^(?:this|it) ignores heal block\\.?$", "^(?:those|these|that) (?:[\\w ]+? )?(?:allies|ally) gains? \\+\\d+% damage for this attack", "have their revive chance lowered", "bomb-burst", "flip all darkness", "^enemies with taunt take an additional", "^the first time any character takes a turn, if any enemy is (?:legendary|mythic)(?! or)",
 ].join('|'), 'i');
+// whole-line rewrites (the trigger is read before sentences are tidied), mostly wording seen at higher ability levels
+function lineFix(l) {
+  return l
+    .replace(/^When an enemy drops below (\d+)% or \d+% Health, apply ([A-Z][\w ]+?) to that target, this cannot be dodged or blocked\.?$/i, 'When an enemy drops below $1% Health, apply $2 to that enemy.')
+    .replace(/^If the primary target has any Barrier, (Barrier self for .+?), instead\.?$/i, 'If the primary target has Barrier, $1.')
+    .replace(/ \+ gain \+(\d+)% Crit Chance for this attack( \+ [^.]+?)\.?$/i, '$2. This attack gains +$1% Crit Chance.')
+    .replace(/^On ally Summon, /i, 'When any ally is summoned or revived, ');
+}
+// "the following for 2 turns: A, B, and C\" → "A for 2 turns, B for 2 turns, and C for 2 turns" (an effect's count is its turns)
+function fxList(list, turns) {
+  const xs = list.replace(/\.$/, '').split(/,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean).map(x => (turns && !/\bfor \d+ turns?$/i.test(x) ? `${x} for ${turns} turns` : x));
+  return xs.length > 1 ? xs.slice(0, -1).join(', ') + ', and ' + xs[xs.length - 1] : xs.join('');
+}
 function tidy(s) {
   return s
+    // wording seen at higher ability levels, rewritten into forms the rules below already read
+    .replace(/\s*\(Any (?:positive |negative )?effect that has a duration of 0 expires instantly[^)]*\)/i, '')
+    .replace(/^Attack the primary target for /i, 'Attack primary target for ').replace(/\bfrom from\b/gi, 'from').replace(/\bpostive\b/gi, 'positive')
+    .replace(/ \+ (\d+) (Bleed|Defense Down|Offense Down|Slow|Blind)\b/g, ' + apply $1 $2').replace(/(damage|Piercing) \+ (Bleed|Defense Down|Offense Down|Slow|Blind|Disrupted|Heal Block) for (\d+ turns?)\s*(?=\.|$)/g, '$1 + apply $2 for $3')
+    .replace(/\b(reduce|lower) Speed Bar on (the primary target|primary target|that target|each target) by\b/gi, '$1 Speed Bar of $2 by')
+    .replace(/^Apply the following (?:negative|positive) effects(?: for (\d+) turns?)? to (.+?): (.+?)\.?$/i, (x, n, who, list) => `Apply ${fxList(list, n)} to ${who}.`)
+    .replace(/^Apply the following (?:negative|positive) effects(?: for (\d+) turns?)?: (.+?) to (self and all .+? allies|all .+?|self)\.?$/i, (x, n, list, who) => `Apply ${fxList(list, n)} to ${who}.`)
+    .replace(/^Gain all of the following positive effects(?: for (\d+) turns?)?: (.+?)\.?$/i, (x, n, list) => `Gain ${fxList(list, n)}.`)
+    .replace(/ and the following for (\d+) turns?: (.+?)\.?$/i, (x, n, list) => `, ${fxList(list, n)}.`).replace(/ \+ apply the following for (\d+) turns?: (.+?)\.?$/i, (x, n, list) => ` + apply ${fxList(list, n)}.`)
+    .replace(/\b(Offense Up|Defense Up|Speed Up|Immunity) for (\d+)(?= ?,| and)/g, '$1 for $2 turns')
+    .replace(/^Repeat this attack once\.?$/i, 'Repeat this attack 1 additional time.').replace(/^Repeat (?:this )?attack a (?:second|third) time\b.*$/i, 'Repeat this attack 1 additional time.')
+    .replace(/^Repeat this attack (\d+) (?:additional )?times? using a new primary target\b.*$/i, 'Repeat this attack $1 additional times.').replace(/^Repeat this attack 1 additional time \+ 1 additional time for each [A-Z][\w.\- ]+? ally\.?$/i, 'Repeat this attack 1-3 additional times.')
+    .replace(/^This attack (?:will )?always Crits?(?: the primary target)?\.?$/i, 'This attack always Crits.')
+    .replace(/^This attack (?:has|gains) \+?(\d+)% Extra Crit Chance and Crit Damage\.?$/i, 'This attack gains +$1% Crit Chance and +$1% Crit Damage.').replace(/^This attack gains \+(\d+)% Extra Crit Damage\.?$/i, 'This attack gains +$1% Crit Damage.')
+    .replace(/^This attack gains \+(\d+)% Crit Damage against targets (?:that have|with) ([A-Z][\w ]+?)\.?$/i, (x, n, fx) => `This attack deals +${Math.round(n * 0.4)}% damage against targets with ${fx}.`)
+    .replace(/^Clear all ([A-Z][\w ]+?), all positive effects, and apply (.+?) to the primary target\.?$/i, 'Clear all $1 from primary target + clear all positive effects from primary target + apply $2 to primary target.')
+    .replace(/^Clear all positive effects and all ([A-Z][\w ]+?) on (?:the )?primary target\.?$/i, 'Clear all positive effects from primary target + clear all $1 from primary target.')
+    .replace(/^Heal all allies (?:for )?[\d,]+ Health \+ (\d+)% of this character's Max Health\.?$/i, "Heal all allies for $1% of this character's Max Health.")
+    .replace(/\bredistribute \d+% of (?:the )?stolen Health to\b/gi, 'redistribute to').replace(/\bsteal (\d+)% Max Health and redistribute to self\b/gi, 'steal $1% Health from primary target and redistribute to self')
+    .replace(/^(?:Each target has all negative effects prolonged by duration of 1|Prolong all negative effects on each target|Increase the duration of all their negative effects by 1)(?=\.?$| \+)/i, 'Prolong all negative effects on each target by 1')
+    .replace(/^If (?:the primary target|a target|an enemy) does not have any positive effects, apply ([A-Z][\w ]+?)(?: for \d+ turns?)?(?: to (?:that target|that character))?\.?$/i, 'If primary target has no positive effects, apply $1 to primary target.')
+    .replace(/^Gain (\d+)% damage per positive effect on the primary target\.?$/i, 'This attack gains +$1% damage per positive effect on the primary target.')
+    .replace(/ \+ (\d+)% additional damage for each positive and (?:each )?negative effect on the primary target/i, ' + $1% additional damage per positive and negative effect on the primary target')
+    .replace(/^On Spawn, On OFFENSE, /i, 'On Spawn, ').replace(/^Gain (\+\d+% [A-Za-z ]+?) for self and ((?:all )?[A-Z][\w.\- ]+?) allies\.?$/, 'Self and $2 allies gain $1.')
+    .replace(/^(If this character has \d+(?: or more)? [A-Z][\w.\- ]+? allies): (Lower|Reduce)/, '$1, $2').replace(/^On dropping below (\d+)% (?:Max )?Health, /i, 'When this character drops below $1% Health, ')
+    .replace(/^(If this character is below \d+% Health): /i, '$1, ').replace(/^If this character has 2 or fewer Charged, (gain \+\d+ Charged)/i, '$1')
+    .replace(/^Chain to (\d+) targets within infinite spaces of the previous target for /i, 'Chain to $1 targets for ')
+    .replace(/^Clear (\d+|all) ([A-Z][\w ]+?) and (\d+|all) ([A-Z][\w ]+?) from (.+?)\.?$/, 'Clear $1 $2 from $5 + clear $3 $4 from $5.')
+    .replace(/\bflip 1 positive effect to (?=[A-Z])/g, 'flip 1 random positive effect to ').replace(/, this cannot be dodged or blocked\.?$/i, '.').replace(/^(If the primary target has any Barrier, Barrier self for .+?), instead\.?$/i, '$1.')
+    .replace(/^Clear all Barrier and Revive Once on primary target and another enemy with the highest Speed\.?$/i, 'Clear all Barrier on primary target + clear all Revive Once on primary target.')
+    .replace(/^Apply ([A-Z][\w ]+?) to primary target, an additional random enemy, and \d+% chance to apply to a third random enemy\.?$/, 'Apply $1 to primary target + apply $1 to a random enemy.')
+    .replace(/^(\d+% chance to apply) up to (\d+) additional negative effects for \d+ turns to each enemy from this list\b.*$/i, '$1 $2 random negative effects to all enemies.')
+    .replace(/^(On Turn), copy (\d+) positive effects, excluding Taunt, to self from each enemy\.?$/i, '$1, transfer $2 positive effects from all enemies to self.')
+    .replace(/^When an enemy drops below (\d+)% health, increase the duration of their negative effects by \+?(\d+)\b.*$/i, 'When an enemy drops below $1% health, prolong all negative effects on that enemy by $2.')
+    .replace(/^On any target Block, fill Speed Bar for this character by \+?(\d+)%\.?$/i, 'On target block, fill Speed Bar by $1%.')
+    .replace(/^Copy all negative effects on this character and each ally to primary target\.?$/i, 'Copy all negative effects from self and all allies to primary target.')
+    .replace(/^On first Turn, lower duration of all negative effects on self by (\d+) and (Heal .+)$/i, 'On first Turn, reduce the duration of all negative effects on self by $1 + $2')
+    .replace(/^Clear Immunity from all enemies, if an enemy does not have Immunity, clear 1 other positive effect instead\.?$/i, 'Clear Immunity from all enemies.')
+    .replace(/^Attack all enemies for (\d+)% (Piercing|damage), apply ([A-Z][\w ]+?), and steal (\d+)% Health from all enemies and redistribute the Health stolen to self\b.*$/i, 'Attack all enemies for $1% $2 + apply $3 + steal $4% Health from all enemies and redistribute to self.')
+    .replace(/ \+ apply ([A-Z][\w ]+?) for (\d+ turns?) for (self and all allies)\.?$/i, ' + apply $1 for $2 to $3.')
+    .replace(/^For (this character and all [\w.\- ]+? allies|all enemies)(?: and all non-[^:]+)?: (.+?)\.?$/i, (x, who, list) => list.split(/,\s*(?=[A-Z])/).filter(p => !/^In [A-Z]{3,}/.test(p)).map((p, i) => {
+      const w = who.replace(/^this character and all /i, 'self and all ').replace(/A\.I\.M\. and /, '');
+      const q = p.replace(/, up to a maximum of \d+$/i, '');
+      const d = q.match(/^Increase the duration of all (positive|negative) effects by \+?(\d+)$/i);
+      return (i ? (d ? 'increase' : q[0].toLowerCase()) : '') + (d ? (i ? '' : 'Increase') + ` the duration of all ${d[1]} effects on ${w} by ${d[2]}` : (i ? q.slice(1) : q) + ` to ${w}`);
+    }).join(' + ') + '.')
+    .replace(/ \+ clear all Darkness from [^+.]+/i, '').replace(/\b(steal \d+% Health from (?:the )?primary target)(?=\.?$| \+)/gi, '$1 and redistribute to self')
+    .replace(/^If target is ([A-Z][\w ]+?), Steal (\d+)% Health from the primary target\.?$/, 'If primary target is $1, steal $2% Health from primary target.')
+    .replace(/ gain Counterattack and /, ' gain Counter and ')
     .replace(/^If this characters?'s Health is full at the start of a match; (the first time)/i, '$1') /* health is always full when a sim fight starts */
     .replace(/^Attack all targets for /i, 'Attack all enemies for ')
     .replace(/\bif this character has, (\d+ or more)/gi, 'if this character has $1')
@@ -1110,7 +1193,7 @@ export function parseAbility(text, traits = [], kind = 'basic') {
   // "Possible Summons:" / "...to negative effects:" / "for the following:" headers + bullet lists → one line
   const lines = [];
   for (let i = 0; i < raw.length; i++) {
-    const l = raw[i], bul = (x) => /^[>\-•]/.test(x || '');
+    const l = lineFix(raw[i]), bul = (x) => /^[>\-•]/.test(x || '');
     // "Gain +50% Focus, if X, gain an additional +50% Focus and all allies gain +50% Focus" → three plain sentences
     { const sm = l.match(/^(Gain \+[\d,]+% [A-Za-z ]+?), (if [^,]+?), gain an additional (\+[\d,]+% [A-Za-z ]+?) and (all allies gain \+[\d,]+% [A-Za-z ]+?)\.?$/i);
       if (sm) { const c = sm[2][0].toUpperCase() + sm[2].slice(1); lines.push(`${sm[1]}.`, `${c}, gain ${sm[3]}.`, `${c}, ${sm[4].replace(/^all allies/i, 'all other allies')}.`); /* "all allies" here doesn't include him */ continue; } }
