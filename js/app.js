@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 122; // bump with sw.js VERSION
+const APP_VERSION = 123; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg) {
@@ -550,7 +550,9 @@ function movesHTML(c) {
 ACTIONS.copyExtra = (el) => { const x = state.extras?.[+el.dataset.i]; if (x) copyKitText(x, '(' + x.status + ', id ' + x.id + ')'); };
 ACTIONS.copyMoves = (el) => { const c = state.chars.find(x => x.id === el.dataset.id); if (c?.kit) copyKitText(c); };
 function copyKitText(c, tag = '') {
-  const txt = kitPlain(c, tag, c.kit) + (c.empKit ? '\n\n' + kitPlain(c, '(Empowered)', c.empKit) : '');
+  const m = c.max, lv = m ? `abilities ${m.basic}/${m.special}/${m.ultimate}/${m.passive}` : '', same = (a, b) => JSON.stringify(Object.values(a || {}).map(x => x.text)) === JSON.stringify(Object.values(b || {}).map(x => x.text));
+  const txt = kitPlain(c, tag, c.kit) + (c.empKit ? '\n\n' + kitPlain(c, '(Empowered)', c.empKit) : '') +
+    (m?.kit && !same(m.kit, c.kit) ? '\n\n' + kitPlain(c, `(Maxed, ${lv})`, m.kit) : '') + (m?.empKit && !same(m.empKit, c.empKit) ? '\n\n' + kitPlain(c, `(Empowered, maxed, ${lv})`, m.empKit) : '');
   navigator.clipboard?.writeText(txt).then(() => toast('Copied'), () => toast('Copy failed'));
 }
 function kitPlain(c, tag, kit) {
@@ -574,6 +576,9 @@ function kitStats() {
       // a line that only makes sense with the rest of its ability (a list item, "that character", "this Bonus Attack"…): add the whole ability once
       if (k[a].unread.some(l => l.length < 45 || /^[a-z]/.test(l) || !parseAbility(l, T, a).unread.length || /\b(?:that character|this bonus attack|the tricked|the controlled|again|instead|the above)\b/i.test(l))) unread.push(`${c.name} (${a}) FULL TEXT: ${String(c.kit[a]?.text || '').replace(/<[^>]+>/g, '').replace(/\s*\n+\s*/g, ' / ')}`); }
     if (miss) need.push({ c, pw, miss });
+    // the same character at max ability levels: lines a future upgrade would bring in that the sim can't read yet (they don't count toward the % above)
+    if (c.max?.kit) { const mk = parseKit(c.max.kit, T), seen = new Set(Object.values(k).flatMap(x => x?.unread || []));
+      for (const a of ['basic', 'special', 'ultimate', 'passive']) for (const l of mk[a]?.unread || []) if (!seen.has(l)) { seen.add(l); unread.push(`${c.name} (${a}, maxed): ${l}`); } }
   }
   return { n: withKit.length, of: owned().length, coverage: total ? read / total : 0, unread, need, modeOnly };
 }
