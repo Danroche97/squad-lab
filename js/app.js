@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 127; // bump with sw.js VERSION
+const APP_VERSION = 128; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg, undo) { // undo: optional function behind an "Undo" button
@@ -27,6 +27,28 @@ function toast(msg, undo) { // undo: optional function behind an "Undo" button
   t.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), undo ? 6000 : 2600);
 }
+
+/* --------- keep the tab bar on the bottom of the screen (iOS) ---------
+   iOS Safari, above all in a home-screen app, can leave its layout viewport out of line with what's on screen
+   after the keyboard closes or the app comes back from the background; anything fixed to the bottom then hangs
+   partway up the screen. Measure where the bar really is and move it back to the bottom of what's visible. */
+function fixBottomBar() {
+  const vv = window.visualViewport, nav = document.querySelector('.tabs'), root = document.documentElement; if (!vv || !nav) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') && document.activeElement.type !== 'checkbox';
+  document.body.classList.toggle('kb-open', typing && vv.height < root.clientHeight - 120);
+  root.style.setProperty('--vv-fix', '0px');
+  const off = Math.round(vv.offsetTop + vv.height - nav.getBoundingClientRect().bottom); // 0 when everything lines up
+  if (Math.abs(off) > 1 && vv.scale <= 1.01) root.style.setProperty('--vv-fix', off + 'px');
+}
+let fixQueued = 0;
+const queueFix = () => { cancelAnimationFrame(fixQueued); fixQueued = requestAnimationFrame(fixBottomBar); };
+window.visualViewport?.addEventListener('resize', queueFix);
+window.visualViewport?.addEventListener('scroll', queueFix);
+for (const ev of ['scroll', 'orientationchange', 'pageshow', 'resize']) window.addEventListener(ev, queueFix, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { queueFix(); setTimeout(queueFix, 350); } });
+document.addEventListener('focusin', () => setTimeout(queueFix, 300));
+// after the keyboard closes, nudge the page so iOS lines the viewport back up, then re-check once it has settled
+document.addEventListener('focusout', () => setTimeout(() => { if (!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) window.scrollTo(window.scrollX, window.scrollY); queueFix(); setTimeout(queueFix, 400); }, 50));
 
 /* ------------------------------ navigation ------------------------------ */
 const TITLES = { teams: 'Team rankings', lineup: 'Set teams', sim: 'Draft', maxed: 'Maxed draft', upgrades: 'Upgrades', roster: 'Roster', more: 'More' };
