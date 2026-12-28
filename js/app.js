@@ -18,7 +18,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => { n = num(n); const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k' : n.toFixed(0); };
 const owned = () => state.chars.filter(c => c.owned);
-const APP_VERSION = 128; // bump with sw.js VERSION
+const APP_VERSION = 129; // bump with sw.js VERSION
 const persist = () => save(state);
 
 function toast(msg, undo) { // undo: optional function behind an "Undo" button
@@ -640,6 +640,7 @@ function draftChars(def, chars) {
   if (def.fid) { const run = runOf(def); if (!run) return []; const own = runPlan(run, chars).owner; chars = chars.filter(c => own.get(c.id) === def.fid); }
   if (def.minIso) chars = chars.filter(c => (c.iso || 0) >= def.minIso);
   if (def.minRed) chars = chars.filter(c => (c.red || 0) >= def.minRed);
+  if (def.minGear) chars = chars.filter(c => (c.gear || 0) >= def.minGear);
   if (def.excludeIds?.length) { const out = new Set(def.excludeIds); chars = chars.filter(c => !out.has(c.id)); } // KO'd for this draft
   if (def.exclude?.length) { const no = def.exclude.map(t => t.toLowerCase()); chars = chars.filter(c => !(c.traits || []).some(t => no.includes(t.toLowerCase()))); } // "non-MYTHIC"
   if (!def.traits?.length) return chars;
@@ -662,7 +663,7 @@ function runPlan(run, chars) {
   return { order, elig, owner };
 }
 const fLabel = (f) => (f.name && f.name !== 'All characters' ? f.name : draftLabel(f) === 'All characters' ? 'Any' : draftLabel(f));
-function runFilterDef(run, f) { return { id: run.id + RUN_SEP + f.id, runId: run.id, fid: f.id, name: `${run.name}: ${fLabel(f)}`, traits: f.traits || [], exclude: f.exclude || [], mode: f.mode || 'all', minRed: f.minRed || 0, minIso: f.minIso || 0, excludeIds: run.excludeIds || [], maxTeams: f.maxTeams || 0 }; }
+function runFilterDef(run, f) { return { id: run.id + RUN_SEP + f.id, runId: run.id, fid: f.id, name: `${run.name}: ${fLabel(f)}`, traits: f.traits || [], exclude: f.exclude || [], mode: f.mode || 'all', minRed: f.minRed || 0, minGear: f.minGear || 0, minIso: f.minIso || 0, excludeIds: run.excludeIds || [], maxTeams: f.maxTeams || 0 }; }
 function runView(run) { const live = runLive(run); if (!live.length) return run; let f = live.find(f => f.id === run.view); if (!f) { f = runPlan(run, simInput().chars).order[0]; run.view = f.id; } return runFilterDef(run, f); }
 // any draft id, including a run's filter ("run~filter")
 function defById(id) { const [rid, fid] = String(id).split(RUN_SEP); const d = draftDefs().find(x => x.id === rid); if (!fid || !d?.run) return d; const f = d.filters.find(x => x.id === fid); return f ? runFilterDef(d, f) : null; }
@@ -708,7 +709,7 @@ function runSheet() {
 ACTIONS.runNew = () => { nr = { name: '', filters: [] }; runSheet(); };
 ACTIONS.runEdit = () => { const run = runOf(activeDraft()) || draftDefs().find(d => d.id === state.activeDraft); if (!run) return; nr = JSON.parse(JSON.stringify({ id: run.id, name: run.name, filters: run.filters })); runSheet(); };
 ACTIONS.nrName = (el) => { nr.name = el.value.trim(); };
-ACTIONS.nrAddF = () => { nd = { traits: [], exclude: [], mode: 'all', name: '', minIso: 0, minRed: 0, forRun: true }; draftSheet(); };
+ACTIONS.nrAddF = () => { nd = { traits: [], exclude: [], mode: 'all', name: '', minIso: 0, minRed: 0, minGear: 0, forRun: true }; draftSheet(); };
 ACTIONS.nrEditF = (el) => { const f = nr.filters[+el.dataset.i]; nd = { ...JSON.parse(JSON.stringify(f)), name: f.name === draftLabel(f) ? '' : f.name, forRun: true, idx: +el.dataset.i }; draftSheet(); };
 ACTIONS.nrDelF = (el) => { nr.filters.splice(+el.dataset.i, 1); runSheet(); };
 ACTIONS.nrSave = () => {
@@ -717,7 +718,7 @@ ACTIONS.nrSave = () => {
   let run = nr.id && draftDefs().find(d => d.id === nr.id);
   if (run) { const before = runPlan(run, simInput().chars).owner; const keep = new Set(nr.filters.map(f => f.id));
     for (const f of run.filters) if (!keep.has(f.id) && simStore.drafts) delete simStore.drafts[run.id + RUN_SEP + f.id];
-    for (const f of nr.filters) { const old = run.filters.find(x => x.id === f.id); if (old && JSON.stringify([old.traits, old.exclude, old.mode, old.minRed, old.minIso]) !== JSON.stringify([f.traits, f.exclude, f.mode, f.minRed, f.minIso]) && simStore.drafts) delete simStore.drafts[run.id + RUN_SEP + f.id]; }
+    for (const f of nr.filters) { const old = run.filters.find(x => x.id === f.id); if (old && JSON.stringify([old.traits, old.exclude, old.mode, old.minRed, old.minIso, old.minGear]) !== JSON.stringify([f.traits, f.exclude, f.mode, f.minRed, f.minIso, f.minGear]) && simStore.drafts) delete simStore.drafts[run.id + RUN_SEP + f.id]; }
     run.name = nr.name || run.name; run.filters = nr.filters; runReset(run, before); if (String(workerDraft).startsWith(run.id + RUN_SEP)) workerDraft = null; }
   else { run = { id: 'r' + Date.now().toString(36), run: true, name: nr.name || 'Run', filters: nr.filters, excludeIds: [] }; draftDefs().push(run); }
   state.activeDraft = run.id; nr = null; state.draftAuto = true; persist(); simSaveNow(); closeSheet(); draftStart(); render();
@@ -727,7 +728,7 @@ ACTIONS.nrSave = () => {
 function simInput(maxed = false) {
   if (maxed) return maxedInput();
   const chars = owned().map(c => ({ id: c.id, name: c.name, strength: strength(c, state.weights), role: c.role || 'Brawler',
-    traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null, empKit: c.empKit || null, stats: c.stats || null, isoClass: c.isoClass || null, abil: c.abilities || null, iso: num(c.iso), red: Math.min(num(c.red), num(c.yellow)) })); // a red star only counts under a yellow one
+    traits: expandTraits(c.traits || [], state.traitRules).all, kit: c.kit || null, empKit: c.empKit || null, stats: c.stats || null, isoClass: c.isoClass || null, abil: c.abilities || null, iso: num(c.iso), gear: num(c.gear), red: Math.min(num(c.red), num(c.yellow)) })); // a red star only counts under a yellow one
   const teams = allTeams(state).map(t => ({ id: t.id, name: t.name, coreIds: t.coreIds, altIds: t.altIds, synergy: t.synergy ?? 0.3 }));
   // fingerprint of everything a fight depends on: any change (a sync with new stats, power, moves, traits or teams) restarts the sims
   const hash = JSON.stringify([chars.map(c => [c.id, Math.round(c.strength), c.stats || 0, c.isoClass || 0, c.role, c.traits, c.kit ? Object.values(c.kit).map(a => [a.text, a.start, a.cost]) : 0, c.empKit ? Object.values(c.empKit).map(a => a.text) : 0]), teams.map(t => [t.id, t.coreIds, t.altIds, t.synergy])]);
@@ -891,7 +892,7 @@ function viewSim() {
     <table class="w" id="sim-teams">${simTeamsRows(snap)}</table></div></details>`;
 }
 /* ---- several drafts: each limited to characters with chosen traits (e.g. Cosmic, or Global + Hero) ---- */
-const draftLabel = (def) => [def.traits?.length ? def.traits.join(def.mode === 'any' ? ' / ' : ' + ') : '', def.exclude?.length ? 'not ' + def.exclude.join(', not ') : '', def.minRed ? `${def.minRed}★ red+` : '', def.minIso ? `ISO ${isoName(def.minIso)}+` : ''].filter(Boolean).join(' · ') || 'All characters';
+const draftLabel = (def) => [def.traits?.length ? def.traits.join(def.mode === 'any' ? ' / ' : ' + ') : '', def.exclude?.length ? 'not ' + def.exclude.join(', not ') : '', def.minRed ? `${def.minRed}★ red+` : '', def.minGear ? `G${def.minGear}+` : '', def.minIso ? `ISO ${isoName(def.minIso)}+` : ''].filter(Boolean).join(' · ') || 'All characters';
 // characters that can't fight in this draft (KO'd in a mode where KOs carry over): searchable, each removable
 let koQuery = '';
 function koMatches(def) {
@@ -956,7 +957,7 @@ function draftPicker() {
   return `${act.maxed ? '' : `<div class="chips">${chips}<span class="chip" data-act="draftNew">+ New draft</span><span class="chip" data-act="runNew">+ New run</span></div>`}
     ${act.runId || act.run ? runPanel(act) : ''}
     <div style="display:flex;align-items:center;gap:8px;margin:6px 0"><label class="small muted" for="draftMaxSel">Max teams</label><select id="draftMaxSel" data-act="draftMax" data-on="change" style="width:auto"><option value="0">All possible</option>${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(n => `<option value="${n}" ${act.maxTeams === n ? 'selected' : ''}>Best ${n}</option>`).join('')}</select></div>
-    ${!act.runId && !act.run && (act.traits?.length || act.exclude?.length || act.minIso || act.minRed) ? `<p class="small muted" style="margin:4px 0 8px">Only characters with ${[act.traits?.length ? `${act.mode === 'any' ? 'any' : 'all'} of: <b style="color:var(--text)">${esc(act.traits.join(', '))}</b>` : '', act.exclude?.length ? `none of: <b style="color:var(--text)">${esc(act.exclude.join(', '))}</b>` : '', act.minRed ? `<b style="color:var(--text)">${act.minRed}+ red stars</b> (each backed by a yellow star)` : '', act.minIso ? `ISO-8 at <b style="color:var(--text)">${isoName(act.minIso)}</b> or higher` : ''].filter(Boolean).join(', and ')} · <a href="#" data-act="draftEdit" onclick="return false">edit filter</a> · <a href="#" data-act="draftDelete" onclick="return false">delete this draft</a></p>` : ''}
+    ${!act.runId && !act.run && (act.traits?.length || act.exclude?.length || act.minIso || act.minRed || act.minGear) ? `<p class="small muted" style="margin:4px 0 8px">Only characters with ${[act.traits?.length ? `${act.mode === 'any' ? 'any' : 'all'} of: <b style="color:var(--text)">${esc(act.traits.join(', '))}</b>` : '', act.exclude?.length ? `none of: <b style="color:var(--text)">${esc(act.exclude.join(', '))}</b>` : '', act.minRed ? `<b style="color:var(--text)">${act.minRed}+ red stars</b> (each backed by a yellow star)` : '', act.minGear ? `gear tier <b style="color:var(--text)">${act.minGear}</b> or higher` : '', act.minIso ? `ISO-8 at <b style="color:var(--text)">${isoName(act.minIso)}</b> or higher` : ''].filter(Boolean).join(', and ')} · <a href="#" data-act="draftEdit" onclick="return false">edit filter</a> · <a href="#" data-act="draftDelete" onclick="return false">delete this draft</a></p>` : ''}
     ${act.maxed ? `<p class="small muted" style="margin:4px 0 8px">Every character you own as the game says it would be fully upgraded: max level, gear and abilities (with the moves at those levels), 7 yellow and 7 red stars, and max ISO-8 in the class it uses now. These teams only change when you unlock someone. Each team shows its maxed power and where it is today.</p>` : ''}
     ${act.maxed || act.run ? '' : koPicker(act)}`;
 }
@@ -970,15 +971,16 @@ function draftSheet() {
   const n = draftChars(nd, simInput().chars).length, q = (nd.q || '').toLowerCase();
   const list = draftTraitCounts().filter(([t]) => !q || t.toLowerCase().includes(q) || nd.traits.includes(t) || nd.exclude?.includes(t));
   sheet(`<h2>${nd.forRun ? (nd.idx != null ? 'Edit filter' : 'Add a filter') : nd.id ? 'Edit draft filter' : 'New draft'}</h2>
-    <p class="small muted">${nd.forRun ? 'Leave every trait off for an "Any" battle. For "A-Force or X-Men", pick both and choose \u201cany of them\u201d. ' : ''}Pick the traits, red stars and/or ISO-8 level a character needs to be in this draft. Tap a trait once to require it, twice to exclude it (\u201cnon-Mythic\u201d), three times to clear it. Each draft keeps its own teams and bracket; only one runs at a time.</p>
+    <p class="small muted">${nd.forRun ? 'Leave every trait off for an "Any" battle. For "A-Force or X-Men", pick both and choose \u201cany of them\u201d. ' : ''}Pick the traits, red stars, gear tier and/or ISO-8 level a character needs to be in this draft. Tap a trait once to require it, twice to exclude it (\u201cnon-Mythic\u201d), three times to clear it. Each draft keeps its own teams and bracket; only one runs at a time.</p>
     <label class="f">Name (optional)</label><input data-act="ndName" value="${esc(nd.name || '')}" placeholder="${esc(draftLabel(nd))}">
     <div class="chips" style="margin-top:10px"><span class="chip ${nd.mode !== 'any' ? 'on' : ''}" data-act="ndMode" data-m="all">must have all picked traits</span><span class="chip ${nd.mode === 'any' ? 'on' : ''}" data-act="ndMode" data-m="any">any of them</span></div>
     <label class="f">Minimum red stars <span class="muted">(a red star only counts if the yellow star is there too)</span></label><select data-act="ndRed" data-on="change"><option value="0">Any</option>${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${nd.minRed === n ? 'selected' : ''}>${n} red star${n > 1 ? 's' : ''}${n < 7 ? ' or more' : ''}</option>`).join('')}</select>
+    <label class="f">Minimum gear tier</label><select data-act="ndGear" data-on="change"><option value="0">Any</option>${Array.from({ length: Math.max(19, num(state.caps?.gear)) - 1 }, (_, i) => i + 2).map(g => `<option value="${g}" ${nd.minGear === g ? 'selected' : ''}>Gear tier ${g} or higher (${simInput().chars.filter(c => (c.gear || 0) >= g).length})</option>`).join('')}</select>
     <label class="f">Minimum ISO-8 level</label><select data-act="ndIso" data-on="change"><option value="0">Any</option>${Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}" ${nd.minIso === i + 1 ? 'selected' : ''}>${isoName(i + 1)} or higher</option>`).join('')}</select>
     <p><b>${n}</b> characters match${nd.traits.length || nd.exclude?.length ? ': ' + esc(draftLabel(nd)) : ''}${n < 5 ? ' <span style="color:var(--bad)">(needs 5+)</span>' : ''}</p>
     <input data-act="ndFind" data-on="input" value="${esc(nd.q || '')}" placeholder="Find a trait (Cosmic, Global, City, Hero, Villain…)">
     <div class="chips" style="margin-top:8px;max-height:40vh;overflow:auto">${list.map(([t, c]) => `<span class="chip ${nd.traits.includes(t) ? 'on' : ''}" ${nd.exclude?.includes(t) ? 'style="border-color:var(--bad);color:var(--bad);text-decoration:line-through"' : ''} data-act="ndTrait" data-t="${esc(t)}">${nd.exclude?.includes(t) ? 'not ' : ''}${esc(t)} <span class="muted">${c}</span></span>`).join('')}</div>
-    ${nd.forRun ? `<div class="btns"><button class="btn primary block" data-act="ndSave" ${n < 1 ? 'disabled' : ''}>${nd.idx != null ? 'Save filter' : 'Add filter'}</button><button class="btn block" data-act="ndBack">Back</button></div>` : `<div class="btns"><button class="btn primary block" data-act="ndSave" ${n < 5 || (!nd.traits.length && !nd.exclude?.length && !nd.minIso && !nd.minRed) ? 'disabled' : ''}>${nd.id ? 'Save and restart this draft' : 'Create and start drafting'}</button></div>`}`);
+    ${nd.forRun ? `<div class="btns"><button class="btn primary block" data-act="ndSave" ${n < 1 ? 'disabled' : ''}>${nd.idx != null ? 'Save filter' : 'Add filter'}</button><button class="btn block" data-act="ndBack">Back</button></div>` : `<div class="btns"><button class="btn primary block" data-act="ndSave" ${n < 5 || (!nd.traits.length && !nd.exclude?.length && !nd.minIso && !nd.minRed && !nd.minGear) ? 'disabled' : ''}>${nd.id ? 'Save and restart this draft' : 'Create and start drafting'}</button></div>`}`);
   if (nd.focus) { const f = document.querySelector('#sheet input[data-act=ndFind]'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
 }
 ACTIONS.draftMax = (el) => {
@@ -989,28 +991,29 @@ ACTIONS.draftMax = (el) => {
   toast(n ? `Drafting only the best ${n} team${n > 1 ? 's' : ''}` : 'Drafting every possible team');
 };
 ACTIONS.ndBack = () => { nd = null; runSheet(); };
-ACTIONS.draftNew = () => { nd = { traits: [], exclude: [], mode: 'all', name: '', minIso: 0, minRed: 0 }; draftSheet(); };
-ACTIONS.draftEdit = () => { const a = activeDraft(); nd = { id: a.id, traits: [...(a.traits || [])], exclude: [...(a.exclude || [])], minIso: a.minIso || 0, minRed: a.minRed || 0, mode: a.mode || 'all', name: a.name === draftLabel(a) ? '' : a.name }; draftSheet(); };
+ACTIONS.draftNew = () => { nd = { traits: [], exclude: [], mode: 'all', name: '', minIso: 0, minRed: 0, minGear: 0 }; draftSheet(); };
+ACTIONS.draftEdit = () => { const a = activeDraft(); nd = { id: a.id, traits: [...(a.traits || [])], exclude: [...(a.exclude || [])], minIso: a.minIso || 0, minRed: a.minRed || 0, minGear: a.minGear || 0, mode: a.mode || 'all', name: a.name === draftLabel(a) ? '' : a.name }; draftSheet(); };
 ACTIONS.ndTrait = (el) => { const t = el.dataset.t, ex = nd.exclude || (nd.exclude = []); // off → required → excluded → off
   if (nd.traits.includes(t)) { nd.traits = nd.traits.filter(x => x !== t); nd.exclude = [...ex, t]; } else if (ex.includes(t)) nd.exclude = ex.filter(x => x !== t); else nd.traits = [...nd.traits, t];
   nd.focus = false; draftSheet(); };
+ACTIONS.ndGear = (el) => { nd.minGear = Number(el.value) || 0; nd.focus = false; draftSheet(); };
 ACTIONS.ndRed = (el) => { nd.minRed = Number(el.value) || 0; nd.focus = false; draftSheet(); };
 ACTIONS.ndIso = (el) => { nd.minIso = Number(el.value) || 0; nd.focus = false; draftSheet(); };
 ACTIONS.ndMode = (el) => { nd.mode = el.dataset.m; nd.focus = false; draftSheet(); };
 ACTIONS.ndName = (el) => { nd.name = el.value.trim(); };
 ACTIONS.ndFind = (el) => { nd.q = el.value; nd.focus = true; draftSheet(); };
 ACTIONS.ndSave = () => {
-  if (nd.forRun) { const f = { id: nd.id || 'f' + Date.now().toString(36), traits: nd.traits, exclude: nd.exclude || [], minIso: nd.minIso || 0, minRed: nd.minRed || 0, mode: nd.mode, name: nd.name || fLabel(nd), ...(nd.dissolved ? { dissolved: true } : {}), ...(nd.maxTeams ? { maxTeams: nd.maxTeams } : {}) };
+  if (nd.forRun) { const f = { id: nd.id || 'f' + Date.now().toString(36), traits: nd.traits, exclude: nd.exclude || [], minIso: nd.minIso || 0, minRed: nd.minRed || 0, minGear: nd.minGear || 0, mode: nd.mode, name: nd.name || fLabel(nd), ...(nd.dissolved ? { dissolved: true } : {}), ...(nd.maxTeams ? { maxTeams: nd.maxTeams } : {}) };
     if (nd.idx != null) nr.filters[nd.idx] = f; else nr.filters.push(f); nd = null; runSheet(); return; }
   const wasRunning = draftRunning || state.draftAuto;
   draftPause();
   if (nd.id) { // edited filter: this draft starts over
-    const d = draftDefs().find(x => x.id === nd.id); Object.assign(d, { traits: nd.traits, exclude: nd.exclude || [], minIso: nd.minIso || 0, minRed: nd.minRed || 0, mode: nd.mode, name: nd.name || draftLabel(nd) });
+    const d = draftDefs().find(x => x.id === nd.id); Object.assign(d, { traits: nd.traits, exclude: nd.exclude || [], minIso: nd.minIso || 0, minRed: nd.minRed || 0, minGear: nd.minGear || 0, mode: nd.mode, name: nd.name || draftLabel(nd) });
     if (simStore.drafts) delete simStore.drafts[d.id];
     if (workerDraft === d.id) workerDraft = null;
   } else {
     const id = 'd' + Date.now().toString(36);
-    draftDefs().push({ id, traits: nd.traits, exclude: nd.exclude || [], minIso: nd.minIso || 0, minRed: nd.minRed || 0, mode: nd.mode, name: nd.name || draftLabel(nd) });
+    draftDefs().push({ id, traits: nd.traits, exclude: nd.exclude || [], minIso: nd.minIso || 0, minRed: nd.minRed || 0, minGear: nd.minGear || 0, mode: nd.mode, name: nd.name || draftLabel(nd) });
     state.activeDraft = id;
   }
   nd = null; state.draftAuto = true; persist(); simSaveNow(); closeSheet(); draftStart(); render();
