@@ -67,7 +67,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 129;
+export const ENGINE_VERSION = 130;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -665,7 +665,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
           addFx(t, o.effect, k, o.per ? 0 : o.max || 0); } } break;
         case 'heal': for (const t of R()) if (t.alive && !has(t, 'Heal Block')) t.hp = Math.min(t.maxHp, t.hp + (o.src === 'self' ? u.maxHp : t.maxHp) * (o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0)) / 100 * (o.perRemoved ? ev?.n || 1 : 1) + (o.perCleared && t === u ? u.maxHp * o.perCleared / 100 * (st.cleared || 0) : 0)) * (o.perFlipped ? (st.cleared || 0) + (st.flipped || 0) : 1); break;
         case 'barrier': for (const t of R()) if (t.alive) t.barrier = Math.min(Math.max(t.barrier, t.maxHp * SIM.barrierCap), t.barrier + (o.src === 'self' ? u.maxHp : t.maxHp) * o.pct / 100); break;
-        case 'tm': { const p = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0); for (const t of R()) { if (p > 0 && auras.some(a => a.noTmUp && a.owner.alive && a.owner.side !== t.side)) continue; if (p < 0 && auras.some(a => a.noTmDown && a.owner.alive && a.owner.side === t.side && !(a.untilTurn && a.owner.turns))) continue; if (p < 0 && !lands(u, t, 'the Speed Bar reduction')) continue; t.tm = Math.max(0, Math.min(Math.max(1000, p * 10), t.tm + p * 10)); } } break; /* a fill above 100% banks extra turns (Doom's +200%: two turns right away) */
+        case 'tm': { const p = o.pct + (o.per ? o.per.pct * perN(o.per, u, primary) : 0); for (const t of R()) { if (p > 0 && auras.some(a => a.noTmUp && a.owner.alive && a.owner.side !== t.side)) continue; if (p < 0 && auras.some(a => a.noTmDown && a.owner.alive && a.owner.side === t.side && !(a.untilTurn && a.owner.turns) && (!a.selfOnly || a.owner === t) && (!a.traits?.length || a.owner === t || anyTr(t, a.traits)) && (!a.effect || has(a.owner, a.effect)))) continue; if (p < 0 && !lands(u, t, 'the Speed Bar reduction')) continue; t.tm = Math.max(0, Math.min(Math.max(1000, p * 10), t.tm + p * 10)); } } break; /* a fill above 100% banks extra turns (Doom's +200%: two turns right away) */
         case 'energy': { const k = o.n * (o.per ? perN(o.per, u, primary) : 1); for (const t of R()) if (t.kit && (!o.roles || o.roles.includes(t.role)) && (!o.hasAll || o.hasAll.every(e => has(t, e)))) { const cap = (w) => t.kit[w]?.cost ?? 0;
             if (o.which || k < 0) for (const w of o.which ? [o.which] : ['special', 'ultimate']) t.en[w] = Math.max(0, Math.min(cap(w), t.en[w] + k)); /* named ability (or energy loss) */
             else for (let i = 0; i < k; i++) { const open = ['special', 'ultimate'].filter(w => t.kit[w] && t.en[w] < cap(w)); if (!open.length) break; const w = open[(rnd() * open.length) | 0]; t.en[w]++; } /* +1 to a random ability that isn't full */ if (k > 0) on.energized && emit('energized', { subject: t }); } } break;
@@ -780,7 +780,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
         case 'eachAlly': for (const a of alive(u.side)) if ((a === u || anyTr(a, o.traits)) && (!o.has || has(a, o.has)) && (!o.hpMin || a.hp / a.maxHp >= o.hpMin / 100)) runOps(u, o.ops, primary, st, { subject: a }); break;
         case 'field': fields[o.side === 'enemy' ? 1 - u.side : u.side] = [{ owner: u, ops: o.ops, sure: !!o.sure, name: o.name }]; L && lg('summon', `${nm(u)} sets a battlefield effect${o.name ? ': ' + o.name : ''} on the ${o.side === 'enemy' ? 'enemy' : 'own'} side`, u.side); break;
         case 'clearFields': fields[o.side === 'enemy' ? 1 - u.side : u.side] = []; L && lg('summon', `${nm(u)} clears the battlefield`, u.side); break;
-        case 'useAbil': { const t = R()[0]; if (t && u.kit?.[o.which] && depth < 3) { L && lg('use', `${nm(u)} also uses ${u.kit[o.which].name || o.which} (${o.which}) on ${nm(t)}`, u.side); depth++; try { runSteps(u, u.kit[o.which], 'use', t); } finally { depth--; } } } break;
+        case 'useAbil': { const t = R()[0]; if (t && u.kit?.[o.which] && depth < 3) { L && lg('use', `${nm(u)} also uses ${u.kit[o.which].name || o.which} (${o.which}) on ${nm(t)}`, u.side); depth++; try { runSteps(u, o.fxOnly ? { ...u.kit[o.which], steps: (u.kit[o.which].steps || []).map(st => ({ ...st, ops: st.ops.filter(x => x.op !== 'attack' && !(x.op === 'clearFx' && x.to === 'self')) })) } : u.kit[o.which], 'use', t); } finally { depth--; } } } break;
         case 'revive': {
           if (o.self) { if (!u.alive) { u.alive = true; ver++; u.hp = u.maxHp * o.pct / 100; L && lg('revive', `${nm(u)} revives at ${pc(u)}`, u.side); for (const e of [...u.fx.keys()]) if (!isPositive(e)) u.fx.delete(e); } break; }
           const dead = o.to === 'subject' ? [ev?.subject].filter(x => x && !x.alive && x.side === u.side) : units.filter(x => x.side === u.side && !x.alive && anyTr(x, o.traits) && (!o.names || o.names.some(nm => nameIs(x, nm))));

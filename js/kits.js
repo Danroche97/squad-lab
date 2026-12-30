@@ -136,6 +136,10 @@ function subCond(c, traits) {
   if (/exhausted/i.test(c) && /\bnot\b/i.test(c)) return { k: 'always' }; // game-mode fatigue never applies in the sim
   // "has no Charged" / "no Charged": lacks it (must come before the "has X" rules, which would read it the other way round)
   if ((m = c.match(/^(?:(?:this character|self|he|she|they)\s+)?(?:has\s+|have\s+)?no ([A-Z][\w ]+)$/i)) && effList(m[1])) return { k: 'selfLacks', effects: effList(m[1]) };
+  // "no enemy has Exposed": nobody on the other side has it
+  if ((m = c.match(/^no enem(?:y|ies) ha(?:s|ve) ([A-Z][\w ]+)$/i)) && effectAt(m[1])) return { k: 'not', c: { k: 'enemyHas', effect: effectAt(m[1]) } };
+  // "primary target has Offense Down, Defense Down, and Slow": every effect on the target (each one, not the last on self)
+  if ((m = c.match(/^(?:the )?(?:primary )?target(?:s)? (?:has|have|that have) ((?:[A-Z][\w ]+?, )+(?:and |or )?[A-Z][\w ]+)$/)) && effList(m[1])?.length > 1) { const L = effList(m[1]); return /\bor\b/.test(m[1]) ? { k: 'any', conds: L.map(e => ({ k: 'targetHas', effect: e })) } : { k: 'all', conds: L.map(e => ({ k: 'targetHas', effect: e })) }; }
   if (/\sand\s/i.test(c) && !/\bor more\b.*\band\b/i.test(c)) {
     const parts = c.split(/\s+and\s+/i).map(x => subCond(x, traits));
     if (parts.every(Boolean)) return { k: 'all', conds: parts };
@@ -215,6 +219,8 @@ function condition(s, traits) {
 }
 function condition0(s, traits) {
   let m;
+  // "if primary target has A, B, and C, …" → each effect checked on the target (an "or" list: either)
+  s = s.replace(/^if (?:the )?(?:primary )?target(?:s)? (?:has|have) ((?:[A-Z][\w ]+?, )+(?:and |or )?[A-Z][\w ]+?|[A-Z][\w ]+? (?:and|or) [A-Z][\w ]+?),\s*/i, (x, list) => { const L = effList(list); if (!L || L.length < 2) return x; const or = /\bor\b/.test(list); return 'if ' + L.map(e => 'the primary target has ' + e).join(or ? ', or ' : ' and ') + ', '; });
   if ((m = s.match(/^[Ii]f ((?:[A-Z][\w.'\-]*(?: [A-Z][\w.'()\-]*)*, )*(?:[A-Z][\w.'\-]*(?: [A-Z][\w.'()\-]*)*,? )(?:or |and )[A-Z][\w.'()\- ]+? is an? (?:active )?(?:enemy|ally)),\s*(.*)$/))) { const c = subCond(m[1], traits); if (c) return { cond: c, rest: m[2] }; }
   if ((m = s.match(/^[Ii]f this character has (\d+) (?:or more )?((?:[A-Z][A-Z.\- ]+,\s*)+(?:or\s+)?[A-Z][A-Z.\- ]+) allies,\s*(.*)$/)) && findTraits(m[2], traits).length) return { cond: { k: 'ally', traits: findTraits(m[2], traits), min: +m[1] }, rest: m[3] };
   if ((m = s.match(/^(?:the first turn|once),\s*(.*)$/i))) return { cond: { k: 'once' }, rest: m[1] };
@@ -476,6 +482,10 @@ function clause(s, ctx) {
   if ((m = s.match(/^damage for each additional chain attack is reduced by (\d+)%$/i))) { const c = ctx.lastChain || (ctx.lastAttack?.to === 'chain' ? ctx.lastAttack : null); if (c) c.decay = +m[1] / 100; return [{ op: 'note' }]; }
   // chain breakers: by default a counterattack breaks a chain and a dodge doesn't; the kit can say otherwise
   if ((m = s.match(/^(dodge|counterattack) (does not break|breaks) this chain$/i))) { if (ctx.lastChain) ctx.lastChain[/^dodge/i.test(m[1]) ? 'dodgeBreaks' : 'counterOk'] = /^dodge/i.test(m[1]) ? /^breaks/i.test(m[2]) : /not/i.test(m[2]); return [{ op: 'note' }]; }
+  // "(While this character has Charged,) this character cannot have their Speed Bar reduced" / "self and X allies cannot have their Speed Bar reduced"
+  if ((m = s.match(/^(?:while (?:this character has |this character is )?([A-Z][\w ]+?),\s*)?(this character|self and (?:all )?(.+?) allies) cannot have (?:their|its) speed bar reduced$/i)) && (!m[1] || effectAt(m[1]))) return done([{ op: 'aura', noTmDown: true, ...(m[3] ? { traits: findTraits(m[3], T) } : { selfOnly: true }), ...(m[1] ? { effect: effectAt(m[1]) } : {}) }]);
+  // "this attack will also have the additional effects of this character's Special - Name, targeting the primary target": the Special's effects, not its damage
+  if ((m = s.match(/^this attack will also have the additional effects of this character's (basic|special|ultimate)\b.*$/i))) return done([{ op: 'useAbil', which: m[1].toLowerCase(), fxOnly: true, to: 'primary' }]);
   if ((m = s.match(/^attack (.+?),? with this character's (basic|special|ultimate)\b.*$/i))) return done([{ op: 'useAbil', which: m[2].toLowerCase(), ...target(m[1], 'primary', T) }]);
   if ((m = s.match(/^mind control that character to attack the most injured enemy$/i))) { const o = { op: 'mc', n: 1, from: 'subject', at: 'injuredEnemy', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
   if ((m = s.match(/^mind control the ally with the highest damage to attack that enemy$/i))) { const o = { op: 'mc', n: 1, own: true, at: 'source', dmgAdd: 0, bonus: [] }; ctx.lastMc = o; return done([o]); }
@@ -1082,7 +1092,42 @@ function lineFix(l) {
     .replace(/^When an enemy drops below (\d+)% or \d+% Health, apply ([A-Z][\w ]+?) to that target, this cannot be dodged or blocked\.?$/i, 'When an enemy drops below $1% Health, apply $2 to that enemy.')
     .replace(/^If the primary target has any Barrier, (Barrier self for .+?), instead\.?$/i, 'If the primary target has Barrier, $1.')
     .replace(/ \+ gain \+(\d+)% Crit Chance for this attack( \+ [^.]+?)\.?$/i, '$2. This attack gains +$1% Crit Chance.')
-    .replace(/^On ally Summon, /i, 'When any ally is summoned or revived, ');
+    .replace(/^On ally Summon, /i, 'When any ally is summoned or revived, ')
+    // notes on how game timing works, which the sim already does
+    .replace(/^(?:The first time this character drops below \d+% Health:\s*)?\(Any (?:positive |negative )?effect that has a duration of 0 expires instantly[^)]*\)\.?$/i, '')
+    .replace(/\s*\(Any (?:positive |negative )?effect that has a duration of 0 expires instantly[^)]*\)/i, '')
+    .replace(/^On Spawn, On OFFENSE, /i, 'On Spawn, ')
+    // "If Charged, damage is increased by N%" (this ability's damage)
+    .replace(/^If Charged, damage is increased by (\d+)%\.?$/i, 'If this character has Charged, this attack deals +$1% damage.')
+    .replace(/\bof this character Max Health\b/g, "of this character's Max Health")
+    // "On Spawn and any turn, if …" → each turn (the first one comes right after spawn)
+    .replace(/^On Spawn and any turn, /i, 'On any turn, ')
+    .replace(/^(If (?:the )?primary target has [A-Z][\w ]+?) (apply .+?) instead\.?$/i, '$1, $2 instead.')
+    .replace(/^If (?:the )?primary target has ([A-Z][\w ]+?), repeat the attack\.?$/i, 'If the primary target has $1, repeat this attack.')
+    .replace(/^When one or more enemies with ([A-Z][\w ]+?) (?:is|are) attacked, Reduce the speed bar by (\d+)% of that attack's primary target\.?$/i, 'When an enemy with $1 is attacked, reduce Speed Bar of primary target by $2%.')
+    .replace(/^Apply \+1 ([A-Z][\w ]+?), up to a maximum of \d+, to targets that have (.+?)\.?$/i, 'If primary target has $2, apply $1 to primary target.')
+    // "Bonus Attack … for N% Piercing: If primary target has X, Bonus Attack an additional time, With 3 T allies, Bonus Attack an additional time."
+    .replace(/^(Bonus Attack (?:primary|the primary)[\w ]*? for \d+% (?:damage|Piercing)): If (?:the )?primary target has ([A-Z][\w ]+?), Bonus Attack an additional time, With (\d+) ([A-Z][\w.\- ]+?) allies, Bonus Attack an additional time\.?$/i,
+      '$1.\nIf the primary target has $2, $1.\nIf this character has $3 or more $4 allies, $1.')
+    // "enemies cannot gain A or B" / "… and HERO allies cannot gain C": one denial per sentence, condition kept on each
+    .replace(/^(If this character has \d+ (?:or more )?[A-Z][\w.\- ]+? allies, )enemies cannot gain ([A-Z][\w ]+?) and ([A-Z][\w ]+?) allies cannot gain ([A-Z][\w ]+?)\.?$/, '$1enemies cannot gain $2.\n$1this character and all $3 allies cannot gain $4.')
+    .replace(/^While Charged, (If this character has \d+ (?:or more )?[A-Z][\w.\- ]+? allies, enemies cannot gain)/i, '$1')
+    .replace(/^((?:While Charged, )?If this character has \d+ (?:or more )?[A-Z][\w.\- ]+? allies, )enemies cannot gain ([A-Z][\w ]+?) (?:or|and) ([A-Z][\w ]+?)\.?$/i, '$1enemies cannot gain $2.\n$1enemies cannot gain $3.')
+    // Star-Lord: "This attack gains additional effects based on the number of X allies…: If this character has 1 X ally, apply A to primary target, If … 2 …"
+    .replace(/^This attack gains additional effects based on the number of [A-Z][\w.\- ]+? allies this character has:\s*(.+?)\.?$/i, (x, r) => r.split(/,\s*(?=If this character has)/i).map(p => p.replace(/^If this character has (\d+) ([A-Z][\w.\- ]+?) all(?:y|ies),/, 'If this character has $1 or more $2 allies,') + '.').join('\n'))
+    .replace(/^(If this character has \d+ or more [A-Z][\w.\- ]+? allies): On the last Bonus Attack, apply ([A-Z][\w ]+?) to that target\.?$/i, '$1, apply $2 to primary target.')
+    .replace(/^(While this character has [A-Z][\w ]+?), Gain (.+?),? and \+\d+% Damage Reduction, up to a maximum of \d+% Damage Reduction\.?$/, (x, w, list) => `${w}, gain ${list.replace(/,\s*$/, '').replace(/, ([^,]+)$/, ', and $1')}.`)
+    .replace(/^(While this character has [A-Z][\w ]+?), This character cannot/, '$1, this character cannot')
+    .replace(/^Repeat this attack 1 additional time \+ 1 additional time for each ([A-Z][\w.\- ]+?) ally\.?$/i, 'Repeat this attack.\nRepeat this attack for each $1 ally.')
+    .replace(/^Flip all ([A-Z][\w ]+?) to ([A-Z][\w ]+?) for (self and all [A-Z][\w.\- ]+? allies)\.?$/, 'Flip all $1 to $2 on $3.')
+    .replace(/^Spread ([A-Z][\w ]+?) and (\d+) other negative effects from (.+?)\.?$/i, (x, e, n, r) => `Spread ${+n + 1} negative effects from ${r}.`)
+    .replace(/^The first time any character takes a turn while this character has ([A-Z][\w ]+?) and is at or below (\d+)% Health, Heal this character for (\d+)% of Max Health\.?$/i, "When this character drops below $2% Health, if this character has $1, heal self for $3% of this character's Max Health.")
+    .replace(/^On first Turn, lower the duration of all negative effects on this character by (\d+) and (Heal .+?)\.?$/i, 'On first Turn, reduce the duration of all negative effects on self by $1.\nOn first Turn, $2.')
+    .replace(/^(If this character has \d+ or more [A-Z][\w.\- ]+? allies), when this character successfully attacks an enemy, prolong the duration of all negative effects, excluding [^,]+(?:, [^,]+)*?, by (\d+), up to a maximum of \d+\.?$/i, 'On successful attack, $1, prolong the duration of all negative effects on the primary target by $2.')
+    // Darkstar: "On one or more enemies' Death: A, B, C, D." → one line per action, each on enemy death
+    .replace(/^On one or more enemies' Death: (Attack all enemies for \d+% damage(?: \+ \d+% Drain)?), (Reduce all negative effects on self and all ([A-Z][\w.\- ]+?) allies by (\d+)), (Apply [\w ]+? to all [A-Z][\w.\- ]+? allies), Generate 1 Ability Energy for 1 [A-Z][\w.\- ]+? ally or self who was not at full energy on start of this turn\.?$/i,
+      (x, at, red, tr, n, ap) => `On enemy death, ${at.replace(/^A/, 'a')}.\nOn enemy death, reduce the duration of all negative effects on self and all ${tr} allies by ${n}.\nOn enemy death, ${ap.replace(/^A/, 'a')}.`)
+    .replace(/^This attack will also have the additional effects, without losing an additional Charged, of /i, 'This attack will also have the additional effects of ');
 }
 // "the following for 2 turns: A, B, and C\" → "A for 2 turns, B for 2 turns, and C for 2 turns" (an effect's count is its turns)
 function fxList(list, turns) {
@@ -1190,11 +1235,11 @@ export function parseAbility(text, traits = [], kind = 'basic') {
   const steps = [], skipped = [], unread = [], group = new Map();
   if (!text) return { steps, skipped, unread };
   const ctx = { traits, last: null, kind };
-  const raw = String(text).replace(/<[^>]+>/g, '').replace(/\r/g, '').split(/\n+/).map(l => l.trim()).filter(Boolean);
+  const raw = String(text).replace(/<[^>]+>/g, '').replace(/\r/g, '').split(/\n+/).map(l => l.trim()).filter(Boolean).flatMap(l => lineFix(l).split('\n')).map(l => l.trim()).filter(Boolean);
   // "Possible Summons:" / "...to negative effects:" / "for the following:" headers + bullet lists → one line
   const lines = [];
   for (let i = 0; i < raw.length; i++) {
-    const l = lineFix(raw[i]), bul = (x) => /^[>\-•]/.test(x || '');
+    const l = raw[i], bul = (x) => /^[>\-•]/.test(x || '');
     // "Gain +50% Focus, if X, gain an additional +50% Focus and all allies gain +50% Focus" → three plain sentences
     { const sm = l.match(/^(Gain \+[\d,]+% [A-Za-z ]+?), (if [^,]+?), gain an additional (\+[\d,]+% [A-Za-z ]+?) and (all allies gain \+[\d,]+% [A-Za-z ]+?)\.?$/i);
       if (sm) { const c = sm[2][0].toUpperCase() + sm[2].slice(1); lines.push(`${sm[1]}.`, `${c}, gain ${sm[3]}.`, `${c}, ${sm[4].replace(/^all allies/i, 'all other allies')}.`); /* "all allies" here doesn't include him */ continue; } }

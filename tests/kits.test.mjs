@@ -944,3 +944,23 @@ test('"lose 1 Charged per successful Bonus Attack" spends one Charged per repeat
   const hitsAfter = (i, j) => T.slice(i, j).filter(x => /Sam hits Foe/.test(x)).length;
   assert.equal(hitsAfter(uses[0], uses[1]), 9); assert.equal(hitsAfter(uses[1], uses[2] ?? T.length), 1);
 });
+
+test('more maxed wording: effect lists on the target, "no enemy has", Charged damage, split denials, effects-only reuse', () => {
+  const T = ['IMMORTAL WEAPON', 'ORCHIS', 'ILLUMINATI', 'HERO'];
+  const one = (kind, text) => parseKit({ [kind]: { name: 'X', text } }, T)[kind];
+  let p = one('basic', 'Attack primary target for 100% damage.\nApply +1 Trauma, up to a maximum of 2, to targets that have Offense Down, Defense Down and Slow.');
+  assert.equal(p.unread.length, 0, p.unread.join(' | '));
+  assert.deepEqual(p.steps[1].cond.conds.map(c => c.k + ':' + c.effect), ['targetHas:Offense Down', 'targetHas:Defense Down', 'targetHas:Slow']);
+  p = one('passive', 'On Spawn and any turn, if no enemy has Exposed, apply Exposed to the most injured enemy.');
+  assert.equal(p.unread.length, 0); assert.deepEqual(p.steps[0].cond, { k: 'not', c: { k: 'enemyHas', effect: 'Exposed' } });
+  p = one('special', 'Attack primary target for 100% damage.\nIf Charged, damage is increased by 125%.');
+  assert.equal(p.steps[1].ops[0].dmgAdd, 1.25);
+  p = one('passive', 'If this character has 2 or more ILLUMINATI allies, enemies cannot gain Regeneration and HERO allies cannot gain Slow.');
+  assert.equal(p.unread.length, 0); assert.deepEqual(p.steps.map(s => s.ops[0].effect), ['Regeneration', 'Slow']); assert.deepEqual(p.steps[1].ops[0].traits, ['HERO']);
+  p = one('passive', 'If this character has 3 IMMORTAL WEAPON allies, self and IMMORTAL WEAPON allies cannot have their Speed Bar reduced.');
+  assert.equal(p.unread.length, 0); assert.ok(p.steps[0].ops[0].noTmDown);
+  p = one('ultimate', "Attack all enemies for 100% damage.\nThis attack will also have the additional effects, without losing an additional Charged, of this character's Special - Sting, targeting the primary target.");
+  assert.equal(p.unread.length, 0); assert.deepEqual(p.steps[1].ops[0], { op: 'useAbil', which: 'special', fxOnly: true, to: 'primary' });
+  p = one('ultimate', '(Any negative effect that has a duration of 0 expires instantly, including Trauma).');
+  assert.equal(p.unread.length, 0);
+});
