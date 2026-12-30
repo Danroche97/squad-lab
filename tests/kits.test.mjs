@@ -964,3 +964,14 @@ test('more maxed wording: effect lists on the target, "no enemy has", Charged da
   p = one('ultimate', '(Any negative effect that has a duration of 0 expires instantly, including Trauma).');
   assert.equal(p.unread.length, 0);
 });
+
+test('"if the target does not have X" is the opposite of "has X"; a bullet keeps its header\'s condition', () => {
+  let p = parseKit({ special: { name: 'S', text: 'Attack primary target for 100% damage.\nIf the primary target does not have Stun, apply Disrupted to primary target.' } }, [])['special'];
+  assert.deepEqual(p.steps[1].cond, { k: 'not', c: { k: 'targetHas', effect: 'Stun' } });
+  p = parseKit({ passive: { name: 'P', text: 'If this character has 4 or more THUNDERBOLT allies:\n> The first time this character gets attacked, fill Speed Bar for self and all THUNDERBOLT allies by 30%.' } }, ['THUNDERBOLT'])['passive'];
+  assert.equal(p.unread.length, 0, p.unread.join(' | '));
+  assert.deepEqual(p.steps[0].cond, { k: 'all', conds: [{ k: 'ally', traits: ['THUNDERBOLT'], min: 4 }, { k: 'once' }] });
+  p = parseKit({ passive: { name: 'P', text: 'With 3 A.I. AVENGER allies:\n> On successful attack by an ally, if that Enemy does not have Exposed, attack that enemy for 50% Piercing.' } }, ['A.I. AVENGER'])['passive'];
+  assert.equal(p.unread.length, 0, p.unread.join(' | '));
+  assert.equal(p.steps[0].cond.k, 'all');
+});
