@@ -1160,6 +1160,9 @@ function fxList(list, turns) {
 }
 function tidy(s) {
   return s
+    .replace(/(\d+% chance to )apply the following positive effects for (\d+) turns: (.+?) to (self and all .+?)\.?$/i, (x, c, n, l, t) => `${c}apply ${fxList(l, n)} to ${t}.`)
+    .replace(/( for \d+% of this character's Max Health) \+ \d+% per Charged on this character\b/i, '$1')
+    .replace(/^Damage is increased by (\d+)%\.?$/i, 'This attack deals +$1% damage.')
     .replace(/\bof target's Max Health\b/g, "of the target's Max Health").replace(/\bAttack a random target with [A-Z][\w ]+? for /, 'Attack a random enemy for ')
     .replace(/(?<=^|, )Deal an additional (\d+)% (Piercing|damage)\b/i, 'Attack primary target for $1% $2')
     .replace(/\bapply ([A-Z][\w ]+?) to (\d+) enemies with the highest speed\b/i, 'apply $1 to the $2 fastest enemies')
@@ -1352,6 +1355,7 @@ export function parseAbility(text, traits = [], kind = 'basic') {
         .replace(/attack all non-([A-Z]+) enemies for (\d+)% (\w+) and all \1 enemies for \d+% \w+/i, 'attack all enemies for $2% $3').replace(/(\d+% chance to)[:,]\s*(.+?) allies gain (.+?)\.?$/, '$1 apply $3 to all $2 allies')
         .replace(/^Generate (\d+) ability energy on each crit\.?$/i, 'On Crit, generate $1 ability energy to adjacent allies')
         .replace(/generate (\d+) Ability Energy per target hit/i, 'generate $1 Ability Energy to random allies per living enemy');
+      { const f = lineFix(sent); if (f && !f.includes('\n')) sent = f; } // the line rewrites also apply to a bullet read with its header
       sent = tidy(sent);
       // whole-sentence auras ("While X has Y, lower...", "For each Charged on this character, gain +5% Damage") before conditions split them
       if (!hd?.ev && /^(?:while|for each|for every \d+|lower enemy|whenever any enemy has)\b/i.test(sent)) { const o = clause(sent, ctx); if (o.length && o.some(x => x.op === 'aura' || x.op === 'perStat' || x.op === 'deny')) { steps.push({ when: 'static', cond: null, ops: o }); continue; } }
