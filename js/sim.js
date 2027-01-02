@@ -67,7 +67,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 132;
+export const ENGINE_VERSION = 133;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -589,7 +589,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (!isPositive(e) && fxSrc && !lands(fxSrc, t, e)) return;
     if (!isPositive(e) && has(t, 'Immunity')) { take(t, 'Immunity'); L && lg('fx', `${nm(t)}'s Immunity blocks ${e}`, t.side); return; }
     if (isPositive(e) && has(t, 'Disrupted')) { L && lg('fx', `${nm(t)} is Disrupted, so ${e} is blocked`, t.side); return; }
-    for (const d of denies) if (d.effect === e && d.owner.alive && (!d.notTraits || !d.notTraits.some(x => t.traits.has(x))) && (!d.ownerHas || has(d.owner, d.ownerHas)) && !(d.untilTurn && d.owner.turns) && (d.own ? d.owner.side === t.side && (t === d.owner || (!d.selfOnly && anyTr(t, d.traits))) : d.owner.side !== t.side && anyTr(t, d.traits)) && (!d.belowPct || t.hp / t.maxHp < d.belowPct / 100) && (!d.abovePct || t.hp / t.maxHp > d.abovePct / 100) && (!d.whenHas || has(t, d.whenHas)) && (!d.whenBarrier || t.barrier > 0)) { L && lg('fx', `${e} on ${nm(t)} is prevented by ${nm(d.owner)}`, t.side); return; }
+    for (const d of denies) if (d.effect === e && d.owner.alive && (!d.roles || d.roles.includes(t.role)) && (!d.notTraits || !d.notTraits.some(x => t.traits.has(x))) && (!d.ownerHas || has(d.owner, d.ownerHas)) && !(d.untilTurn && d.owner.turns) && (d.own ? d.owner.side === t.side && (t === d.owner || (!d.selfOnly && anyTr(t, d.traits))) : d.owner.side !== t.side && anyTr(t, d.traits)) && (!d.belowPct || t.hp / t.maxHp < d.belowPct / 100) && (!d.abovePct || t.hp / t.maxHp > d.abovePct / 100) && (!d.whenHas || has(t, d.whenHas)) && (!d.whenBarrier || t.barrier > 0)) { L && lg('fx', `${e} on ${nm(t)} is prevented by ${nm(d.owner)}`, t.side); return; }
     if (e === 'Stealth' && t.summoned && /^mirror image/i.test(t.name)) return; // Loki's Stealth goes to his non-Mirror Image allies; the images are the decoys
     // opposites (Offense Up and Offense Down...) both stay on; their +50% / -50% add up to neutral where they're used
     const had = t.fx.get(e) || 0;
@@ -778,7 +778,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
           for (let i = 0; i < (o.n || 1) && cand.length && primary?.alive; i++) basic(cand.splice((rnd() * cand.length) | 0, 1)[0], primary, true, 'is called to assist against', SIM.counterMult);
         } break;
         case 'eachAlly': for (const a of alive(u.side)) if ((a === u || anyTr(a, o.traits)) && (!o.has || has(a, o.has)) && (!o.hpMin || a.hp / a.maxHp >= o.hpMin / 100)) runOps(u, o.ops, primary, st, { subject: a }); break;
-        case 'field': fields[o.side === 'enemy' ? 1 - u.side : u.side] = [{ owner: u, ops: o.ops, sure: !!o.sure, name: o.name }]; L && lg('summon', `${nm(u)} sets a battlefield effect${o.name ? ': ' + o.name : ''} on the ${o.side === 'enemy' ? 'enemy' : 'own'} side`, u.side); break;
+        case 'field': if (o.side === 'enemy' && auras.some(x => x.noEnemyFields && x.owner.alive && x.owner.side === 1 - u.side && (!x.effect || has(x.owner, x.effect)))) { L && lg('fx', `${nm(u)}'s battlefield effect is blocked`, u.side); break; } fields[o.side === 'enemy' ? 1 - u.side : u.side] = [{ owner: u, ops: o.ops, sure: !!o.sure, name: o.name }]; L && lg('summon', `${nm(u)} sets a battlefield effect${o.name ? ': ' + o.name : ''} on the ${o.side === 'enemy' ? 'enemy' : 'own'} side`, u.side); break;
         case 'clearFields': fields[o.side === 'enemy' ? 1 - u.side : u.side] = []; L && lg('summon', `${nm(u)} clears the battlefield`, u.side); break;
         case 'useAbil': { const t = R()[0]; if (t && u.kit?.[o.which] && depth < 3) { L && lg('use', `${nm(u)} also uses ${u.kit[o.which].name || o.which} (${o.which}) on ${nm(t)}`, u.side); depth++; try { runSteps(u, o.fxOnly ? { ...u.kit[o.which], steps: (u.kit[o.which].steps || []).map(st => ({ ...st, ops: st.ops.filter(x => x.op !== 'attack' && !(x.op === 'clearFx' && x.to === 'self')) })) } : u.kit[o.which], 'use', t); } finally { depth--; } } } break;
         case 'revive': {
@@ -899,7 +899,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (ab === 'ultimate') on.ultUsed && emit('ultUsed', { subject: u });
     if (ab !== 'basic') on.allyAbility && emit('allyAbility', { subject: u, ab });
     for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && has(a, 'Assist Now') && primary?.alive) { take(a, 'Assist Now'); basic(a, primary, true, 'assists (Assist Now) against', SIM.counterMult); }
-    for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && a.assistCh && primary?.alive && anyTr(u, a.assistCh.traits) && rnd() < a.assistCh.pct / 100) basic(a, primary, true, 'assists against', SIM.counterMult);
+    for (const a of alive(u.side)) if (a !== u && !has(a, 'Stun') && a.assistCh && primary?.alive && anyTr(u, a.assistCh.traits) && !auras.some(x => x.noPassiveAssist && x.owner.alive && x.owner.side !== a.side && (!x.effect || has(x.owner, x.effect))) && rnd() < a.assistCh.pct / 100) basic(a, primary, true, 'assists against', SIM.counterMult);
     if (ia && u.iso.cls === 'striker' && (ia.hit.has(primary) || ia.assisted)) isoStrike(u, primary);
     if (ab !== 'basic') u.en[ab] = 0; // using an ability spends all its energy
     tickDown(u, held);

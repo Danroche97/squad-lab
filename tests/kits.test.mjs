@@ -975,3 +975,17 @@ test('"if the target does not have X" is the opposite of "has X"; a bullet keeps
   assert.equal(p.unread.length, 0, p.unread.join(' | '));
   assert.equal(p.steps[0].cond.k, 'all');
 });
+
+test('Gilgamesh "2 turns of Eternal Saga … by an additional 1", Thena blocks enemy Battlefield Effects while she has Eternal Saga', () => {
+  const g = parseKit({ special: { name: 'S', text: 'Attack all enemies for 170% damage.\nReduce the duration of Trauma by 1 on self and all allies.\nReduce the duration of Safeguard by 1 on all enemies.\nIf this character has 2 turns of Eternal Saga, Reduce Trauma and Safeguard by an additional 1.' } }, [])['special'];
+  assert.equal(g.unread.length, 0, g.unread.join(' | '));
+  assert.deepEqual(g.steps[3].ops.map(o => o.to + ':' + o.effects[0]), ['allies:Trauma', 'enemies:Safeguard']);
+  const st = (hp, dmg, spd) => ({ health: hp, damage: dmg, armor: 0, speed: spd, focus: 0, resist: 0, critChance: 0, critDamageBonus: 0, dodgeChance: 0, blockChance: 0, blockAmount: 0, accuracy: 0 });
+  const mk = (id, name, spd, kit) => ({ id, name, strength: 1e5, role: 'Brawler', traits: ['HERO'], stats: st(1e9, 1, spd), kit });
+  const thena = mk('t', 'Thena', 100, { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, passive: { name: 'P', text: 'On Spawn, gain Eternal Saga for 9 turns.\nWhile this character has Eternal Saga, Enemies cannot apply Battlefield Effects to the allied side.' } });
+  const fr = mk('f', 'Franklin', 300, { basic: { name: 'B', text: 'Attack primary target for 1% damage.' }, ultimate: { name: 'U', cost: 0, start: 9, text: 'Attack all enemies for 1% damage.\nClear all Battlefield Effects and apply the Battlefield Effect, Future Foundation, to the enemy side.\nFuture Foundation: On enemy Turn, apply Slow.' } });
+  setKnownTraits(['HERO']);
+  const log = []; fight([thena], [fr], rng32(1), new Map(), { log, maxActions: 4 });
+  const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')).join(' | ');
+  assert.ok(/battlefield effect is blocked/.test(T) && !/sets a battlefield effect/.test(T), T);
+});

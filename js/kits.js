@@ -988,7 +988,7 @@ function specialSentence(sent, T, ctx, kind) {
   if ((m = s.match(/^([A-Z][\w ]+?):\s*(.+)$/)) && ctx.fields?.[m[1].toLowerCase()]) {
     const f = ctx.fields[m[1].toLowerCase()];
     for (let part of m[2].split(/,\s*(?=[A-Z])/)) {
-      part = part.replace(/^on (?:enemy|ally|any) turn,\s*/i, '');
+      part = part.replace(/^on (?:enemy |ally |any )?turn,\s*/i, '');
       if (/^attacks from this battlefield effect are unavoidable/i.test(part)) { f.sure = true; continue; }
       if (/^this battlefield effect lasts/i.test(part)) continue;
       const saved = ctx.last; ctx.last = 'source'; const o = C(part); ctx.last = saved; if (!o) return null; f.ops.push(...o);
@@ -1045,6 +1045,11 @@ function specialSentence(sent, T, ctx, kind) {
   // "while this character has Charged, this character and all T allies cannot gain A and B"
   if ((m = s.match(/^while this character has ([A-Z][\w ]+?), this character and (?:all |any )?(.*?)\s*allies cannot gain (.+)$/i)) && effectAt(m[1]) && effList(m[3]))
     return [{ when: 'static', cond: null, ops: effList(m[3]).map(e => ({ op: 'deny', own: true, effect: e, traits: m[2] ? findTraits(m[2], T) : [], ownerHas: effectAt(m[1]) })) }];
+  // Thena: "While this character has Eternal Saga, Enemy BLASTERS cannot gain Charged" / "Reduce Passive Assist Chance of all enemies by 100%" / "Enemies cannot apply Battlefield Effects to the allied side"
+  if ((m = s.match(/^while this character has ([A-Z][\w ]+?), enemy (BLASTER|BRAWLER|CONTROLLER|PROTECTOR|SUPPORT)S? cannot gain (.+)$/i)) && effectAt(m[1]) && effList(m[3]))
+    return [{ when: 'static', cond: null, ops: effList(m[3]).map(e => ({ op: 'deny', effect: e, traits: [], roles: [m[2][0] + m[2].slice(1).toLowerCase()], ownerHas: effectAt(m[1]) })) }];
+  if ((m = s.match(/^while this character has ([A-Z][\w ]+?), reduce passive assist chance of all enemies by 100%$/i)) && effectAt(m[1])) return [{ when: 'static', cond: null, ops: [{ op: 'aura', noPassiveAssist: true, effect: effectAt(m[1]) }] }];
+  if ((m = s.match(/^while this character has ([A-Z][\w ]+?), enemies cannot apply battlefield effects to the allied side$/i)) && effectAt(m[1])) return [{ when: 'static', cond: null, ops: [{ op: 'aura', noEnemyFields: true, effect: effectAt(m[1]) }] }];
   // Silver Surfer: protection until his first turn
   if ((m = s.match(/^until this character completes a turn, this character and all allies cannot gain ([A-Z][\w ]+?)(?: and are immune to speed bar reduction)?$/i)) && effectAt(m[1]))
     return [{ when: 'static', cond: null, ops: [{ op: 'deny', own: true, effect: effectAt(m[1]), traits: [], untilTurn: true }, ...(/speed bar/i.test(s) ? [{ op: 'aura', noTmDown: true, untilTurn: true }] : [])] }];
@@ -1143,6 +1148,10 @@ function lineFix(l) {
     // Lizard: "Flip a random positive effect to A on the primary and adjacent targets, Flip another … to B …, Flip all other positive effects to negative effects, If any target is …"
     .replace(/^Flip a random positive effect to ([A-Z][\w ]+?) on the primary and adjacent targets, Flip another random positive effect to ([A-Z][\w ]+?) on the primary and adjacent targets, Flip all other positive effects to negative effects, If any target is .*$/,
       'Flip 1 random positive effect to $1 on primary and adjacent targets.\nFlip 1 random positive effect to $2 on primary and adjacent targets.\nFlip all positive effects to negative effects on primary and adjacent targets.')
+    // Franklin Richards: "Clear all Battlefield Effects and apply the Battlefield Effect, X, to the enemy side"
+    .replace(/^Clear all Battlefield Effects and apply the Battlefield Effect,? ([A-Z][\w ]+?),? to the (enemy|allied) side\.?$/i, 'Clear all Battlefield Effects on the allied side.\nClear all Battlefield Effects on the enemy side and apply the Battlefield Effect, $1, to the $2 side.')
+    // Thena: "Whenever an enemy gains Taunt and this character does not have Eternal Saga and Taunt, this character gains Taunt"
+    .replace(/^Whenever an enemy gains ([A-Z][\w ]+?) and this character does not have ([A-Z][\w ]+?) and \1, this character gains \1\.?$/i, 'When an enemy gains $1, if this character does not have $2 or $1, gain $1.')
     .replace(/^When one or more enemies die, /i, 'When an enemy dies, ').replace(/^On one or more enemies' Death:$/i, 'On enemy Death:')
     .replace(/^With (\d+) ([A-Z][\w.\- ]+?) allies:$/, 'If this character has $1 or more $2 allies:')
     .replace(/^Until this character completes a turn:\s*Gain (\+\d+% Speed)\.?$/i, 'Gain $1.')
@@ -1160,6 +1169,8 @@ function fxList(list, turns) {
 }
 function tidy(s) {
   return s
+    .replace(/\bhas (\d+) turns of ([A-Z][\w ]+?)(?=,)/, 'has $1 or more $2').replace(/\bFlip all positive effects into negative effects on each enemy\b/i, 'Flip all positive effects to negative effects on all enemies')
+    .replace(/\bclear (\d+) additional negative effects from self\b/i, 'clear $1 negative effects from self')
     .replace(/(\d+% chance to )apply the following positive effects for (\d+) turns: (.+?) to (self and all .+?)\.?$/i, (x, c, n, l, t) => `${c}apply ${fxList(l, n)} to ${t}.`)
     .replace(/( for \d+% of this character's Max Health) \+ \d+% per Charged on this character\b/i, '$1')
     .replace(/^Damage is increased by (\d+)%\.?$/i, 'This attack deals +$1% damage.')
@@ -1357,6 +1368,9 @@ export function parseAbility(text, traits = [], kind = 'basic') {
         .replace(/generate (\d+) Ability Energy per target hit/i, 'generate $1 Ability Energy to random allies per living enemy');
       { const f = lineFix(sent); if (f && !f.includes('\n')) sent = f; } // the line rewrites also apply to a bullet read with its header
       sent = tidy(sent);
+      { const am = sent.match(/^(?:if (.+?), )?reduce ([A-Z][\w ]+?) and ([A-Z][\w ]+?) by an additional (\d+)\.?$/i); if (am) { const cc = am[1] ? condition('if ' + am[1] + ', x', traits)?.cond : null; const effs = [effectAt(am[2]), effectAt(am[3])];
+        const prev = steps.flatMap(st => st.ops).filter(o => o.op === 'dur' && o.effects?.some(e => effs.includes(e)));
+        if (prev.length && (!am[1] || (cc && cc.k !== 'unknown'))) { steps.push({ when: hd?.when || (kind === 'passive' ? 'turnStart' : 'use'), cond: cc || hd?.cond || null, ops: prev.map(o => ({ ...o, effects: o.effects.filter(e => effs.includes(e)), delta: -am[4] })) }); continue; } } }
       // whole-sentence auras ("While X has Y, lower...", "For each Charged on this character, gain +5% Damage") before conditions split them
       if (!hd?.ev && /^(?:while|for each|for every \d+|lower enemy|whenever any enemy has)\b/i.test(sent)) { const o = clause(sent, ctx); if (o.length && o.some(x => x.op === 'aura' || x.op === 'perStat' || x.op === 'deny')) { steps.push({ when: 'static', cond: null, ops: o }); continue; } }
       { const sp = specialSentence(sent, traits, ctx, kind); if (sp) { for (const st of sp) { if (st.when === 'react' && !st.ev) { if (ev) { st.ev = ev; } else { st.when = when; } } if (hd?.chance) for (const o of st.ops) o.chance = (o.chance ?? 1) * head.chance; steps.push(st); } continue; } }
