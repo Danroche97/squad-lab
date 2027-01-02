@@ -989,3 +989,14 @@ test('Gilgamesh "2 turns of Eternal Saga … by an additional 1", Thena blocks e
   const T = log.map(e => (e.t || '').replace(/[\u0001\u0002]\d?/g, '')).join(' | ');
   assert.ok(/battlefield effect is blocked/.test(T) && !/sets a battlefield effect/.test(T), T);
 });
+
+test('Sauron, Storm (Mighty), Falcon (Joaquin), Patriot, Toad and Blob maxed lines', () => {
+  const T = ['LIBERTY', 'MENACE'];
+  const one = (kind, text) => { const p = parseKit({ [kind]: { name: 'X', text } }, T)[kind]; assert.equal(p.unread.length, 0, p.unread.join(' | ')); return p.steps; };
+  assert.equal(one('passive', 'On Turn of any enemy with Disrupted, apply Bleed to that target.')[0].cond.k, 'subjectHas');
+  assert.deepEqual(one('passive', 'Whenever an enemy with Exposed is attacked, reduce Immunity by 2 for that enemy, this action gains +500% Extra Focus.')[0].ops[0].effects, ['Immunity']);
+  assert.equal(one('passive', 'On enemy with Taunt Turn, if this character has 4 or more LIBERTY allies, fill Speed Bar by 5% for self and all LIBERTY allies.')[0].cond.conds.length, 2);
+  assert.equal(one('special', 'Attack all enemies for 250% Piercing + 25% additional damage for each positive and each negative effect on this character + apply Defense Down for 2 turns.')[0].ops[0].per.k, 'selfAll');
+  assert.equal(one('passive', '+10% Dodge Chance per Deflect if Blob is an ally and if this character does not have Vulnerable.')[0].ops[0].op, 'fxStat');
+  assert.equal(one('passive', '+15% Block Amount per Deflect for self and each MENACE ally to a maximum of +75% Block Amount if that character does not have Vulnerable.')[0].ops[0].max, 75);
+});

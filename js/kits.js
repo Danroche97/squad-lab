@@ -40,6 +40,7 @@ function perSpec(t, T) {
   t = t.trim().replace(/\.$/, '');
   let m;
   if (/^(?:negative effects?|debuffs?)(?: on (?:the )?(?:primary )?target)?$/i.test(t)) return { k: 'targetNeg' };
+  if (/^(?:each )?positive (?:and|or) (?:each )?negative effects? on (?:self|this character)$/i.test(t)) return { k: 'selfAll' };
   if (/^positive effects? on (?:self|this character)/i.test(t)) return { k: 'selfPos' };
   if (/^negative effects? removed$/i.test(t)) return { k: 'removed' };
   if (/^(?:effects?|positive (?:and|or) negative effects?) on (?:the )?(?:primary )?target$/i.test(t)) return { k: 'targetAll' };
@@ -1050,6 +1051,12 @@ function specialSentence(sent, T, ctx, kind) {
     return [{ when: 'static', cond: null, ops: effList(m[3]).map(e => ({ op: 'deny', effect: e, traits: [], roles: [m[2][0] + m[2].slice(1).toLowerCase()], ownerHas: effectAt(m[1]) })) }];
   if ((m = s.match(/^while this character has ([A-Z][\w ]+?), reduce passive assist chance of all enemies by 100%$/i)) && effectAt(m[1])) return [{ when: 'static', cond: null, ops: [{ op: 'aura', noPassiveAssist: true, effect: effectAt(m[1]) }] }];
   if ((m = s.match(/^while this character has ([A-Z][\w ]+?), enemies cannot apply battlefield effects to the allied side$/i)) && effectAt(m[1])) return [{ when: 'static', cond: null, ops: [{ op: 'aura', noEnemyFields: true, effect: effectAt(m[1]) }] }];
+  // Toad: "+10% Dodge Chance per Deflect if Blob is an ally and if this character does not have Vulnerable"
+  if ((m = s.match(/^\+(\d+)% dodge chance per ([A-Z][\w ]+?) if ([A-Z][\w ()'.\-]+?) is an ally and if this character does not have ([A-Z][\w ]+?)$/i)) && effectAt(m[2]) && effectAt(m[4]))
+    return [{ when: 'static', cond: { k: 'allyName', names: [m[3]] }, ops: [{ op: 'fxStat', key: 'dodge', pct: +m[1], effect: effectAt(m[2]), lacks: effectAt(m[4]) }] }];
+  // Blob: "+15% Block Amount per Deflect for self and each MENACE ally to a maximum of +75% Block Amount if that character does not have Vulnerable"
+  if ((m = s.match(/^\+(\d+)% block amount per ([A-Z][\w ]+?) for self and each (.+?) ally to a maximum of \+(\d+)% block amount if that character does not have ([A-Z][\w ]+?)$/i)) && effectAt(m[2]) && effectAt(m[5]))
+    return [{ when: 'static', cond: null, ops: [{ op: 'fxStat', key: 'blockAmt', pct: +m[1], max: +m[4], effect: effectAt(m[2]), lacks: effectAt(m[5]), traits: findTraits(m[3], T) }] }];
   // Silver Surfer: protection until his first turn
   if ((m = s.match(/^until this character completes a turn, this character and all allies cannot gain ([A-Z][\w ]+?)(?: and are immune to speed bar reduction)?$/i)) && effectAt(m[1]))
     return [{ when: 'static', cond: null, ops: [{ op: 'deny', own: true, effect: effectAt(m[1]), traits: [], untilTurn: true }, ...(/speed bar/i.test(s) ? [{ op: 'aura', noTmDown: true, untilTurn: true }] : [])] }];
@@ -1152,6 +1159,9 @@ function lineFix(l) {
     .replace(/^Clear all Battlefield Effects and apply the Battlefield Effect,? ([A-Z][\w ]+?),? to the (enemy|allied) side\.?$/i, 'Clear all Battlefield Effects on the allied side.\nClear all Battlefield Effects on the enemy side and apply the Battlefield Effect, $1, to the $2 side.')
     // Thena: "Whenever an enemy gains Taunt and this character does not have Eternal Saga and Taunt, this character gains Taunt"
     .replace(/^Whenever an enemy gains ([A-Z][\w ]+?) and this character does not have ([A-Z][\w ]+?) and \1, this character gains \1\.?$/i, 'When an enemy gains $1, if this character does not have $2 or $1, gain $1.')
+    .replace(/^On Turn of any enemy with ([A-Z][\w ]+?), apply (.+?) to that target\.?$/i, 'On enemy Turn, if that enemy has $1, apply $2 to that enemy.')
+    .replace(/^Whenever an enemy with ([A-Z][\w ]+?) is attacked, reduce ([A-Z][\w ]+?) by (\d+) for that enemy(?:, this action gains \+[\d,]+% Extra Focus)?\.?$/i, 'When an enemy with $1 is attacked, reduce the duration of $2 by $3 on that enemy.')
+    .replace(/^On enemy with ([A-Z][\w ]+?) Turn, if (this character has \d+ or more [A-Z][\w.\- ]+? allies), fill Speed Bar by (\d+)% for (self and all [A-Z][\w.\- ]+? allies)\.?$/i, 'On enemy Turn, if that enemy has $1, if $2, fill Speed Bar of $4 by $3%.')
     .replace(/^When one or more enemies die, /i, 'When an enemy dies, ').replace(/^On one or more enemies' Death:$/i, 'On enemy Death:')
     .replace(/^With (\d+) ([A-Z][\w.\- ]+?) allies:$/, 'If this character has $1 or more $2 allies:')
     .replace(/^Until this character completes a turn:\s*Gain (\+\d+% Speed)\.?$/i, 'Gain $1.')
@@ -1169,6 +1179,8 @@ function fxList(list, turns) {
 }
 function tidy(s) {
   return s
+    .replace(/\+ (\d+)% additional damage for each positive and each negative effect on this character\b/i, '+ $1% damage for each positive and negative effect on this character')
+    .replace(/\breduce that enemies Speed Bar by (\d+)%/i, 'reduce Speed Bar of that enemy by $1%')
     .replace(/\bhas (\d+) turns of ([A-Z][\w ]+?)(?=,)/, 'has $1 or more $2').replace(/\bFlip all positive effects into negative effects on each enemy\b/i, 'Flip all positive effects to negative effects on all enemies')
     .replace(/\bclear (\d+) additional negative effects from self\b/i, 'clear $1 negative effects from self')
     .replace(/(\d+% chance to )apply the following positive effects for (\d+) turns: (.+?) to (self and all .+?)\.?$/i, (x, c, n, l, t) => `${c}apply ${fxList(l, n)} to ${t}.`)

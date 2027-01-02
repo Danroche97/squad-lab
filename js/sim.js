@@ -67,7 +67,7 @@ const ROLE = {
 
 // Simulation knobs. Exposed so they can be tuned (and later fitted to the battle log).
 // the app checks this against its own version, to catch a half-finished update (new screen, old engine)
-export const ENGINE_VERSION = 133;
+export const ENGINE_VERSION = 134;
 export const SIM = {
   hpPerPower: 5,       // hp = power(k) × 5 × role  → ~5 equal-power basics to kill (MSF fights are short)
   ampPerAlly: 0.125,   // +12.5%·synergy damage per living synergy teammate
@@ -276,7 +276,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
   const alive = (side) => { if (aliveV[side] !== ver) { aliveC[side] = units.filter(u => u.alive && u.side === side); aliveV[side] = ver; } return aliveC[side]; };
   const amp = (u) => { let a = 1; for (const { ally, s } of u.syn) if (ally.alive) a += SIM.ampPerAlly * s; return a; };
   // mod: { critAdd, dmgAdd, alwaysCrit, ignoreDefUp, vs:[{effects,critAdd,dmgAdd}], hp:{pct,of} } from the ability text
-  let lastDmg = 0, lastLanded = false, lastCountered = false, fieldRun = 0, stepSt = null, useGave = null, fxSrc = null; const auras = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []]; // fxSrc: whose ability is applying effects right now
+  let lastDmg = 0, lastLanded = false, lastCountered = false, fieldRun = 0, stepSt = null, useGave = null, fxSrc = null; const auras = [], fxStats = [], teamBlock = [], denies = [], missAuras = [], noCounter = [], blockSubs = [], fields = [[], []]; // fxSrc: whose ability is applying effects right now
   const auraHp = (a) => !a.hp || (a.hp.dir === 'above' ? a.owner.hp / a.owner.maxHp > a.hp.pct / 100 : a.owner.hp / a.owner.maxHp <= a.hp.pct / 100);
   // conditional Armor / Focus / Resistance bonuses ("While Charged, gain +400% Armor"): the share to add for character x
   const statAura = (x, key) => { let add = 0;
@@ -298,6 +298,8 @@ export function fight(A, B, rnd, syn, opts = {}) {
       else if (!noRevive && t.reviveChance && rnd() < t.reviveChance) { L && lg('revive', `${nm(t)} falls and revives (revive chance)`, t.side); t.hp = t.maxHp * Math.min(1, (t.reviveAt || SIM.reviveHp) + (t.reviveBonus ? t.reviveBonus.pct / 100 * (t.fx.get(t.reviveBonus.effect) || 0) : 0)); wipeOnRevive(t); on.revived && emit('revived', { subject: t }); on.arrived && emit('arrived', { subject: t }); }
       else { t.hp = 0; t.alive = false; ver++; L && lg('death', `${nm(t)} is defeated`, t.side); on.death && emit('death', { subject: t, source: u || t }); u && on.kill && emit('kill', { subject: u, victim: t }); }
   };
+  // "+N% X per Deflect" (Toad, Blob): counts that character's own stacks, off while it has the named effect
+  const fxStatOf = (t, key) => { let v = 0; for (const a of fxStats) if (a.key === key && a.owner.alive && a.owner.side === t.side && (a.owner === t || (a.traits?.length && anyTr(t, a.traits))) && !(a.lacks && has(t, a.lacks))) v += Math.min(a.max ?? 1e9, a.pct * (t.fx.get(a.effect) || 0)) / 100; return v; };
   const hit = (u, t, mult, pierce = false, canCounter = true, sure = false, mod = null) => {
     lastDmg = 0; lastLanded = false; lastCountered = false;
     if (++turnWork > 5000) { hot = hot || new Map([[`${u.name}: attack`, 5000]]); throw { runaway: true }; } spend(u, 'attack');
@@ -307,13 +309,14 @@ export function fight(A, B, rnd, syn, opts = {}) {
     if (!sure && missAuras.length) for (const a of missAuras) if (a.owner.alive && a.owner.side !== u.side && has(a.owner, a.ownerHas)) { L && lg('miss', `${nm(u)} misses ${nm(t)} (${nm(a.owner)}'s ${a.ownerHas})`, u.side); on.missed && emit('missed', { subject: u, source: a.owner }); if (depth === 0) on.whiffed && emit('whiffed', { subject: u, source: t }); return false; }
     let dodge = t.dodge - (u.acc || 0);
     for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'dodge') dodge += st.pct / 100;
+    dodge += fxStatOf(t, 'dodge');
     if (!sure && !has(t, 'Stun') && rnd() < dodge) { L && lg('miss', `${nm(t)} dodges ${nm(u)}`, u.side); if (depth === 0) { on.dodged && emit('dodged', { subject: t, source: u }); on.whiffed && emit('whiffed', { subject: u, source: t }); } return false; }
     lastLanded = true;
     // block: the hit lands but for less, and a blocked hit cannot crit
     let block = t.block;
     if (block && blockSubs.length) for (const a of blockSubs) if (a.owner.alive && a.owner.side !== t.side && a.ownerHasAny.some(e => has(a.owner, e))) block -= a.blockSub;
     if (block && t.blockAura) for (const a of auras) if (a.owner === t && a.selfOnly && auraHp(a) && (!a.effect || has(t, a.effect))) for (const st of a.stats) if (st.key === 'block') block += st.pct / 100;
-    let blockAmt = t.blockAmt; // team-wide Block auras ("while this character has Charged, all allies gain +100% Block Chance")
+    let blockAmt = t.blockAmt + fxStatOf(t, 'blockAmt'); // team-wide Block auras ("while this character has Charged, all allies gain +100% Block Chance")
     for (const a of teamBlock) if (a.owner.alive && a.owner.side === t.side && (a.owner === t || anyTr(t, a.traits)) && has(a.owner, a.ownerHas) && auraHp(a)) for (const st of a.stats || []) { if (st.key === 'block') block += st.pct / 100; else if (st.key === 'blockAmt') blockAmt += st.pct / 100; }
     const deflect = has(t, 'Deflect'); if (deflect) take(t, 'Deflect');
     const blocked = deflect || (!mod?.unblockable && !has(t, 'Stun') && block > 0 && rnd() < block);
@@ -610,6 +613,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       case 'targetNeg': return fxN(primary, false);
       case 'selfPos': return fxN(u, true);
       case 'targetPos': return fxN(primary, true);
+      case 'selfAll': return fxN(u, true) + fxN(u, false);
       case 'targetAll': return fxN(primary, true) + fxN(primary, false);
       case 'enemiesFx': return foes.filter(f => has(f, p.effect)).length;
       case 'enemiesPos': return foes.filter(f => posN(f) > 0).length;
@@ -924,6 +928,7 @@ export function fight(A, B, rnd, syn, opts = {}) {
       if (o.op === 'aura' && o.noCounter) { if (times) noCounter.push({ ...o, owner: u }); continue; }
       if (o.op === 'aura' && !o.miss) { if (times) { if (o.teamBlock) { teamBlock.push({ ...o, owner: u }); continue; } auras.push({ ...o, owner: u }); if (o.selfOnly && o.stats?.some(x => x.key === 'block')) u.blockAura = true; } continue; }
       if (o.op === 'deny') { if (times) denies.push({ ...o, owner: u }); continue; }
+      if (o.op === 'fxStat') { if (times) fxStats.push({ ...o, owner: u }); continue; }
       if (o.op === 'perStat') { (u.perStats || (u.perStats = [])).push(o); continue; }
       if (o.op === 'vsTrait') { (u.vsTr || (u.vsTr = [])).push({ traits: o.traits, add: o.dmgAdd * times }); continue; }
       if (o.op === 'reviveBonus') { u.reviveBonus = o; continue; }
